@@ -9709,111 +9709,180 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   transform: scale(1.03);
 }
 
-/* Feature pages (FeaturePageView): the sections as a bento of lead block, numbered cards, a first-week band
-   and a caution card. */
-.cal-bento-lead {
+/* Feature pages (FeaturePageView): every section in full as a row (heading left, text right on wide screens),
+   a first-week band and a caution card. */
+.feat-rows {
   display: grid;
-  gap: 1.25rem;
-  padding: 2rem;
-  border-radius: 28px;
-  background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
+  gap: 3rem;
+}
+
+.feat-row {
+  display: grid;
+  gap: 1rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.feat-row.is-lead {
+  padding-top: 0;
+  border-top: 0;
 }
 
 @media (min-width: 1024px) {
-  .cal-bento-lead {
+  .feat-row {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-    gap: 3rem;
-    padding: 3rem;
+    gap: 4rem;
   }
 }
 
-.cal-bento-lead-body {
-  font-size: 1.125rem;
+.feat-row-head {
+  font-family: var(--font-cal-display);
+  font-size: 1.625rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--site-text);
+}
+
+.feat-row.is-lead .feat-row-head {
+  font-size: 2rem;
+}
+
+@media (min-width: 768px) {
+  .feat-row-head {
+    font-size: 1.875rem;
+  }
+
+  .feat-row.is-lead .feat-row-head {
+    font-size: 2.5rem;
+  }
+}
+
+.feat-body {
+  font-size: 1.0625rem;
+  line-height: 1.7;
+  color: var(--cal-muted);
+}
+
+.feat-body > p:first-child {
+  color: var(--site-text);
+}
+
+.feat-row.is-lead .feat-body > p:first-child {
+  font-size: 1.25rem;
+  line-height: 1.55;
+}
+
+.feat-body .cal-checklist {
+  font-size: 0.9375rem;
+  color: var(--site-text);
+}
+
+/* Setup steps and first-week phases inside a feature row. */
+.feat-steps {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.feat-steps > li {
+  display: flex;
+  gap: 1rem;
+}
+
+.feat-steps-num {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: var(--cal-blue-soft);
+  color: var(--cal-blue);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.feat-steps-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--site-text);
+}
+
+.feat-steps-text {
+  margin-top: 0.25rem;
+  font-size: 1.0625rem;
+  line-height: 1.7;
+  color: var(--cal-muted);
+}
+
+/* Sample thread inside a feature row: a quiet transcript, not chat bubbles. */
+.feat-thread {
+  display: grid;
+  gap: 1rem;
+}
+
+.feat-thread > li {
+  padding-left: 1rem;
+  border-left: 2px solid var(--md-sys-color-outline-variant);
+}
+
+.feat-thread > li.is-you {
+  border-left-color: var(--cal-blue);
+}
+
+.feat-thread > li.is-draft {
+  border-left-style: dashed;
+  border-left-color: var(--cal-blue);
+}
+
+.feat-thread-who {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cal-muted);
+}
+
+.feat-thread > li p {
+  margin-top: 0.25rem;
+  font-size: 1.0625rem;
   line-height: 1.7;
   color: var(--site-text);
 }
 
-/* Section gist: the first sentence, set larger in full ink, so skimming
-   the headings and gists gives the whole page. */
-.cal-gist {
-  font-size: 1.0625rem;
-  line-height: 1.55;
+.feat-band {
+  display: grid;
+  gap: 1.25rem;
+  padding: 2rem;
+  border-radius: 28px;
+  background: var(--cal-blue-soft);
   color: var(--site-text);
 }
 
-.cal-gist.is-lead {
-  font-size: 1.25rem;
-  line-height: 1.5;
-}
-
-.cal-gist .cal-checklist {
+.feat-band .feat-body {
   margin-top: 1rem;
-  font-size: 0.9375rem;
-}
-
-.cal-more {
-  margin-top: 0.75rem;
-}
-
-.cal-more > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  list-style: none;
-  cursor: pointer;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--cal-blue);
-}
-
-.cal-more > summary::-webkit-details-marker {
-  display: none;
-}
-
-.cal-more > summary::after {
-  content: "";
-  width: 0.45rem;
-  height: 0.45rem;
-  margin-top: -0.2rem;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
-  transition: transform 150ms ease;
-}
-
-.cal-more[open] > summary::after {
-  margin-top: 0.2rem;
-  transform: rotate(-135deg);
-}
-
-/* Masonry via columns: cards keep their own height (a grid row would
-   stretch a short card into an empty box next to a long one). */
-.cal-bento {
-  column-gap: 1.5rem;
 }
 
 @media (min-width: 768px) {
-  .cal-bento {
-    columns: 2;
+  .feat-band {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1.75rem;
+    padding: 2.5rem;
   }
 }
 
-.cal-bento > .cal-bento-card {
-  margin-bottom: 1.5rem;
-  break-inside: avoid;
-}
-
-.cal-bento-card {
-  padding: 1.75rem;
+.feat-caution {
+  padding: 2rem;
   border-radius: 24px;
-  background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
+  border: 1px solid color-mix(in oklab, #f5a524 35%, transparent);
+  background: color-mix(in oklab, #f5a524 10%, var(--cal-surface));
   color: var(--site-text);
 }
 
-.cal-bento-card h2 {
-  margin-top: 1rem;
+.feat-caution h2 {
   font-family: var(--font-cal-display);
   font-size: 1.375rem;
   font-weight: 500;
@@ -9821,47 +9890,87 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   letter-spacing: -0.015em;
 }
 
-.cal-bento-num {
-  display: inline-grid;
-  place-items: center;
-  min-width: 2.5rem;
-  height: 2rem;
-  padding: 0 0.625rem;
-  border-radius: 10px;
-  background: var(--cal-blue-soft);
-  color: var(--cal-blue);
-  font-family: var(--font-cal-display);
-  font-size: 0.875rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.cal-bento-card.is-caution {
-  background: color-mix(in oklab, #f5a524 10%, var(--cal-surface));
-  box-shadow: none;
-  border: 1px solid color-mix(in oklab, #f5a524 35%, transparent);
-}
-
-.cal-bento-card.is-caution .cal-bento-num {
-  background: color-mix(in oklab, #f5a524 22%, transparent);
-  color: color-mix(in oklab, #b36b00 80%, var(--site-text));
-}
-
-.cal-bento-band {
-  display: grid;
-  gap: 1.25rem;
-  padding: 2rem;
-  border-radius: 28px;
-  background: var(--cal-blue-soft);
-  color: var(--site-text);
+.feat-caution .feat-body {
+  margin-top: 0.75rem;
 }
 
 @media (min-width: 768px) {
-  .cal-bento-band {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 1.75rem;
+  .feat-caution {
     padding: 2.5rem;
   }
+}
+
+/* /features index (FeaturesDirectory): features grouped by job, as icon cards. */
+.feat-dir {
+  display: grid;
+  gap: 3rem;
+}
+
+.feat-dir-group {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 900px) {
+  .feat-dir-group {
+    grid-template-columns: 12rem minmax(0, 1fr);
+    gap: 2rem;
+  }
+}
+
+.feat-dir-title {
+  font-family: var(--font-cal-display);
+  font-size: 1.25rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--site-text);
+}
+
+.feat-dir-cards {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .feat-dir-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.feat-dir-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.875rem;
+  height: 100%;
+  padding: 1.25rem;
+  border-radius: 20px;
+  background: var(--cal-surface);
+  box-shadow: var(--cal-shadow);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+.feat-dir-card:hover {
+  transform: translateY(-2px);
+  background: color-mix(in oklab, var(--cal-blue) 8%, var(--cal-surface));
+}
+
+.feat-dir-card .squircle-icon {
+  flex-shrink: 0;
+}
+
+.feat-dir-name {
+  display: block;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--site-text);
+}
+
+.feat-dir-note {
+  display: block;
+  margin-top: 0.375rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--cal-muted);
 }
 
 /* SEO pages: setup as a grid of numbered step cards (SetupSteps). */
@@ -12543,8 +12652,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   line-height: 1.35;
 }
 
-:root:root:has(.cal-site) :is(.blog-article, .cal-read, .cal-prose) a:not(.site-btn, .cal-link-card, .cal-post-card, .cal-post-featured, .cal-post-tag-link),
-:root:root:has(.cal-site) :is(.blog-article, .cal-read, .cal-prose) a:not(.site-btn, .cal-link-card, .cal-post-card, .cal-post-featured, .cal-post-tag-link):visited {
+:root:root:has(.cal-site) :is(.blog-article, .cal-read, .cal-prose) a:not(.site-btn, .cal-link-card, .feat-dir-card, .cal-post-card, .cal-post-featured, .cal-post-tag-link),
+:root:root:has(.cal-site) :is(.blog-article, .cal-read, .cal-prose) a:not(.site-btn, .cal-link-card, .feat-dir-card, .cal-post-card, .cal-post-featured, .cal-post-tag-link):visited {
   color: var(--site-text) !important;
   font-weight: 600;
   text-decoration-line: underline !important;
@@ -12554,7 +12663,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   transition: text-decoration-color 150ms ease;
 }
 
-:root:root:has(.cal-site) :is(.blog-article, .cal-read, .cal-prose) a:not(.site-btn, .cal-link-card, .cal-post-card, .cal-post-featured, .cal-post-tag-link):hover {
+:root:root:has(.cal-site) :is(.blog-article, .cal-read, .cal-prose) a:not(.site-btn, .cal-link-card, .feat-dir-card, .cal-post-card, .cal-post-featured, .cal-post-tag-link):hover {
   text-decoration-color: var(--site-text) !important;
 }
 

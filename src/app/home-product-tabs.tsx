@@ -3,11 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import SquircleIcon, { type SquircleTone } from "./squircle-icon";
-import {
-  MockInboxScreen,
-  MockLeadsScreen,
-  MockStealScreen,
-} from "./home-product-mock";
+import { MockInboxScreen, MockStealScreen } from "./home-product-mock";
 import { useScrollScrub, useScrubEnabled } from "./use-scroll-scrub";
 
 type Tab = {
@@ -18,7 +14,8 @@ type Tab = {
   title: string;
   body: string;
   href: string;
-  draw: ReactNode;
+  /** Product mock beside the copy. Lead finders has none: its old mock was removed. */
+  draw?: ReactNode;
 };
 
 const TABS: Tab[] = [
@@ -30,7 +27,6 @@ const TABS: Tab[] = [
     title: "Find people who match your buyer profile",
     body: "Describe your ideal customer or drop in your website. Omentir searches LinkedIn, scores every lead against your profile, and keeps the ones that fit.",
     href: "/features/lead-finders",
-    draw: <MockLeadsScreen funnel compact interactive />,
   },
   {
     id: "steal",
@@ -191,7 +187,7 @@ export default function HomeProductTabs() {
                       Learn more <span aria-hidden="true">&rarr;</span>
                     </Link>
                   </div>
-                  <div className="cal-tab-draw">{t.draw}</div>
+                  {t.draw ? <div className="cal-tab-draw">{t.draw}</div> : null}
                 </div>
               ))}
             </div>

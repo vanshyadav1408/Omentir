@@ -6,6 +6,7 @@ import {
 } from "../seo";
 import AlternativesDirectory from "../alternatives/alternatives-directory";
 import ComparisonsDirectory from "../comparisons/comparisons-directory";
+import FeaturesDirectory from "../features/features-directory";
 import IntegrationsDirectory from "../integrations/integrations-directory";
 import UseCasesDirectory from "../use-cases/use-cases-directory";
 import type { SeoContentPage, SeoFamily } from "./types";
@@ -90,6 +91,8 @@ export default function SeoIndexPageView({
       <UseCasesDirectory pages={published} />
     ) : family === "comparisons" ? (
       <ComparisonsDirectory pages={published} />
+    ) : family === "features" ? (
+      <FeaturesDirectory pages={published} />
     ) : (
       <section>
         {quiet ? <h2 className="cal-read-h2 mb-6">{familyLabel}</h2> : null}

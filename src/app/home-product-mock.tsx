@@ -23,26 +23,7 @@ const NAV = [
   { id: "leads", label: "Leads" },
 ] as const;
 
-const LEADS = [
-  { name: "Priya Nair", title: "Head of Growth", score: 94, status: "Messaged" },
-  { name: "James Okonkwo", title: "Founder", score: 91, status: "Invited" },
-  { name: "Elena Voss", title: "VP Sales", score: 88, status: "Replied" },
-  { name: "Noah Berg", title: "CRO", score: 86, status: "Messaged" },
-  { name: "Amina Rahman", title: "Head of Sales", score: 84, status: "New" },
-  { name: "Dana Whitfield", title: "VP Revenue", score: 79, status: "New" },
-  { name: "Marco Silva", title: "Sales Director", score: 74, status: "New" },
-  { name: "Tomas Keller", title: "Account Manager", score: 52, status: "Low fit" },
-  { name: "Chris Pell", title: "Sales intern", score: 41, status: "Low fit" },
-] as const;
-
 const FILTERS = ["VP Sales", "Head of Growth", "B2B SaaS", "United States"] as const;
-
-const MATCHES = [
-  { label: "Title", value: "VP Sales" },
-  { label: "Industry", value: "B2B SaaS" },
-  { label: "Location", value: "United States" },
-  { label: "Company size", value: "11 - 50" },
-] as const;
 
 type ChatEvent =
   | { kind: "sys"; text: string; focusOnly?: boolean }
@@ -196,18 +177,6 @@ function LinkedInMark() {
   );
 }
 
-function ScoreCell({ score }: { score: number }) {
-  const tone = score < 60 ? " is-low" : score >= 85 ? " is-high" : "";
-  return (
-    <i className={`home-mock-scorecell${tone}`}>
-      {score}
-      <span className="home-mock-scorebar">
-        <b style={{ width: `${score}%` }} />
-      </span>
-    </i>
-  );
-}
-
 function FitRing({ score, low = false }: { score: number; low?: boolean }) {
   return (
     <span className={`home-mock-ring${low ? " is-low" : ""}`}>
@@ -217,75 +186,6 @@ function FitRing({ score, low = false }: { score: number; low?: boolean }) {
       </svg>
       <b>{score}</b>
     </span>
-  );
-}
-
-function CheckMark() {
-  return (
-    <svg viewBox="0 0 12 12" aria-hidden="true">
-      <path
-        d="M2.5 6.5 5 9l4.5-6"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function MatchList({ title }: { title: string }) {
-  return (
-    <ul className="home-mock-match">
-      {MATCHES.map((row) => (
-        <li key={row.label}>
-          <CheckMark />
-          {row.label}
-          <b>{row.label === "Title" ? title : row.value}</b>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function OutreachSteps({ status }: { status: (typeof LEADS)[number]["status"] }) {
-  const inviteOn = status === "Invited";
-  const inviteDone = status === "Messaged" || status === "Replied";
-  const messageOn = status === "Messaged";
-  const messageDone = status === "Replied";
-  const repliedOn = status === "Replied";
-  return (
-    <ol className="home-mock-steps">
-      <li className={inviteDone ? "is-done" : inviteOn ? "is-on" : undefined}>Invite sent</li>
-      <li className={messageDone ? "is-done" : messageOn ? "is-on" : undefined}>Message sent</li>
-      <li className={repliedOn ? "is-on" : undefined}>Replied</li>
-    </ol>
-  );
-}
-
-const SCAN_FACES = [
-  "Priya Nair",
-  "James Okonkwo",
-  "Elena Voss",
-  "Noah Berg",
-  "Amina Rahman",
-  "Chris Pell",
-] as const;
-
-function ScanStrip() {
-  return (
-    <div className="home-mock-scan">
-      <span className="home-mock-scan-faces" aria-hidden="true">
-        {SCAN_FACES.map((name) => (
-          <Face key={name} name={name} size="sm" />
-        ))}
-        <span className="home-mock-scan-more">+2k</span>
-      </span>
-      <p>
-        <b>2,184 profiles scanned</b>9 match who you sell to
-      </p>
-    </div>
   );
 }
 
@@ -446,102 +346,6 @@ function BackButton({ label, onClick }: { label: string; onClick: () => void }) 
       </svg>
       {label}
     </button>
-  );
-}
-
-export function MockLeadsScreen({
-  filters = false,
-  funnel = false,
-  compact = false,
-  interactive = false,
-  groupName = "High-intent SaaS leaders",
-}: {
-  filters?: boolean;
-  funnel?: boolean;
-  compact?: boolean;
-  interactive?: boolean;
-  groupName?: string;
-}) {
-  const [selectedName, setSelectedName] = useState<(typeof LEADS)[number]["name"]>(LEADS[2].name);
-  const selected = LEADS.find((lead) => lead.name === selectedName) ?? LEADS[2];
-  const [view, setView] = useState<PhoneView>("list");
-  return (
-    <Shell page="leads" title="Leads" action="Add leads" compact={compact} live={interactive}>
-      {funnel ? <ScanStrip /> : null}
-      {filters ? (
-        <ul className="home-mock-chips is-bar">
-          {FILTERS.map((chip) => (
-            <li key={chip}>{chip}</li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="home-mock-tabs">
-        <span>All contacts</span>
-        <span className="is-on">{groupName}</span>
-      </div>
-      <div className="home-mock-split" data-view={interactive ? view : undefined}>
-        <ul className="home-mock-people">
-          {LEADS.map((lead) => {
-            const on = lead.name === selected.name;
-            const pick = interactive
-              ? () => {
-                  setSelectedName(lead.name);
-                  setView("detail");
-                }
-              : undefined;
-            return (
-              <li
-                key={lead.name}
-                className={on ? "is-on" : lead.status === "Low fit" ? "is-dim" : undefined}
-              >
-                {pick ? (
-                  <button
-                    type="button"
-                    className="home-mock-pick"
-                    aria-pressed={on}
-                    aria-label={`${lead.name}, ${lead.title}`}
-                    onClick={pick}
-                  />
-                ) : null}
-                <Face name={lead.name} />
-                <span>
-                  <strong>
-                    {lead.name}
-                    <LinkedInMark />
-                  </strong>
-                  {lead.title}
-                </span>
-                <ScoreCell score={lead.score} />
-                <em data-status={lead.status}>{lead.status}</em>
-              </li>
-            );
-          })}
-        </ul>
-        <div key={selected.name} className="home-mock-detail is-fill">
-          {interactive ? <BackButton label="All leads" onClick={() => setView("list")} /> : null}
-          <div className="home-mock-person">
-            <Face name={selected.name} />
-            <div>
-              <strong>
-                {selected.name}
-                <LinkedInMark />
-              </strong>
-              <p>{selected.title}</p>
-            </div>
-            <FitRing score={selected.score} low={selected.score < 60} />
-          </div>
-          <div className="home-mock-sect">
-            <p className="home-mock-kicker">Why this score</p>
-            <MatchList title={selected.title} />
-          </div>
-          <div className="home-mock-sect">
-            <p className="home-mock-kicker">Outreach so far</p>
-            <OutreachSteps status={selected.status} />
-          </div>
-          <p className="home-mock-note">Continue the thread in Messages.</p>
-        </div>
-      </div>
-    </Shell>
   );
 }
 

@@ -2,22 +2,6 @@ import { BrandLogo } from "../comparisons/brand-logo";
 import { linkifyProducts } from "./product-links";
 import type { SeoContentPage, SeoPhase, SeoRoundupItem, SeoThreadLine } from "./types";
 
-export function HighlightStrip({ items }: { items: string[] }) {
-  if (items.length === 0) return null;
-  return (
-    <ul className="flex flex-wrap gap-2">
-      {items.map((item) => (
-        <li
-          key={item}
-          className="rounded-full bg-[var(--cal-blue-soft)] px-3 py-1 text-sm font-medium text-[var(--cal-blue)]"
-        >
-          {item}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export function VerdictBanner({ page }: { page: SeoContentPage }) {
   if (!page.verdict) return null;
   return (
@@ -135,33 +119,6 @@ export function ThreadPreview({
           );
         })}
       </ol>
-    </div>
-  );
-}
-
-export function PhaseCalendar({ phases }: { phases: SeoPhase[] }) {
-  if (phases.length === 0) return null;
-  return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      {phases.map((phase, index) => (
-        <article
-          key={phase.title}
-          className="rounded-[24px] bg-[var(--cal-surface)] shadow-[var(--cal-shadow)] p-5"
-        >
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--md-sys-color-on-surface-variant)]">
-            Week {index + 1}
-          </p>
-          <p
-            style={{ fontFamily: "var(--font-cal-display)" }}
-            className="mt-2 text-lg font-medium tracking-tight text-[var(--md-sys-color-on-surface)]"
-          >
-            {phase.title}
-          </p>
-          <p className="mt-2 text-sm leading-7 text-[var(--md-sys-color-on-surface-variant)]">
-            {linkifyProducts(phase.detail)}
-          </p>
-        </article>
-      ))}
     </div>
   );
 }

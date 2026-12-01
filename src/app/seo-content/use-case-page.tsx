@@ -1,5 +1,4 @@
 import {
-  HighlightStrip,
   TimelineWeeks,
   VerdictBanner,
 } from "./layouts";
@@ -28,7 +27,6 @@ export default function UseCasePageView({ page }: { page: SeoContentPage }) {
         title={page.title}
         path={`/use-cases/${page.slug}`}
       >
-        {page.highlights ? <HighlightStrip items={page.highlights} /> : null}
         <VerdictBanner page={page} />
         {page.phases ? (
           <section id="first-weeks">
