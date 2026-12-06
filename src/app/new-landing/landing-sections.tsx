@@ -220,7 +220,7 @@ export function Statement() {
           {WHY.map((words, line) => (
             <span key={line}>
               {words.map((word, i) => (
-                <i key={i} style={{ "--i": line * WHY[0].length + i } as CSSProperties}>
+                <i key={i} data-nx-p="" style={{ "--i": line * WHY[0].length + i } as CSSProperties}>
                   {word}{" "}
                 </i>
               ))}

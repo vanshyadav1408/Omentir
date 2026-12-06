@@ -19,8 +19,7 @@ import {
 import { agentPasteTarget } from "../agent-paste-target";
 import GrokBotSetupBlock, { PromptCopyBox } from "../grok-bot-setup-block";
 import { MarkdownTwinLink } from "../seo-content/shared";
-import SquircleIcon from "../squircle-icon";
-import { CLUSTER_ICON, HELP_CLUSTER_LABELS, type HelpPage } from "./types";
+import { type HelpPage } from "./types";
 
 function renderInline(text: string): ReactNode[] {
   const parts = text.split(/(\[[^\]]+\]\([^)]+\))/g);
@@ -79,14 +78,6 @@ export default function HelpArticle({ page }: { page: HelpPage }) {
         <MarketingHeader transparentAtTop />
         <CalPageHero
           crumbs={articlePathCrumbs("help", page.slug)}
-          leading={
-            <>
-            <Link href={`/help#${page.cluster}`} className="cal-post-tag cal-post-tag-link mb-5">
-              <SquircleIcon icon={CLUSTER_ICON[page.cluster][0]} tone={CLUSTER_ICON[page.cluster][1]} size={18} />
-              {HELP_CLUSTER_LABELS[page.cluster]}
-            </Link>
-            </>
-          }
           title={page.question}
         />
         <article className="cal-read cal-read-moderate">

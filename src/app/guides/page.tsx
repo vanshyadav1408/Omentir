@@ -16,7 +16,7 @@ import { getGuides, liveSeoPages } from "@/lib/cms";
 
 const title = "Sales guides by AI agent";
 const description =
-  "How to run LinkedIn outreach with the agent you already use: Grok Bot, Meta Muse, OpenAI Dots, Manus Cue, Claude Code, Cursor and others. Most guides include a prompt to paste in.";
+  "LinkedIn outreach with the agent you already use: Grok Bot, Meta Muse, OpenAI Dots, Manus Cue, Claude Code, Cursor and others. Most guides include a prompt.";
 
 export const metadata = createPageMetadata({
   title,

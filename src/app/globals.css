@@ -11478,12 +11478,21 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 /* ── Homepage story ────────────────────────────────────────────────────────
    The homepage is a scroll story: tall `.nx-act` sections each pin a
-   full-viewport `.nx-pin`, and HomeScrollActs writes `--p` (0 to 1 through
-   the act) and `data-step` on them. Everything below reads those two. After
-   the story come plain `.nx-info` sections: ruled lists, hairlines, two-tone
-   headings. Colors come from the site tokens, so dark mode follows. */
+   full-viewport `.nx-pin`, and HomeScrollActs writes `data-step` on them
+   and `--p` (0 to 1 through the act) inside them. Everything below reads
+   those two. After the story come plain `.nx-info` sections: ruled lists,
+   hairlines, two-tone headings. Colors come from the site tokens, so dark
+   mode follows. */
+/* `--p` does not inherit: HomeScrollActs writes it on each element that
+   reads it (marked `data-nx-p`), already eased, so a scroll frame restyles
+   those few elements and not the whole section. */
+@property --p {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 .nx-act {
-  --p: 0;
   position: relative;
 }
 
@@ -11503,8 +11512,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* Act 1: photo hero in an inset rounded frame. The headline blurs away, a
-   second line takes its place, then a disc of page color opens from the
-   top right and covers the photo. */
+   second line takes its place, then the next act opens over it in a disc
+   from the top right (see "The blast" under Act 2). */
 .nx-hero {
   height: 260svh;
 }
@@ -11718,15 +11727,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   background: rgb(12 30 70 / 0.4);
 }
 
-.nx-disc {
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  background: var(--site-bg);
-  clip-path: circle(calc(max(0, var(--p) - 0.58) * 420vmax) at 82% 16%);
-  will-change: clip-path;
-}
-
 .nx-down {
   position: absolute;
   z-index: 2;
@@ -11754,9 +11754,57 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 /* Act 2: a question on the left for each scene on the right. The strip of
    scenes rides up with scroll and a hand-drawn line runs through it. */
+/* The blast. Act 2 starts 162svh early, so its first scene is already in
+   place over the hero when the hero reaches its burst point (the hero is
+   260svh tall and bursts at --p 0.6, which is 96svh of scroll; 2svh more so
+   a jump to #nx-problems lands safely past that point). Its pinned screen
+   is clipped to nothing until then. HomeScrollActs sets data-burst on the
+   hero while it is 0.6 or more of the way through: "go" when the visitor
+   scrolled into it, which opens a disc of page color from the top right
+   with the scene inside it, and an empty value when the page loaded past
+   it, which shows the scene with no effect. Scrolling back above the point
+   drops the attribute and the disc closes back into the same corner,
+   faster and starting at speed: the first fifth of its travel is still off
+   screen. It is a transition, so turning round halfway reverses it from
+   where it is. 125vmax reaches the far corner at any screen shape (the
+   most that takes is 118). The pinned screen is pulled up to the top of the
+   page (the section starts 98svh down it), so it is already stuck to the
+   viewport while the disc opens or closes: left where the section starts,
+   it slid down with the page on the way back up and the closing disc went
+   with it. (flow-root keeps that pull from collapsing into the section's
+   own margin.) Until the blast the section lets clicks through to the
+   hero. */
 .nx-problems {
+  display: flow-root;
   height: 520svh;
+  margin-top: -162svh;
+  pointer-events: none;
+}
+
+.nx-problems .nx-pin {
+  margin-top: -98svh;
   background: var(--site-bg);
+  clip-path: circle(0 at 82% 16%);
+  transition: clip-path 450ms cubic-bezier(0.25, 0.6, 0.3, 1);
+}
+
+.nx-hero[data-burst] + .nx-problems {
+  pointer-events: auto;
+}
+
+.nx-hero[data-burst] + .nx-problems .nx-pin {
+  clip-path: circle(125vmax at 82% 16%);
+  transition: clip-path 800ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.nx-hero[data-burst=""] + .nx-problems .nx-pin {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-problems .nx-pin {
+    transition: none;
+  }
 }
 
 .nx-stage {
@@ -11840,7 +11888,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   left: 0;
   right: 0;
   top: 0;
-  transform: translateY(calc(clamp(0, var(--p) * 4 - 0.5, 3) * -100svh));
+  /* --n: scenes on the strip (4 problem scenes; the feature deck sets 6). */
+  transform: translateY(calc(clamp(0, var(--p) * var(--n, 4) - 0.5, var(--n, 4) - 1) * -100svh));
   will-change: transform;
 }
 
@@ -12195,16 +12244,23 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   color: var(--site-text);
 }
 
-/* Act 3: one sentence, each word clearing as you scroll. */
+/* Act 3: one sentence, each word clearing as you scroll. The act starts
+   45svh before its screen pins: that much see-through padding lies over the
+   end of the act above. So the first words clear while the sentence is
+   still rising into view, and the screen is never empty between the two
+   acts. */
 .nx-why-act {
-  height: 210svh;
-  background: var(--site-bg);
+  box-sizing: border-box;
+  height: 230svh;
+  margin-top: -45svh;
+  padding-top: 45svh;
 }
 
 .nx-why-act .nx-pin {
   display: grid;
   place-items: center;
   padding: 0 24px;
+  background: var(--site-bg);
 }
 
 .nx-why {
@@ -12228,9 +12284,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   will-change: opacity, filter;
 }
 
-/* Act 4: a pale sky frame. "So we built", the wordmark, then what it does
+/* Act 4: a pale sky frame. "So we built" alone, then it shrinks to a line
+   above the wordmark as that fades in, so the two read as one sentence on
+   one screen. The wordmark itself does not move. After that: what it does,
    with highlighter marks and four pinned notes. */
 .nx-brand {
+  --mark: clamp(64px, 17vw, 230px);
   height: 480svh;
   background: var(--site-bg);
 }
@@ -12260,7 +12319,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   transition: opacity 600ms var(--site-ease), filter 600ms var(--site-ease);
 }
 
-.nx-brand[data-step="0"] .nx-intro,
+.nx-brand:is([data-step="0"], [data-step="1"]) .nx-intro,
 .nx-brand[data-step="1"] .nx-markwrap,
 .nx-brand:is([data-step="2"], [data-step="3"]) .nx-claim {
   opacity: 1;
@@ -12273,13 +12332,25 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   font-weight: 600;
   letter-spacing: -0.024em;
   color: var(--site-text);
+  transition:
+    opacity 600ms var(--site-ease),
+    filter 600ms var(--site-ease),
+    transform 900ms var(--site-ease),
+    color 600ms var(--site-ease);
+}
+
+/* From step 1 on it is the small grey line above the wordmark. It keeps
+   that place through the later steps, so it fades out where it stands. */
+.nx-brand:not([data-step="0"]) .nx-intro {
+  color: var(--site-text-3);
+  transform: translateY(calc(-55% - var(--mark) * 0.7)) scale(0.5);
 }
 
 .nx-mark {
   display: inline-flex;
   align-items: baseline;
   gap: 0.05em;
-  font-size: clamp(64px, 17vw, 230px);
+  font-size: var(--mark);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.035em;
@@ -12302,15 +12373,22 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 0 24px;
 }
 
+/* Four short sentences, one idea each. A sentence fits on one line from
+   tablet width up; on a phone it wraps to two balanced lines, and the gap
+   between sentences keeps each one a unit. */
 .nx-claim p {
-  max-width: 17.5em;
+  max-width: 28em;
   margin: 0 auto;
-  font-size: clamp(23px, 3.1vw, 40px);
+  font-size: clamp(20px, 2.5vw, 34px);
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.35;
   letter-spacing: -0.005em;
   color: var(--site-text);
   text-wrap: balance;
+}
+
+.nx-claim p + p {
+  margin-top: 0.6em;
 }
 
 .nx-claim mark,
@@ -12329,16 +12407,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 .nx-brand:is([data-step="2"], [data-step="3"]) .nx-claim mark,
 .nx-end h2 mark {
   background-size: 100% 46%;
-}
-
-.nx-claim u {
-  text-decoration: underline wavy transparent 1.6px;
-  text-underline-offset: 0.22em;
-  transition: text-decoration-color 700ms var(--site-ease) 250ms;
-}
-
-.nx-brand:is([data-step="2"], [data-step="3"]) .nx-claim u {
-  text-decoration-color: currentColor;
 }
 
 .nx-note {
@@ -12550,10 +12618,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     zoom: 0.72;
   }
 
-  .nx-claim p {
-    max-width: 14em;
-  }
-
   .nx-note {
     width: 104px;
     padding: 24px 8px 8px;
@@ -12598,8 +12662,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 
   .nx-note,
-  .nx-claim mark,
-  .nx-claim u {
+  .nx-claim mark {
     transition: none;
   }
 }
@@ -12767,18 +12830,22 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* ── Homepage, centered ──────────────────────────────────────────────────
-   Everything on the landing page sits on the center line, like the hero:
-   the problem questions stack above their scene on every width. */
-.nx-home .nx-say h2 {
-  text-align: center;
+   Below laptop width the problem questions sit on the center line, stacked
+   above their scene. From 1100px they keep the base layout: question on the
+   left, scene on the right (scenes shrink a little until 1240px so the
+   phone's note is not clipped by the column). */
+@media (max-width: 1099px) {
+  .nx-home .nx-say h2 {
+    text-align: center;
+  }
+
+  .nx-ticks {
+    left: 50%;
+    transform: translateX(-50%);
+  }
 }
 
-.nx-ticks {
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-@media (min-width: 821px) {
+@media (min-width: 821px) and (max-width: 1099px) {
   .nx-stage {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
@@ -12803,6 +12870,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   .nx-scene {
     place-items: start center;
     padding-top: 9svh;
+  }
+}
+
+@media (min-width: 1100px) and (max-width: 1239px) {
+  .nx-prop {
+    zoom: 0.85;
   }
 }
 
@@ -12840,14 +12913,13 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 .nx-deck {
-  height: 430svh;
+  height: 640svh;
 }
 
 .nx-proof {
   height: 330svh;
 }
 
-.nx-deck .nx-pin,
 .nx-proof .nx-pin {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -12861,12 +12933,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   transform: none;
 }
 
-.nx-act[data-step="0"] .nx-pin > .nx-ticks i:nth-child(1),
-.nx-act[data-step="1"] .nx-pin > .nx-ticks i:nth-child(2),
-.nx-act[data-step="2"] .nx-pin > .nx-ticks i:nth-child(3),
-.nx-act[data-step="3"] .nx-pin > .nx-ticks i:nth-child(4),
-.nx-act[data-step="4"] .nx-pin > .nx-ticks i:nth-child(5),
-.nx-act[data-step="5"] .nx-pin > .nx-ticks i:nth-child(6) {
+.nx-act[data-step="0"] .nx-pin .nx-ticks i:nth-child(1),
+.nx-act[data-step="1"] .nx-pin .nx-ticks i:nth-child(2),
+.nx-act[data-step="2"] .nx-pin .nx-ticks i:nth-child(3),
+.nx-act[data-step="3"] .nx-pin .nx-ticks i:nth-child(4),
+.nx-act[data-step="4"] .nx-pin .nx-ticks i:nth-child(5),
+.nx-act[data-step="5"] .nx-pin .nx-ticks i:nth-child(6) {
   background: var(--site-text);
 }
 
@@ -12931,6 +13003,63 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .nx-deck .nx-also {
   margin-top: 20px;
+}
+
+/* Laid out like the problem scenes (.nx-stage, .nx-reel): from 1100px the
+   heading and the swapping title sit on the left and the sample cards ride
+   the reel on the right; below that they stack, centered. */
+.nx-deck-say {
+  position: relative;
+  align-self: center;
+}
+
+.nx-deck .nx-swap {
+  height: 220px;
+  margin-top: 56px;
+}
+
+.nx-deck-say .nx-ticks {
+  position: static;
+  transform: none;
+}
+
+/* One shrinkable column, so a long terminal line truncates instead of
+   widening the card past a phone screen. */
+.nx-deck .nx-scene {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.nx-scene > .nx-demo {
+  margin-top: 0;
+}
+
+@media (min-width: 1100px) {
+  .nx-home .nx-deck h2 {
+    text-align: left;
+  }
+
+  .nx-deck .nx-swap > li {
+    align-items: flex-start;
+    justify-content: flex-start;
+    text-align: left;
+  }
+}
+
+@media (max-width: 1099px) {
+  .nx-deck-say {
+    align-self: end;
+    margin-top: 96px;
+    text-align: center;
+  }
+
+  .nx-deck .nx-swap {
+    height: 180px;
+    margin-top: 16px;
+  }
+
+  .nx-deck-say .nx-ticks {
+    justify-content: center;
+  }
 }
 
 /* Sample cards, after nextrip's request-and-result rows: pale rounded rows,
@@ -13049,6 +13178,151 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   border-radius: 18px 18px 18px 6px;
   background: var(--site-card-2);
   color: var(--site-text);
+}
+
+/* Card parts for the feature deck: a header line, a week and an hours bar
+   for send windows, a draft waiting for approval and a terminal. */
+.nx-demo-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 0 2px;
+  font-size: 12.5px;
+  color: var(--site-text-3);
+}
+
+.nx-demo-head > :first-child {
+  font-weight: 600;
+  color: var(--site-text-2);
+}
+
+/* Rows with a meter keep their meters lined up across rows. */
+.nx-demo-rows li:has(.nx-demo-bar) > :last-child {
+  min-width: 4.6em;
+}
+
+.nx-demo-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.nx-demo-week i {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border: 1px solid var(--site-card-2);
+  border-radius: 8px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--site-text-3);
+}
+
+.nx-demo-week i.on {
+  border-color: transparent;
+  background: var(--site-card-4);
+  color: var(--site-text);
+}
+
+.nx-demo-day {
+  position: relative;
+  height: 8px;
+  margin: 22px 2px 0;
+  border-radius: 8px;
+  background: var(--site-card-2);
+}
+
+.nx-demo-day > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: inherit;
+  background: var(--site-text-3);
+}
+
+.nx-demo-scale {
+  position: relative;
+  height: 16px;
+  margin: 6px 2px 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--site-text-3);
+}
+
+.nx-demo-scale span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.nx-demo-scale span:first-child {
+  left: 0;
+  transform: none;
+}
+
+.nx-demo-scale span:last-child {
+  right: 0;
+  transform: none;
+}
+
+.nx-demo-draft {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--site-card-4);
+  border-radius: 14px;
+}
+
+.nx-demo-draft small {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--site-text-3);
+}
+
+.nx-demo-draft p {
+  margin: 6px 0 12px;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.nx-demo-acts {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.nx-demo-acts b {
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--site-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--site-bg);
+}
+
+.nx-demo-term {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--site-card-2);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--site-text);
+}
+
+.nx-demo-term span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.nx-demo-term i {
+  font-style: normal;
+  color: var(--site-text-3);
 }
 
 /* Results: one big number per step; the yellow highlighter sweeps under
@@ -13232,7 +13506,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 @media (max-height: 720px) and (min-width: 821px) {
-  .nx-deck .nx-pin,
   .nx-proof .nx-pin {
     padding-top: 96px;
     padding-bottom: 100px;
@@ -13248,7 +13521,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 @media (max-width: 820px) {
-  .nx-deck .nx-pin,
   .nx-proof .nx-pin {
     padding: 100px 20px 124px;
   }
@@ -13347,5 +13619,851 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
   .nx-flow mark {
     background-size: 100% 40%;
+  }
+}
+
+/* ── Homepage agent demo ─────────────────────────────────────────────────
+   The agents slide: the claim on the left and, on the right, a chat window
+   that plays by itself (HomeAgentDemo). Below 1100px they stack, centered,
+   like every other slide. The scene on show carries `data-state` (new, chat,
+   out); scenes without it are the hidden ones. Each exchange in it carries
+   `data-phase` (type, sent, call, done) and its parts appear from their
+   phase on; an exchange without it has not been played yet and waits
+   hidden, in place. */
+.nx-agent-wrap {
+  position: relative;
+  isolation: isolate;
+  width: min(520px, 100%);
+  margin-top: 48px;
+}
+
+/* A soft light behind the window that slowly breathes. */
+.nx-agent-wrap::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 12% 4% -2%;
+  border-radius: 50%;
+  background: var(--site-primary);
+  filter: blur(64px);
+  opacity: 0.14;
+  animation: nx-agent-glow 6s ease-in-out infinite alternate;
+}
+
+.nx-agent {
+  --ok: #2e7d4f;
+  overflow: hidden;
+  font-family: var(--font-site-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--site-text);
+}
+
+:root:not([data-site-theme="light"]) .nx-agent {
+  --ok: #7bc89a;
+}
+
+.nx-agent-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--site-border);
+}
+
+.nx-agent-tabs button {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--site-text-3);
+  cursor: pointer;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.nx-agent-tabs button:hover {
+  color: var(--site-text);
+}
+
+.nx-agent-tabs button[aria-pressed="true"] {
+  background: var(--site-card-2);
+  color: var(--site-text);
+}
+
+.nx-agent-tabs button:focus-visible {
+  outline: 2px solid var(--site-text);
+  outline-offset: 1px;
+}
+
+/* The line under the open tab fills over the scene's run, then the next
+   assistant takes over. It stops while the window is off screen. */
+.nx-agent-tabs button > i {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--site-primary);
+  transform-origin: 0 50%;
+  animation: nx-agent-fill linear both paused;
+}
+
+.nx-agent[data-playing] .nx-agent-tabs button > i {
+  animation-play-state: running;
+}
+
+.nx-agent-tabs .nx-agent-mark {
+  opacity: 0.55;
+  transition: opacity 200ms ease;
+}
+
+.nx-agent-tabs button:is(:hover, [aria-pressed="true"]) .nx-agent-mark {
+  opacity: 1;
+}
+
+/* IntegrationMark boxes its logo; here the logo sits bare, `--mark` wide. */
+.nx-agent-mark > span {
+  width: var(--mark, 20px);
+  height: var(--mark, 20px);
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+}
+
+/* The chat window: a fixed height that the chat scrolls through. Each scene
+   holds its chat against the bottom edge, so a chat taller than the window
+   rests scrolled to its end and runs out under the top edge, which fades.
+   HomeAgentDemo pulls the chat down from there while its first exchange
+   plays and lets it go when the follow-up is sent. */
+.nx-agent-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  height: 340px;
+  overflow: hidden;
+  mask-image: linear-gradient(transparent, #000 22px);
+}
+
+.nx-agent-scene {
+  position: relative;
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: 0;
+  visibility: hidden;
+}
+
+.nx-agent-scene[data-state] {
+  visibility: visible;
+  transition: opacity 300ms ease, transform 360ms var(--site-ease);
+}
+
+.nx-agent-scene[data-state="new"] {
+  animation: nx-agent-in 300ms ease;
+}
+
+.nx-agent-scene[data-state="out"] {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+/* A chat shorter than the window sits at the top (the auto margin takes the
+   spare room; with none to take, the chat overflows upward). */
+.nx-agent-thread {
+  flex: none;
+  display: grid;
+  gap: 24px;
+  margin-bottom: auto;
+  padding: 22px 20px 14px;
+  transition: transform 800ms var(--site-ease);
+}
+
+.nx-agent-step {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The assistant's empty chat: its logo, its name and the connection. It
+   fills the scene while the first ask is typed and clears when it is sent. */
+.nx-agent-new {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  opacity: 0;
+  transform: scale(0.94);
+  transition: opacity 260ms ease, transform 360ms var(--site-ease);
+}
+
+.nx-agent-scene[data-state="new"] .nx-agent-new {
+  opacity: 1;
+  transform: none;
+}
+
+.nx-agent-new .nx-agent-mark {
+  --mark: 30px;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 10px;
+  border: 1px solid var(--site-border);
+  border-radius: 18px;
+  background: var(--site-card-2);
+}
+
+.nx-agent-scene[data-state="new"] .nx-agent-new .nx-agent-mark {
+  animation: nx-agent-float 2.4s ease-in-out infinite alternate;
+}
+
+.nx-agent-new b {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.nx-agent-new small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--site-text-3);
+}
+
+.nx-agent-new small i {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+/* The pulse round the dot is a copy of it that grows and fades, and it runs
+   only while the empty chat is on show. Only transform and opacity move, so
+   the compositor runs it: as an animated box-shadow on all five dots it had
+   the whole page restyle and repaint on every frame, on screen or not. */
+.nx-agent-new small i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  opacity: 0;
+}
+
+.nx-agent-scene[data-state="new"] .nx-agent-new small i::after {
+  animation: nx-agent-ping 1.6s ease-out infinite;
+}
+
+/* The ask rises out of the message box as a sent message, in the shape and
+   color that app gives one. */
+.nx-agent-ask {
+  border: 1px solid var(--app-sent-line, transparent);
+  border-radius: var(--app-sent-radius);
+  background: var(--app-sent);
+  color: var(--site-text);
+  font-size: inherit;
+  opacity: 0;
+  transform: translateY(28px) scale(0.94);
+  transform-origin: 100% 100%;
+}
+
+.nx-agent-step[data-phase]:not([data-phase="type"]) .nx-agent-ask {
+  opacity: 1;
+  transform: none;
+  transition: opacity 320ms ease, transform 520ms var(--site-ease);
+}
+
+/* The assistant's turn: the tool line and the answer. None of these apps
+   puts its logo beside an answer. Claude signs its latest answer with its
+   mark underneath; the others show no mark. */
+.nx-agent-turn {
+  display: grid;
+  gap: 12px;
+}
+
+.nx-agent-who {
+  --mark: 24px;
+  display: none;
+  justify-self: start;
+  width: var(--mark);
+  height: var(--mark);
+  opacity: 0;
+  transform: scale(0.5);
+}
+
+.nx-agent[data-app="claude"] .nx-agent-step:last-child .nx-agent-who {
+  display: block;
+}
+
+.nx-agent-step:is([data-phase="call"], [data-phase="done"]) .nx-agent-who {
+  opacity: 1;
+  transform: none;
+  transition: opacity 300ms ease, transform 500ms var(--site-ease);
+}
+
+/* The mark breathes while the tool runs. */
+.nx-agent-step[data-phase="call"] .nx-agent-who {
+  animation: nx-agent-breathe 1.1s ease-in-out infinite;
+}
+
+.nx-agent-answer {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.nx-agent-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--site-text-3);
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.nx-agent-step:is([data-phase="call"], [data-phase="done"]) .nx-agent-tool {
+  opacity: 1;
+  transform: none;
+  transition: opacity 400ms var(--site-ease), transform 500ms var(--site-ease);
+}
+
+.nx-agent-tool code {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--site-card-2);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--site-text-2);
+}
+
+/* A light runs across the tool name while the call is out. */
+.nx-agent-step[data-phase="call"] .nx-agent-tool code {
+  background: linear-gradient(100deg, var(--site-card-2) 35%, var(--site-card-4) 50%, var(--site-card-2) 65%) 100% 0 / 300% 100%;
+  animation: nx-agent-shine 1.1s linear infinite;
+}
+
+/* A spinner while the tool runs, a tick once it is back. It spins only
+   while the call is out: left running on every hidden tool line, the eight
+   of them woke the page a dozen times a second with iteration events. */
+.nx-agent-tool i {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--site-card-4);
+  border-top-color: var(--site-text);
+  border-radius: 50%;
+}
+
+.nx-agent-step[data-phase="call"] .nx-agent-tool i {
+  animation: nx-agent-spin 700ms linear infinite;
+}
+
+.nx-agent-step[data-phase="done"] .nx-agent-tool i {
+  border-color: var(--ok);
+  background: var(--ok);
+  animation: nx-agent-pop 420ms var(--site-ease);
+}
+
+.nx-agent-step[data-phase="done"] .nx-agent-tool i::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1.5px;
+  width: 3px;
+  height: 6px;
+  border: solid var(--site-card);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.nx-agent-reply {
+  display: grid;
+  gap: 10px;
+}
+
+.nx-agent-reply > p {
+  margin: 0;
+}
+
+.nx-agent-reply .nx-demo-draft {
+  margin-top: 0;
+  border-radius: var(--app-card-radius);
+}
+
+.nx-agent-reply .nx-demo-draft p {
+  margin-bottom: 0;
+  font-size: inherit;
+}
+
+.nx-agent-reply li {
+  padding: 11px 14px;
+  border-radius: var(--app-card-radius);
+}
+
+/* The answer is written a word at a time (`--w` is the word's place), and
+   its card or rows follow once the last word is in. */
+.nx-agent-reply > p > span {
+  opacity: 0;
+}
+
+.nx-agent-reply > .nx-demo-draft,
+.nx-agent-reply li {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+}
+
+.nx-agent-step[data-phase="done"] .nx-agent-reply > p > span {
+  opacity: 1;
+  transition: opacity 220ms ease calc(var(--w) * 55ms + 120ms);
+}
+
+.nx-agent-step[data-phase="done"] .nx-agent-reply > .nx-demo-draft,
+.nx-agent-step[data-phase="done"] .nx-agent-reply li {
+  opacity: 1;
+  transform: none;
+  transition: opacity 450ms var(--site-ease), transform 600ms var(--site-ease);
+  transition-delay: calc(var(--words) * 55ms + 240ms + var(--i, 0) * 130ms);
+}
+
+/* The message box under the chat. A long ask scrolls like a real input: the
+   text is pinned to the right edge once it is wider than the box, so the
+   caret stays in view on a phone. */
+.nx-agent-compose {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 12px 12px;
+  padding: 6px 6px 6px 18px;
+  border: 1px solid var(--app-box-line, var(--site-border));
+  border-radius: var(--app-box-radius);
+  background: var(--site-card-2);
+  transition: border-color 250ms ease, background-color 400ms ease, border-radius 400ms ease;
+}
+
+/* The edge of the box lifts while the ask is typed. */
+.nx-agent-compose[data-phase="type"] {
+  border-color: var(--site-card-4);
+}
+
+.nx-agent-input {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.nx-agent-input > span {
+  flex: none;
+  min-width: 100%;
+}
+
+.nx-agent-input em {
+  font-style: normal;
+  color: var(--site-text-3);
+}
+
+.nx-agent-input i {
+  display: inline-block;
+  width: 1.5px;
+  height: 1.15em;
+  margin: 0 1px;
+  vertical-align: -0.2em;
+  background: var(--site-text);
+  animation: nx-agent-blink 900ms steps(1) infinite;
+}
+
+.nx-agent-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--app-send-radius, 50%);
+  background: var(--site-card-4);
+  color: var(--site-text-3);
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.nx-agent-send[data-on],
+.nx-agent-compose[data-phase="sent"] .nx-agent-send {
+  background: var(--site-primary);
+  color: var(--site-on-primary);
+}
+
+.nx-agent-compose[data-phase="sent"] .nx-agent-send {
+  animation: nx-agent-press 420ms var(--site-ease);
+}
+
+.nx-agent-send svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Each assistant's chat wears that app's own dark look. `data-app` on the
+   window names the app on show and sets its palette (`--app-*`): the page
+   behind the chat, raised surfaces, lines, text, the send button, and the
+   shapes of a sent message, a result card and the message box. The chat and
+   the message box read the site tokens, so those are pointed at the palette
+   there. The tabs above keep the site's own colors. */
+.nx-agent[data-app] {
+  background: var(--app-bg);
+  transition: background-color 400ms ease;
+}
+
+.nx-agent[data-app] .nx-agent-tabs {
+  background: var(--site-card);
+}
+
+.nx-agent[data-app] :is(.nx-agent-body, .nx-agent-compose) {
+  --site-card: var(--app-bg);
+  --site-card-2: var(--app-raise);
+  --site-card-4: var(--app-line-2);
+  --site-border: var(--app-line);
+  --site-text: var(--app-text);
+  --site-text-2: var(--app-text-2);
+  --site-text-3: var(--app-muted);
+  --site-primary: var(--app-accent);
+  --site-on-primary: var(--app-on-accent);
+  font-family: var(--app-font, inherit);
+  font-size: var(--app-size, inherit);
+  color: var(--app-text);
+}
+
+/* Claude: warm greys, a darker sent message, a serif answer, a rounded
+   square send button in its orange. */
+.nx-agent[data-app="claude"] {
+  --app-bg: #262624;
+  --app-raise: #30302e;
+  --app-line: #3e3e3a;
+  --app-line-2: #55544f;
+  --app-text: #faf9f5;
+  --app-text-2: #c2c0b6;
+  --app-muted: #9c9a92;
+  --app-accent: #d97757;
+  --app-on-accent: #fff;
+  --app-sent: #141413;
+  --app-sent-radius: 12px;
+  --app-card-radius: 10px;
+  --app-box-radius: 16px;
+  --app-send-radius: 10px;
+}
+
+.nx-agent[data-app="claude"] :is(.nx-agent-reply > p, .nx-agent-new b) {
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
+  font-size: 15.5px;
+}
+
+.nx-agent[data-app="claude"] .nx-agent-new b {
+  font-size: 20px;
+  font-weight: 500;
+}
+
+/* ChatGPT: neutral greys, a pill for the sent message and for the box, a
+   white round send button. */
+.nx-agent[data-app="chatgpt"] {
+  --app-bg: #212121;
+  --app-raise: #303030;
+  --app-line: #3a3a3a;
+  --app-line-2: #4d4d4d;
+  --app-text: #ececec;
+  --app-text-2: #cdcdcd;
+  --app-muted: #9b9b9b;
+  --app-accent: #fff;
+  --app-on-accent: #0d0d0d;
+  --app-sent: #303030;
+  --app-sent-radius: 20px;
+  --app-card-radius: 12px;
+  --app-box-radius: 26px;
+  --app-box-line: transparent;
+}
+
+/* Cursor: the editor's chat pane. Small type, squared corners, and the sent
+   message in a box as wide as the pane. */
+.nx-agent[data-app="cursor"] {
+  --app-bg: #181818;
+  --app-raise: #222;
+  --app-line: #363636;
+  --app-line-2: #4a4a4a;
+  --app-text: #e4e4e4;
+  --app-text-2: #c4c4c4;
+  --app-muted: #8a8a8a;
+  --app-accent: #e4e4e4;
+  --app-on-accent: #181818;
+  --app-sent: #222;
+  --app-sent-line: #363636;
+  --app-sent-radius: 8px;
+  --app-card-radius: 6px;
+  --app-box-radius: 10px;
+  --app-size: 13px;
+}
+
+/* Grok: near black, outlined greys, a white round send button. */
+.nx-agent[data-app="grok"] {
+  --app-bg: #0f0f0f;
+  --app-raise: #1c1c1c;
+  --app-line: #2e2e2e;
+  --app-line-2: #414141;
+  --app-text: #f5f5f5;
+  --app-text-2: #d2d2d2;
+  --app-muted: #8d8d8d;
+  --app-accent: #fff;
+  --app-on-accent: #000;
+  --app-sent: #1f1f1f;
+  --app-sent-line: #2e2e2e;
+  --app-sent-radius: 22px 22px 6px 22px;
+  --app-card-radius: 14px;
+  --app-box-radius: 26px;
+}
+
+/* Codex: a terminal. One fixed-width face, a prompt mark before what you
+   type, a bullet before each answer, and Enter instead of a send button. */
+.nx-agent[data-app="codex"] {
+  --app-bg: #111;
+  --app-raise: #1e1e1e;
+  --app-line: #2c2c2c;
+  --app-line-2: #3d3d3d;
+  --app-text: #e6e6e6;
+  --app-text-2: #c8c8c8;
+  --app-muted: #808080;
+  --app-accent: #e6e6e6;
+  --app-on-accent: #111;
+  --app-sent: #1e1e1e;
+  --app-sent-radius: 4px;
+  --app-card-radius: 4px;
+  --app-box-radius: 4px;
+  --app-box-line: transparent;
+  --app-font: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --app-size: 12.5px;
+}
+
+.nx-agent:is([data-app="cursor"], [data-app="codex"]) .nx-agent-ask {
+  width: auto;
+  max-width: none;
+  margin-left: 0;
+}
+
+.nx-agent[data-app="codex"] :is(.nx-agent-ask, .nx-agent-input > span)::before {
+  content: "\203A  ";
+  color: var(--site-text-3);
+}
+
+.nx-agent[data-app="codex"] .nx-agent-reply > p::before {
+  content: "\2022  ";
+  color: var(--site-text-3);
+  opacity: 0;
+}
+
+.nx-agent[data-app="codex"] .nx-agent-step[data-phase="done"] .nx-agent-reply > p::before {
+  opacity: 1;
+  transition: opacity 220ms ease 120ms;
+}
+
+.nx-agent[data-app="codex"] .nx-agent-send {
+  visibility: hidden;
+}
+
+@keyframes nx-agent-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes nx-agent-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes nx-agent-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes nx-agent-glow {
+  from {
+    opacity: 0.1;
+    transform: scale(0.92);
+  }
+
+  to {
+    opacity: 0.22;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes nx-agent-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes nx-agent-float {
+  to {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes nx-agent-ping {
+  from {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(3);
+  }
+}
+
+@keyframes nx-agent-breathe {
+  50% {
+    transform: scale(0.78);
+  }
+}
+
+@keyframes nx-agent-shine {
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes nx-agent-pop {
+  from {
+    transform: scale(0.3);
+  }
+}
+
+@keyframes nx-agent-press {
+  35% {
+    transform: scale(0.8);
+  }
+}
+
+.nx-agents .nx-also {
+  margin-top: 28px;
+}
+
+/* From 1100px, like the feature deck above: the heading and the link sit on
+   the left, the window fills the right and both are centered on one line.
+   The two `1fr` rows hold the text block in the middle. The heading is a
+   size down from the other slides so "without opening the app" stays on one
+   line in the narrow column. */
+@media (min-width: 1100px) {
+  .nx-agents {
+    grid-template-columns: minmax(0, 41fr) minmax(0, 59fr);
+    grid-template-rows: 1fr auto auto 1fr;
+    column-gap: 56px;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .nx-home .nx-agents h2 {
+    grid-area: 2 / 1;
+    font-size: clamp(28px, 3.1vw, 40px);
+    text-align: left;
+  }
+
+  .nx-agents .nx-also {
+    grid-area: 3 / 1;
+    margin-top: 26px;
+  }
+
+  .nx-agent-wrap {
+    grid-area: 1 / 2 / -1 / 3;
+    align-self: center;
+    justify-self: end;
+    margin-top: 0;
+  }
+}
+
+/* Five names do not fit a narrow window: only the open tab keeps its name
+   on screen. The others stay named for screen readers. */
+@media (max-width: 640px) {
+  .nx-agent-tabs button:not([aria-pressed="true"]) > :last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 560px) {
+  .nx-agent-wrap {
+    margin-top: 36px;
+  }
+
+  .nx-agent {
+    font-size: 14px;
+  }
+
+  .nx-agent-tabs button {
+    padding: 0 8px;
+  }
+
+  .nx-agent-body {
+    height: 400px;
+  }
+
+  .nx-agent-thread {
+    gap: 20px;
+    padding: 18px 12px 10px;
+  }
+
+  .nx-agent-turn {
+    gap: 8px;
+  }
+
+  .nx-agent-compose {
+    margin: 10px 8px 8px;
+    padding-left: 14px;
+  }
+
+  /* These rows have no middle cell, so the value stays on the label's line
+     (the shared phone rule drops it across two). */
+  .nx-agent-reply li > :last-child {
+    grid-row: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-agent-wrap::before,
+  .nx-agent *,
+  .nx-agent-new small i::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .nx-agent-tabs button > i {
+    display: none;
   }
 }

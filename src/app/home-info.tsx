@@ -1,13 +1,16 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import CustomerLogoWall from "./customer-logo-wall";
+import HomeAgentDemo from "./home-agent-demo";
 import { IntegrationMark } from "./integrations/integration-logo";
 import { PROOF_STATS } from "./proof-data";
 
 /** Homepage sections below the scroll story, built as centered slides.
  *  Features and results are pinned acts: HomeScrollActs sets `data-step` and
- *  one slide shows per step. The steps and tools slides build in once their
- *  list scrolls into view (`data-nx-reveal` gets `data-in`). Each feature
+ *  one slide shows per step. Features is laid out like the problem scenes:
+ *  text on the left, sample cards on a scroll reel on the right. The steps and tools slides build in once their
+ *  list scrolls into view (`data-nx-reveal` gets `data-in`). Between them
+ *  the agents slide plays a chat by itself (HomeAgentDemo). Each feature
  *  slide shows a small sample card, the way nextrip.cc pairs a request with
  *  its result rows. Styled by the "Homepage slides" block in globals.css. */
 
@@ -35,6 +38,20 @@ function Bar({ pct }: { pct: number }) {
   );
 }
 
+/** Card header: what the card shows on the left, one fact on the right. */
+function Head({ label, fact }: { label: string; fact: ReactNode }) {
+  return (
+    <p className="nx-demo-head">
+      <span>{label}</span>
+      <span>{fact}</span>
+    </p>
+  );
+}
+
+/** Position on a 24-hour bar, as a percentage. */
+const atHour = (hour: number) => `${(hour / 24) * 100}%`;
+
+
 const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNode }> = [
   {
     title: "Lead groups and scoring",
@@ -42,12 +59,12 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     href: "/features/lead-groups-and-scoring",
     demo: (
       <>
-        <p className="nx-demo-k">High-intent SaaS leaders</p>
+        <Head label="High-intent SaaS leaders" fact="Best fit first" />
         <Rows
           rows={[
-            ["Maya Chen", "Hiring SDRs", "94"],
-            ["Daniel Ortiz", "Commented on a competitor", "88"],
-            ["Aisha Karim", "Posts about outbound", "81"],
+            ["Maya Chen", <Bar key="m" pct={94} />, "94"],
+            ["Daniel Ortiz", <Bar key="d" pct={88} />, "88"],
+            ["Aisha Karim", <Bar key="a" pct={81} />, "81"],
           ]}
         />
       </>
@@ -59,14 +76,23 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     href: "/features/campaigns-and-send-windows",
     demo: (
       <>
-        <p className="nx-demo-k">Send window</p>
-        <Rows
-          rows={[
-            ["Days", null, "Mon to Fri"],
-            ["Hours", null, "9:00 to 17:00"],
-            ["Time zone", null, "Each lead's own"],
-          ]}
-        />
+        <Head label="Send window" fact="Lead's local time" />
+        <div className="nx-demo-week">
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, i) => (
+            <i key={day} className={i < 5 ? "on" : undefined}>
+              {day}
+            </i>
+          ))}
+        </div>
+        <div className="nx-demo-day">
+          <span style={{ left: atHour(9), width: atHour(8) }} />
+        </div>
+        <p className="nx-demo-scale">
+          <span>0:00</span>
+          <span style={{ left: atHour(9) }}>9:00</span>
+          <span style={{ left: atHour(17) }}>17:00</span>
+          <span>24:00</span>
+        </p>
       </>
     ),
   },
@@ -76,12 +102,11 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     href: "/features/linkedin-account-safety",
     demo: (
       <>
-        <p className="nx-demo-k">Today</p>
+        <Head label="Today" fact={<span className="nx-demo-ok">Account health good</span>} />
         <Rows
           rows={[
-            ["Invites", <Bar key="i" pct={72} />, "18 of 25"],
-            ["Messages", <Bar key="m" pct={55} />, "33 of 60"],
-            ["Account health", null, <span key="h" className="nx-demo-ok">Good</span>],
+            ["Invites", <Bar key="i" pct={60} />, "6 of 10"],
+            ["Messages", <Bar key="m" pct={60} />, "12 of 20"],
           ]}
         />
       </>
@@ -93,10 +118,14 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     href: "/features/reply-drafts",
     demo: (
       <>
-        <p className="nx-demo-k">Priya replied</p>
         <p className="nx-demo-in">How does pricing work for a team of three?</p>
-        <p className="nx-demo-k nx-demo-k-me">Draft</p>
-        <p className="nx-demo-me">Happy to explain. Want to grab 15 minutes this week?</p>
+        <div className="nx-demo-draft">
+          <small>Draft</small>
+          <p>Happy to explain. Want to grab 15 minutes this week?</p>
+          <span className="nx-demo-acts">
+            <b>Approve</b>
+          </span>
+        </div>
       </>
     ),
   },
@@ -106,7 +135,7 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     href: "/features/agent-api-and-mcp",
     demo: (
       <>
-        <p className="nx-demo-k">In Claude</p>
+        <Head label="In Claude" fact="Omentir MCP" />
         <p className="nx-demo-me">Any new LinkedIn replies today?</p>
         <Rows
           rows={[
@@ -123,14 +152,18 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     href: "/features/open-source-self-hosting",
     demo: (
       <>
-        <p className="nx-demo-k">MIT license</p>
-        <Rows
-          rows={[
-            ["Hosted", null, "omentir.com"],
-            ["Self-hosted", null, "Your own server"],
-            ["Source", null, "GitHub"],
-          ]}
-        />
+        <Head label="Self-host" fact="MIT license" />
+        <pre className="nx-demo-term">
+          <span>
+            <i>$</i> git clone github.com/vanshyadav1408/Omentir
+          </span>
+          <span>
+            <i>$</i> cp .env.example .env
+          </span>
+          <span>
+            <i>$</i> docker compose up --build -d
+          </span>
+        </pre>
       </>
     ),
   },
@@ -184,28 +217,41 @@ export default function HomeInfo() {
         data-nx-steps={FEATURES.length}
         data-step="0"
         className="nx-act nx-deck"
+        style={{ "--n": FEATURES.length } as CSSProperties}
       >
         <div className="nx-pin">
-          <h2 id="nx-features-heading">
-            One place for your <em>whole LinkedIn pipeline</em>
-          </h2>
-          <ol className="nx-swap">
-            {FEATURES.map((feature) => (
-              <li key={feature.href}>
-                <h3>{feature.title}</h3>
-                <p className="nx-deck-note">{feature.note}</p>
-                <div className="nx-card nx-demo" aria-hidden="true">
-                  {feature.demo}
-                </div>
-                <p className="nx-also">
-                  <Link href={feature.href}>
-                    Learn more<span className="sr-only"> about {feature.title}</span> <Arrow />
-                  </Link>
-                </p>
-              </li>
-            ))}
-          </ol>
-          <Ticks count={FEATURES.length} />
+          <div className="nx-stage">
+            <div className="nx-deck-say">
+              <h2 id="nx-features-heading">
+                One place for your <em>whole LinkedIn pipeline</em>
+              </h2>
+              <ol className="nx-swap">
+                {FEATURES.map((feature) => (
+                  <li key={feature.href}>
+                    <h3>{feature.title}</h3>
+                    <p className="nx-deck-note">{feature.note}</p>
+                    <p className="nx-also">
+                      <Link href={feature.href}>
+                        Learn more<span className="sr-only"> about {feature.title}</span> <Arrow />
+                      </Link>
+                    </p>
+                  </li>
+                ))}
+              </ol>
+              <Ticks count={FEATURES.length} />
+            </div>
+            {/* The sample cards ride the same scroll reel as the problem
+                scenes above, one card per step. */}
+            <div className="nx-reel" aria-hidden="true">
+              <div className="nx-strip" data-nx-p="">
+                {FEATURES.map((feature) => (
+                  <div key={feature.href} className="nx-scene">
+                    <div className="nx-card nx-demo">{feature.demo}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -222,6 +268,20 @@ export default function HomeInfo() {
             </li>
           ))}
         </ol>
+      </section>
+
+      {/* A chat that plays by itself: an AI assistant running Omentir through
+          the MCP server. The page text carries the claim; the window shows it. */}
+      <section id="agents" aria-labelledby="nx-agents-heading" className="nx-slide nx-agents">
+        <h2 id="nx-agents-heading">
+          Run Omentir from Claude or ChatGPT <em>without opening the app</em>
+        </h2>
+        <HomeAgentDemo />
+        <p className="nx-also">
+          <Link href="/features/agent-api-and-mcp">
+            Learn more about the Agent API and MCP <Arrow />
+          </Link>
+        </p>
       </section>
 
       <section aria-labelledby="nx-tools-heading" className="nx-slide">

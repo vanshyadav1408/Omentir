@@ -1,11 +1,15 @@
 import type { CSSProperties } from "react";
 import HeroCta from "./hero-cta";
+import HomeReelLine from "./home-reel-line";
 import { LogoGlyph } from "./logo-mark";
 
 /** The pinned scroll story at the top of the homepage: photo hero, four
  *  outbound chores, one statement, then the wordmark and what Omentir does.
- *  HomeScrollActs sets `--p` and `data-step` on each act; the layout and
- *  motion live in the "Homepage story" block of globals.css. The mock cards
+ *  The chores act must stay the hero's next sibling: it overlaps the hero
+ *  and the hero's `data-burst` opens it (the blast, see globals.css).
+ *  HomeScrollActs sets `data-step` on each act and `--p` on the elements
+ *  marked `data-nx-p` (the ones whose CSS reads it); the layout and motion
+ *  live in the "Homepage story" block of globals.css. The mock cards
  *  are decoration and hidden from assistive tech. */
 
 const PROBLEMS: Array<[lead: string, rest: string]> = [
@@ -24,7 +28,7 @@ function SearchScene() {
     <div className="nx-prop">
       <div className="nx-card nx-win nx-win-b1" />
       <div className="nx-card nx-win nx-win-b2" />
-      <div className="nx-card nx-win">
+      <div className="nx-card nx-win" data-reel-start="">
         <div className="nx-tabs">
           {Array.from({ length: 9 }, (_, i) => (
             <i key={i} className={i === 3 ? "on" : undefined} />
@@ -182,19 +186,20 @@ export default function HomeStory() {
         id="nx-hero"
         data-nx-act=""
         data-nx-steps={4}
+        data-nx-burst="0.6"
         data-step="0"
         className="nx-act nx-hero"
       >
         <div className="nx-pin">
           <div className="nx-frame">
-            <div className="nx-sky">
+            <div className="nx-sky" data-nx-p="">
               <i className="nx-cloud nx-cloud-1" />
               <i className="nx-cloud nx-cloud-2" />
               <i className="nx-cloud nx-cloud-3" />
               <i className="nx-cloud nx-cloud-4" />
             </div>
             <div className="nx-grain" />
-            <div className="nx-title nx-title-1">
+            <div className="nx-title nx-title-1" data-nx-p="">
               <h1>
                 <span>Omentir will find you customers</span> <span>or you pay nothing.</span>
               </h1>
@@ -202,11 +207,10 @@ export default function HomeStory() {
                 <HeroCta />
               </div>
             </div>
-            <p className="nx-title nx-title-2">
+            <p className="nx-title nx-title-2" data-nx-p="">
               Your next customer is already on LinkedIn.
             </p>
-            <div className="nx-disc" />
-            <a href="#nx-problems" className="nx-down">
+            <a href="#nx-problems" className="nx-down" data-nx-p="">
               Scroll
               <svg viewBox="0 0 14 14" aria-hidden="true">
                 <path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -238,13 +242,8 @@ export default function HomeStory() {
               </div>
             </div>
             <div className="nx-reel" aria-hidden="true">
-              <div className="nx-strip">
-                <svg viewBox="0 0 100 400" preserveAspectRatio="none">
-                  <path
-                    pathLength={1}
-                    d="M-10 62 C 30 20, 96 10, 92 60 S 20 110, 14 160 S 92 190, 88 250 S 10 290, 16 340 S 70 380, 110 372"
-                  />
-                </svg>
+              <div className="nx-strip" data-nx-p="">
+                <HomeReelLine />
                 <div className="nx-scene">
                   <SearchScene />
                 </div>
@@ -267,7 +266,7 @@ export default function HomeStory() {
         <div className="nx-pin">
           <p className="nx-why" style={{ "--n": WHY.length } as CSSProperties}>
             {WHY.map((word, i) => (
-              <span key={i} style={{ "--i": i } as CSSProperties}>
+              <span key={i} data-nx-p="" style={{ "--i": i } as CSSProperties}>
                 {word}
               </span>
             ))}
@@ -286,11 +285,15 @@ export default function HomeStory() {
               </span>
             </div>
             <div className="nx-claim">
+              {/* One idea per line, so it can be read at a glance. */}
+              <p>Omentir finds people who fit your buyer profile.</p>
+              {/* The non-breaking space keeps "your" with the rest of the
+                  highlight when a phone wraps the line. */}
               <p>
-                Omentir finds people who fit your buyer profile, connects from{" "}
-                <mark>your own LinkedIn account</mark>, and <u>follows up when they go quiet</u>.
-                When someone wants to talk, you book the call.
+                It connects from <mark>your&nbsp;own LinkedIn account</mark>.
               </p>
+              <p>It follows up when they go quiet.</p>
+              <p>When someone wants to talk, you book the call.</p>
             </div>
             {NOTES.map((note, i) => (
               <span key={note} className={`nx-note nx-note-${i + 1}`} aria-hidden="true">

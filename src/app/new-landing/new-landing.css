@@ -5,7 +5,7 @@
    same row. Every rule is scoped to `.nl-home` or an `nl-` class because
    Next keeps a page stylesheet loaded after navigation. Colors come from
    the site tokens. Motion is driven by HomeScrollActs: `data-in` on
-   `[data-nx-reveal]` and `--p` on the pinned statement. */
+   `[data-nx-reveal]` and `--p` on each word of the pinned statement. */
 .nl-home {
   --nl-gap: clamp(104px, 14vh, 160px);
 }

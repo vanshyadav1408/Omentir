@@ -9,7 +9,7 @@ import {
 } from "../seo";
 
 const description =
-  "How Omentir signs in to your LinkedIn account, what it stores (and what it never stores), the limits it works within, and what happens when you disconnect or your plan ends.";
+  "How Omentir signs in to your LinkedIn account, what it stores and never stores, the limits it keeps to, and what happens when you disconnect or your plan ends.";
 
 export const metadata = createPageMetadata({
   title: "How Omentir Handles Your LinkedIn Account - Omentir",
