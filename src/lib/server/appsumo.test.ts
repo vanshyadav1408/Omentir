@@ -203,7 +203,7 @@ describe("redeeming a license", () => {
       appsumoTier: 1,
       updatedAt: "now",
     });
-    seedClaim({ tier: 3 });
+    seedClaim({ tier: 2 });
 
     expect(await attachAppSumoLicense({ cookieValue: COOKIE, userId: "user-1" })).toEqual({
       ok: false,
@@ -254,24 +254,34 @@ describe("license webhooks for an attached account", () => {
 
   test("an upgrade raises the tier and the old key's deactivation that follows leaves the account active", async () => {
     attached(1);
-    await handleAppSumoWebhook(event({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 3 }));
+    await handleAppSumoWebhook(event({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 2 }));
     expect(billingByOwner.get("user-1")).toMatchObject({
       status: "active",
       appsumoLicenseKey: NEW_KEY,
-      appsumoTier: 3,
+      appsumoTier: 2,
     });
 
     await handleAppSumoWebhook(event({ event: "deactivate", licenseKey: KEY, tier: 1 }));
     expect(billingByOwner.get("user-1")).toMatchObject({
       status: "active",
       appsumoLicenseKey: NEW_KEY,
-      appsumoTier: 3,
+      appsumoTier: 2,
     });
     expect(licenses.get(KEY)).toMatchObject({ status: "deactivated", replacedBy: NEW_KEY });
   });
 
+  test("a tier the listing does not sell grants Tier 1, so a bad tier number never hands out accounts nobody paid for", async () => {
+    attached(1);
+    await handleAppSumoWebhook(event({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 3 }));
+    expect(billingByOwner.get("user-1")).toMatchObject({
+      status: "active",
+      appsumoLicenseKey: NEW_KEY,
+      appsumoTier: 1,
+    });
+  });
+
   test("a downgrade lowers the tier and disconnects LinkedIn accounts beyond it", async () => {
-    attached(3);
+    attached(2);
     await handleAppSumoWebhook(event({ event: "downgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 1 }));
     expect(billingByOwner.get("user-1")).toMatchObject({ status: "active", appsumoTier: 1 });
     expect(capEnforcedFor).toEqual(["user-1"]);
@@ -302,8 +312,8 @@ describe("license webhooks for an attached account", () => {
   });
 
   test("a purchase nobody has redeemed yet is stored and grants no one anything", async () => {
-    await handleAppSumoWebhook(event({ event: "purchase", tier: 3 }));
-    expect(licenses.get(KEY)).toMatchObject({ status: "inactive", tier: 3 });
+    await handleAppSumoWebhook(event({ event: "purchase", tier: 2 }));
+    expect(licenses.get(KEY)).toMatchObject({ status: "inactive", tier: 2 });
     expect(billingWrites).toHaveLength(0);
   });
 });

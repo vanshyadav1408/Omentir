@@ -30,10 +30,17 @@ export function shouldMarkBillingExpired(
 // out, so a plan cancelled early still counts as live until then. Records
 // without a period end fall back to when billing last changed, which is
 // when the inactive status was recorded.
-type BillingDates = Pick<WorkspaceBilling, "currentPeriodEnd"> & Partial<Pick<WorkspaceBilling, "updatedAt">>;
+type BillingDates = Pick<WorkspaceBilling, "currentPeriodEnd"> &
+  Partial<Pick<WorkspaceBilling, "updatedAt" | "provider">>;
 
 function lapsedAt(billing: BillingDates) {
-  const end = billing.currentPeriodEnd ? Date.parse(billing.currentPeriodEnd) : Number.NaN;
+  // An AppSumo license is paid once and has no period. A period end on its
+  // billing was left by an earlier monthly plan (billing writes merge), so a
+  // refund is dated from when billing last changed instead.
+  const end =
+    billing.provider !== "appsumo" && billing.currentPeriodEnd
+      ? Date.parse(billing.currentPeriodEnd)
+      : Number.NaN;
   if (Number.isFinite(end)) return end;
   const updated = billing.updatedAt ? Date.parse(billing.updatedAt) : Number.NaN;
   return Number.isFinite(updated) ? updated : null;

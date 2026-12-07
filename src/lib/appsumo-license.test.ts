@@ -181,7 +181,7 @@ describe("applyAppSumoWebhook", () => {
 
   test("an upgrade moves the buyer's account to the new key, so they keep their workspace and get the new tier", () => {
     const result = applyAppSumoWebhook({
-      webhook: webhook({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 3 }),
+      webhook: webhook({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 2 }),
       current: null,
       previous: license({ ownerId: "user-1", tier: 1 }),
       now,
@@ -189,7 +189,7 @@ describe("applyAppSumoWebhook", () => {
     expect(result?.license).toMatchObject({
       licenseKey: NEW_KEY,
       status: "active",
-      tier: 3,
+      tier: 2,
       ownerId: "user-1",
       prevLicenseKey: KEY,
     });
@@ -235,7 +235,7 @@ describe("applyAppSumoWebhook", () => {
     const result = applyAppSumoWebhook({
       webhook: webhook({ event: "downgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 1 }),
       current: null,
-      previous: license({ ownerId: "user-1", tier: 3 }),
+      previous: license({ ownerId: "user-1", tier: 2 }),
       now,
     });
     expect(result?.license).toMatchObject({ tier: 1, ownerId: "user-1", status: "active" });

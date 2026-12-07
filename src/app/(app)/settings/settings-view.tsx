@@ -1073,6 +1073,23 @@ export default function SettingsView({
                       )
                     }
                   />
+                  {/* Only Whop writes a period end, so one on an AppSumo
+                      license means this account had a monthly plan. Its
+                      Manage button now opens AppSumo, so link Whop here. */}
+                  {appSumoTier && workspace.billing?.currentPeriodEnd ? (
+                    <p className="text-[13px] font-medium text-zinc-700">
+                      If you still have a monthly Omentir plan, the license does not cancel it.{" "}
+                      <a
+                        href="/billing/manage"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-zinc-950 underline"
+                      >
+                        Manage it on Whop
+                      </a>
+                      .
+                    </p>
+                  ) : null}
                   {extraLinkedInSeats > 0 ? (
                     <SubscriptionCard
                       name="Extra Seats"

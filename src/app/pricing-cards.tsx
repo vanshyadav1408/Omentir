@@ -191,7 +191,12 @@ function PricingCard({
 
       {planKey === "solo" ? (
         <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
-          Get 3 bookings weekly or receive a full refund.
+          {/* The bookings guarantee belongs to the monthly plan. A lifetime
+              purchase is refunded on its own terms (AppSumo's, for a license),
+              so this card must not promise it to a lifetime holder. */}
+          {isCoveredByLegacyPlan
+            ? "Your lifetime plan includes everything in Pro."
+            : "Get 3 bookings weekly or receive a full refund."}
         </p>
       ) : (
         <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">

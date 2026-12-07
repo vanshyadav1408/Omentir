@@ -68,6 +68,18 @@ describe("shouldPurgeLinkedInAccounts", () => {
       shouldPurgeLinkedInAccounts({ ...refunded, status: "active" }, Date.parse("2027-09-13T00:00:00.000Z")),
     ).toBe(false);
   });
+
+  test("a refunded AppSumo license counts its 7 days from the refund, not from the period end an earlier monthly plan left on record, because a license paid once has no period", () => {
+    const refunded = {
+      provider: "appsumo" as const,
+      plan: "lifetime" as const,
+      status: "cancelled" as const,
+      currentPeriodEnd: "2026-07-01T00:00:00.000Z",
+      updatedAt: "2026-09-05T00:00:00.000Z",
+    };
+    expect(shouldPurgeLinkedInAccounts(refunded, Date.parse("2026-09-10T00:00:00.000Z"))).toBe(false);
+    expect(shouldPurgeLinkedInAccounts(refunded, Date.parse("2026-09-13T00:00:00.000Z"))).toBe(true);
+  });
 });
 
 describe("shouldMarkBillingExpired", () => {
