@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { AuthField, AuthHeading, AUTH_TAGLINE } from "./auth-ui";
+import { AuthField, AuthHeading, AuthLoadingLabel, AUTH_TAGLINE } from "./auth-ui";
 import { safeReturnPath } from "@/lib/safe-return-path";
 
 export default function LocalLoginForm({
@@ -57,7 +57,7 @@ export default function LocalLoginForm({
         ) : null}
         {error ? <p className="auth-error">{error}</p> : null}
         <button type="submit" disabled={loading} className="auth-btn">
-          {loading ? "Opening..." : passwordRequired ? "Continue" : "Continue to dashboard"}
+          {loading ? <AuthLoadingLabel text="Opening" /> : passwordRequired ? "Continue" : "Continue to dashboard"}
         </button>
       </form>
     </div>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
-import { AuthField, AuthHeading, AUTH_TAGLINE, AuthSwitchLine, GoogleMark } from "./auth-ui";
+import { AuthField, AuthHeading, AuthLoadingLabel, AUTH_TAGLINE, AuthSwitchLine, GoogleMark } from "./auth-ui";
 
 /**
  * Clerk bot-protection host. Only mount after hydration so clerk-js does not
@@ -643,7 +643,7 @@ export default function AuthChoice({
           />
           {error ? <p className="auth-error">{error}</p> : null}
           <button type="submit" disabled={disabled} className="auth-btn">
-            {loading ? "Please wait..." : "Send reset code"}
+            {loading ? <AuthLoadingLabel /> : "Send reset code"}
           </button>
           <button type="button" onClick={backToLogin} className="auth-link justify-self-start text-[13px]">
             Back to login
@@ -670,7 +670,7 @@ export default function AuthChoice({
           />
           {error ? <p className="auth-error">{error}</p> : null}
           <button type="submit" disabled={disabled} className="auth-btn">
-            {loading ? "Please wait..." : "Reset password"}
+            {loading ? <AuthLoadingLabel /> : "Reset password"}
           </button>
           <button type="button" onClick={backToLogin} className="auth-link justify-self-start text-[13px]">
             Back to login
@@ -689,7 +689,7 @@ export default function AuthChoice({
           />
           {error ? <p className="auth-error">{error}</p> : null}
           <button type="submit" disabled={disabled} className={submitClass}>
-            {loading ? "Please wait..." : "Verify code"}
+            {loading ? <AuthLoadingLabel /> : "Verify code"}
           </button>
         </form>
       ) : (
@@ -755,7 +755,7 @@ export default function AuthChoice({
 
           <button type="submit" disabled={disabled} className={submitClass}>
             {loading
-              ? "Please wait..."
+              ? <AuthLoadingLabel />
               : stage === "identity"
                 ? isSignup
                   ? "Continue"

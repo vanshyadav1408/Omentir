@@ -2,12 +2,39 @@
 
 import {
   forwardRef,
+  useEffect,
+  useState,
   type InputHTMLAttributes,
   type ReactNode,
   type TextareaHTMLAttributes,
 } from "react";
 
 export const AUTH_TAGLINE = "Find buyers and book meetings on LinkedIn";
+
+/**
+ * Button label while a request runs: the dots count 0, 1, 2, 3 and loop.
+ * All three dots stay in the layout (hidden ones are invisible) so the
+ * centered label does not shift as the count changes.
+ */
+export function AuthLoadingLabel({ text = "Please wait" }: { text?: string }) {
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCount((n) => (n + 1) % 4), 400);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <span aria-label={`${text}...`}>
+      {text}
+      {[1, 2, 3].map((dot) => (
+        <span key={dot} aria-hidden="true" style={{ visibility: dot <= count ? "visible" : "hidden" }}>
+          .
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export function AuthHeading({
   title,
