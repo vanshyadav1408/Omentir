@@ -40,10 +40,15 @@ export function commercialPlanLimits(plan: PlanId | undefined): PlanLimits {
     };
   }
 
-  // Every purchasable plan now shares one ceiling: a single LinkedIn account
-  // with everything else uncapped. Both purchasable options, and retired plan
-  // ids held by existing subscribers, land here. This is also the fail-closed
-  // default for an unknown plan.
+  // Every purchasable plan now shares one ceiling: a single LinkedIn account,
+  // and 50 agents and 50 campaigns per workspace. Both purchasable options,
+  // an AppSumo license, and retired plan ids held by existing subscribers,
+  // land here. This is also the fail-closed default for an unknown plan.
+  //
+  // Agents are capped because the daily lead target is counted per agent
+  // (automation.ts), so it only bounds a workspace if the number of agents is
+  // bounded too. Leads stay uncapped here: that target and the workspace's
+  // daily fit checks (lead-qualification.ts) limit them.
   //
   // if (plan === "solo") {
   //   return {
@@ -55,8 +60,8 @@ export function commercialPlanLimits(plan: PlanId | undefined): PlanLimits {
   // }
   return {
     linkedInAccounts: 1,
-    agents: Number.POSITIVE_INFINITY,
-    campaigns: Number.POSITIVE_INFINITY,
+    agents: 50,
+    campaigns: 50,
     dailyDiscoveredLeads: Number.POSITIVE_INFINITY,
     workspaces: Number.POSITIVE_INFINITY,
   };

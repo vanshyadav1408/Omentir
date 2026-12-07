@@ -29,7 +29,7 @@ const faqItems = [
   {
     question: "What is included in each plan?",
     answer:
-      "Pro includes one user, one LinkedIn account, unlimited AI agents, unlimited leads per day, unlimited campaigns, AI automated campaigns, API access, and email customer support. Enterprise includes unlimited users, unlimited LinkedIn accounts, all Pro features, plus SSO, dedicated onboarding, and priority support.",
+      "Pro includes one user, one LinkedIn account, 50 AI agents, unlimited leads per day, 50 campaigns, AI automated campaigns, API access, and email customer support. Enterprise includes unlimited users, unlimited LinkedIn accounts, all Pro features, plus SSO, dedicated onboarding, and priority support.",
   },
   {
     question: "What is the booking guarantee?",

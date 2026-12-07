@@ -40,7 +40,7 @@ const faqItems = [
   {
     question: "How much does Omentir cost?",
     answer:
-      "Pro is $49/month and includes one user, one LinkedIn account, unlimited AI agents, unlimited leads, unlimited campaigns, and API access. Enterprise includes unlimited users, unlimited LinkedIn accounts, and all Pro features, plus SSO, dedicated onboarding, and priority support.",
+      "Pro is $49/month and includes one user, one LinkedIn account, 50 AI agents, unlimited leads, 50 campaigns, and API access. Enterprise includes unlimited users, unlimited LinkedIn accounts, and all Pro features, plus SSO, dedicated onboarding, and priority support.",
   },
   {
     question: "Is Omentir worth paying for?",
