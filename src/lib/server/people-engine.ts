@@ -84,6 +84,7 @@ import {
   planPeopleEngineSourceRun,
   selectDailyTargetLocation,
 } from "../people-engine-rotation";
+import { titleMatchPriority } from "../people-engine-ranking";
 
 // 65 matches scoreLeadForProduct's "clear functional buyer" band so people
 // whose job needs the product are not discarded for imperfect title wording.
@@ -267,6 +268,7 @@ async function searchPeopleForAgentQuery(input: {
   targetLocations: string[];
   limit: number;
   excludeKeys?: Set<string>;
+  skipProfile?: (lead: Partial<Lead>) => boolean;
   locationSlot?: number;
 }): Promise<Partial<Lead>[]> {
   // Searching every target country for every title/keyword turns one agent
@@ -314,6 +316,7 @@ async function searchPeopleForAgentQuery(input: {
       limit: input.limit - found.size,
       agent: input.agent,
       excludeKeys: input.excludeKeys,
+      skipProfile: input.skipProfile,
     });
 
     // Location parameter empty: put country into the keyword query.
@@ -330,6 +333,7 @@ async function searchPeopleForAgentQuery(input: {
         limit: input.limit - found.size,
         agent: input.agent,
         excludeKeys: input.excludeKeys,
+        skipProfile: input.skipProfile,
       });
     }
 
@@ -351,6 +355,7 @@ async function searchPeopleForAgentQuery(input: {
       limit: input.limit,
       agent: input.agent,
       excludeKeys: input.excludeKeys,
+      skipProfile: input.skipProfile,
     });
     addProfiles(unscoped);
   }
@@ -804,6 +809,7 @@ async function collectFromKeyword(input: {
   keyword: string;
   targetLocations: string[];
   excludeKeys?: Set<string>;
+  skipProfile?: (lead: Partial<Lead>) => boolean;
   locationSlot?: number;
 }): Promise<number> {
   const sourceLabel = `LinkedIn keyword "${input.keyword}"`;
@@ -819,6 +825,7 @@ async function collectFromKeyword(input: {
       targetLocations: input.targetLocations,
       limit: KEYWORD_PROFILE_LIMIT,
       excludeKeys: input.excludeKeys,
+      skipProfile: input.skipProfile,
       locationSlot: input.locationSlot,
     });
 
@@ -848,6 +855,7 @@ async function collectFromTitle(input: {
   title: string;
   targetLocations: string[];
   excludeKeys?: Set<string>;
+  skipProfile?: (lead: Partial<Lead>) => boolean;
   locationSlot?: number;
 }): Promise<number> {
   const sourceLabel = `LinkedIn title "${input.title}"`;
@@ -863,6 +871,7 @@ async function collectFromTitle(input: {
       targetLocations: input.targetLocations,
       limit: TITLE_PROFILE_LIMIT,
       excludeKeys: input.excludeKeys,
+      skipProfile: input.skipProfile,
       locationSlot: input.locationSlot,
     });
 
@@ -978,6 +987,7 @@ async function collectFromCompanyFilteredSearch(input: {
   targetLocations: string[];
   companySize: { min: number; max: number };
   excludeKeys?: Set<string>;
+  skipProfile?: (lead: Partial<Lead>) => boolean;
 }) {
   const sourceLabel =
     `LinkedIn companies with ${input.companySize.min}-${input.companySize.max} employees`;
@@ -991,6 +1001,7 @@ async function collectFromCompanyFilteredSearch(input: {
       limit: COMPANY_FILTERED_PROFILE_LIMIT,
       agent: input.agent,
       excludeKeys: input.excludeKeys,
+      skipProfile: input.skipProfile,
     });
 
     for (const lead of profiles) {
@@ -1203,7 +1214,13 @@ function candidatePriority(
   const peopleSearchHits = candidate.signals.filter((signal) =>
     isLocationScopedPeopleSignal(signal),
   ).length;
-  return signalWeight + titleWeight + locationWeight + Math.max(0, peopleSearchHits - 1) * 2;
+  return (
+    signalWeight +
+    titleWeight +
+    titleMatchPriority(candidate.lead.title || "", targetTitles) +
+    locationWeight +
+    Math.max(0, peopleSearchHits - 1) * 2
+  );
 }
 
 /** Present wrong-country locations fail. Blank is kept only for people-search hits. */
@@ -1279,6 +1296,18 @@ export async function runPeopleEngineForAgent(input: {
     existingLeads
       .flatMap((lead) => profileSearchKeys(lead)),
   );
+  // People Jev already rejected anywhere in this workspace. Searches page past
+  // them like saved leads, and the scoring loop skips them before a profile
+  // view or a Jev call is spent on them again. Without the search half, a
+  // mature agent's results were mostly people it had already turned down.
+  const wasRejected = await loadWorkspaceLeadRejections(input.agent.workspaceId).catch((error) => {
+    console.error(
+      "[people-engine] load lead rejections failed:",
+      error instanceof Error ? error.message : error,
+    );
+    return () => false;
+  });
+  const skipRejected = (lead: Partial<Lead>) => wasRejected(personKeyFromLead(lead));
   const criteria = await planPeopleSearch(input.agent);
 
   const sourceKeywords = getSourceKeywords(input.agent, criteria);
@@ -1314,6 +1343,9 @@ export async function runPeopleEngineForAgent(input: {
   const unknownNewCount = () => {
     let count = 0;
     for (const candidate of candidates.values()) {
+      // A rejected person will be skipped in scoring, so they must not count
+      // toward a full pool and end collection early.
+      if (wasRejected(candidate.personKey)) continue;
       if (
         !findKnownLead(
           existingLeadsById,
@@ -1416,6 +1448,7 @@ export async function runPeopleEngineForAgent(input: {
       targetLocations,
       companySize,
       excludeKeys: groupLeadKeys,
+      skipProfile: skipRejected,
     });
   }
 
@@ -1439,6 +1472,7 @@ export async function runPeopleEngineForAgent(input: {
         title: source.value,
         targetLocations,
         excludeKeys: groupLeadKeys,
+        skipProfile: skipRejected,
         locationSlot,
       });
       continue;
@@ -1452,6 +1486,7 @@ export async function runPeopleEngineForAgent(input: {
         keyword: source.value,
         targetLocations,
         excludeKeys: groupLeadKeys,
+        skipProfile: skipRejected,
         locationSlot,
       });
       continue;
@@ -1584,15 +1619,6 @@ export async function runPeopleEngineForAgent(input: {
   let activityUnverifiable = 0;
   let timeBudgetExpired = false;
   let filterCapReached = false;
-  // People Jev already rejected anywhere in this workspace are skipped before a
-  // profile view or a Jev call is spent on them again.
-  const wasRejected = await loadWorkspaceLeadRejections(input.agent.workspaceId).catch((error) => {
-    console.error(
-      "[people-engine] load lead rejections failed:",
-      error instanceof Error ? error.message : error,
-    );
-    return () => false;
-  });
   const newRejections = new Map<string, string>();
   let knownRejected = 0;
 
@@ -1604,7 +1630,7 @@ export async function runPeopleEngineForAgent(input: {
       !matchesTargetTitle(candidate.lead.title, matchTitles, roleVocabulary),
   ).length;
 
-  const rankedCandidates = allCandidates
+  const eligibleCandidates = allCandidates
     .filter(
       (candidate) =>
         // Missing title: keep and let enrichment + scoring decide.
@@ -1622,32 +1648,18 @@ export async function runPeopleEngineForAgent(input: {
         return false;
       }
       return true;
-    })
-    .sort(
-      (left, right) =>
-        candidatePriority(
-          right,
-          matchTitles,
-          targetLocations,
-          roleVocabulary,
-          relevanceKeywords,
-        ) -
-        candidatePriority(
-          left,
-          matchTitles,
-          targetLocations,
-          roleVocabulary,
-          relevanceKeywords,
-        ),
-    );
+    });
 
-  // Process only new workspace identities, with unfinished backlog first.
+  // Process only new workspace identities. Unfinished backlog is ranked
+  // together with this run's finds: on a day the lead filter cap stops the run
+  // early, the filters it does get go to the likeliest qualifiers found so
+  // far, not to whoever was left over first. Ties keep the backlog first.
   const backlog = await takeDiscoveryBacklog<Candidate>(input.agent.id);
   const backlogKeys = new Set(backlog.map((candidate) => candidate.personKey));
   const freshCandidates: Candidate[] = [];
   for (const candidate of [
     ...backlog,
-    ...rankedCandidates.filter((candidate) => !backlogKeys.has(candidate.personKey)),
+    ...eligibleCandidates.filter((candidate) => !backlogKeys.has(candidate.personKey)),
   ]) {
     const existingLead = findKnownLead(
       existingLeadsById,
@@ -1660,7 +1672,15 @@ export async function runPeopleEngineForAgent(input: {
     freshCandidates.push(candidate);
   }
 
-  const queue = freshCandidates;
+  const priorities = new Map(
+    freshCandidates.map((candidate) => [
+      candidate,
+      candidatePriority(candidate, matchTitles, targetLocations, roleVocabulary, relevanceKeywords),
+    ]),
+  );
+  const queue = freshCandidates.sort(
+    (left, right) => priorities.get(right)! - priorities.get(left)!,
+  );
   // First queue position this run did not finish, for the backlog below.
   let stoppedAt = queue.length;
   for (const [index, candidate] of queue.entries()) {

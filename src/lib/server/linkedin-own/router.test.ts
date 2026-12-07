@@ -425,6 +425,21 @@ test("people search returns new leads through the existing search loop", async (
   expect(leads.map((lead) => lead.providerProfileId)).toEqual([fx.BOB, fx.ALICE]);
 });
 
+// A person the workspace already turned down has no saved lead to exclude by
+// key. Unless the search leaves them out too, a mature agent's results fill up
+// with rejected people and each run finds almost nobody new.
+test("people search leaves out a person the caller says it already judged", async () => {
+  const agent = { id: "agent", workspaceId: "ws" } as Parameters<typeof linkedin.searchLinkedInProfiles>[0]["agent"];
+  const leads = await linkedin.searchLinkedInProfiles({
+    accountId: ACCOUNT,
+    agent,
+    limit: 2,
+    criteria: { titles: ["Head of Growth"], industries: [], locations: [], keywords: [] },
+    skipProfile: (profile) => profile.providerProfileId === fx.BOB,
+  });
+  expect(leads.map((lead) => lead.providerProfileId)).toEqual([fx.ALICE]);
+});
+
 // Past LinkedIn's monthly search limit every search still answers, with about
 // three people. Discovery used to report that as "found few leads" with no
 // reason; the owner is now told, once a day per account.

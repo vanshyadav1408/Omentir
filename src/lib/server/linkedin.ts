@@ -1317,6 +1317,10 @@ export async function searchLinkedInProfiles(input: {
   // without this, a mature agent re-reads the same first page of the same
   // query every day and discovers nobody.
   excludeKeys?: Set<string>;
+  // True skips a result the same way excludeKeys does. For people the caller
+  // already judged but did not save (rejected leads), which it can recognise
+  // only one profile at a time, not as a list of keys.
+  skipProfile?: (profile: Partial<Lead>) => boolean;
 }) {
   // A connected LinkedIn account can remain healthy for messaging while its
   // Classic people search returns HTTP 200 with an empty result set. Search
@@ -1369,10 +1373,16 @@ export async function searchLinkedInProfiles(input: {
   const profiles = new Map<string, ReturnType<typeof normalizeLinkedInProfile>>();
   const perQueryLimit = Math.max(Math.ceil(input.limit / queries.length), 10);
   const excluded = input.excludeKeys;
+  const skipProfile = input.skipProfile;
   const takeFresh =
-    excluded?.size
-      ? (item: LinkedInProfile) =>
-          !profileSearchKeys(normalizeLinkedInProfile(item)).some((key) => excluded.has(key))
+    excluded?.size || skipProfile
+      ? (item: LinkedInProfile) => {
+          const profile = normalizeLinkedInProfile(item);
+          return (
+            !profileSearchKeys(profile).some((key) => excluded?.has(key)) &&
+            !skipProfile?.(profile)
+          );
+        }
       : undefined;
 
   for (const keywords of queries) {
@@ -1415,6 +1425,7 @@ export async function searchLinkedInProfilesAtCompanies(input: {
   limit: number;
   agent: Agent;
   excludeKeys?: Set<string>;
+  skipProfile?: (profile: Partial<Lead>) => boolean;
 }) {
   const workspaceAccounts = await listLinkedInAccounts(input.agent.workspaceId);
   const searchAccountIds = Array.from(
@@ -1458,6 +1469,7 @@ export async function searchLinkedInProfilesAtCompanies(input: {
   const takeFresh = (item: LinkedInProfile) => {
     const profile = normalizeLinkedInProfile(item);
     if (profile.name.trim().toLowerCase() === "linkedin member") return false;
+    if (input.skipProfile?.(profile)) return false;
     return !excluded?.size || !profileSearchKeys(profile).some((key) => excluded.has(key));
   };
   const companyBatches = Array.from(
