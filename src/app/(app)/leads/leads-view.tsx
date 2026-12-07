@@ -810,7 +810,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                         <polyline points="15 18 9 12 15 6" />
                       </svg>
                     </button>
-                    <span className="grid h-7 min-w-7 place-items-center rounded-md bg-[var(--md-sys-color-primary-container)] px-1.5 text-[11px] font-bold text-[var(--md-sys-color-on-primary-container)]">
+                    <span className="grid h-7 min-w-7 place-items-center rounded-full bg-[var(--md-sys-color-primary-container)] px-1.5 text-[11px] font-bold text-[var(--md-sys-color-on-primary-container)]">
                       {currentPage}
                     </span>
                     <button
