@@ -3,14 +3,16 @@ import { appSumoTierLimits, appSumoTierOf, normalizeAppSumoTier } from "./appsum
 import { billedLinkedInAccountLimit } from "./plan-limits";
 
 describe("AppSumo tiers", () => {
-  test("each tier grants what the listing sells: 1 and 3 LinkedIn accounts", () => {
+  test("each tier grants what the listing sells: 1, 3 and 10 LinkedIn accounts", () => {
     expect(appSumoTierLimits(1).linkedInAccounts).toBe(1);
     expect(appSumoTierLimits(2).linkedInAccounts).toBe(3);
+    expect(appSumoTierLimits(3).linkedInAccounts).toBe(10);
   });
 
   test("workspaces are capped at one per included account, because each one runs its own daily lead discovery on a price paid once", () => {
     expect(appSumoTierLimits(1).workspaces).toBe(1);
     expect(appSumoTierLimits(2).workspaces).toBe(3);
+    expect(appSumoTierLimits(3).workspaces).toBe(10);
   });
 
   test("a tier this code does not know gets tier 1, never more than was provably bought", () => {
@@ -18,11 +20,11 @@ describe("AppSumo tiers", () => {
     expect(normalizeAppSumoTier(0)).toBe(1);
     expect(normalizeAppSumoTier(undefined)).toBe(1);
     expect(normalizeAppSumoTier("2")).toBe(2);
+    expect(normalizeAppSumoTier("3")).toBe(3);
   });
 
-  test("the listing sells two tiers, so a tier 3 nobody could buy unlocks no more than tier 1", () => {
-    expect(normalizeAppSumoTier(3)).toBe(1);
-    expect(appSumoTierLimits(3)).toEqual({ linkedInAccounts: 1, workspaces: 1 });
+  test("the listing sells three tiers, so a tier 4 nobody could buy unlocks no more than tier 1", () => {
+    expect(appSumoTierLimits(4)).toEqual({ linkedInAccounts: 1, workspaces: 1 });
   });
 });
 
@@ -42,6 +44,7 @@ describe("billedLinkedInAccountLimit with an AppSumo tier", () => {
   test("the tier's accounts replace the plan's single included account", () => {
     expect(billedLinkedInAccountLimit("lifetime", 0, 1)).toBe(1);
     expect(billedLinkedInAccountLimit("lifetime", 0, 2)).toBe(3);
+    expect(billedLinkedInAccountLimit("lifetime", 0, 3)).toBe(10);
   });
 
   test("paid extra seats still stack on top, so a license holder can buy more accounts monthly", () => {

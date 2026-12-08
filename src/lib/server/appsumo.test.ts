@@ -270,9 +270,19 @@ describe("license webhooks for an attached account", () => {
     expect(licenses.get(KEY)).toMatchObject({ status: "deactivated", replacedBy: NEW_KEY });
   });
 
-  test("a tier the listing does not sell grants Tier 1, so a bad tier number never hands out accounts nobody paid for", async () => {
+  test("an upgrade to the top tier is honoured, so a buyer who paid for ten accounts is not left on one", async () => {
     attached(1);
     await handleAppSumoWebhook(event({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 3 }));
+    expect(billingByOwner.get("user-1")).toMatchObject({
+      status: "active",
+      appsumoLicenseKey: NEW_KEY,
+      appsumoTier: 3,
+    });
+  });
+
+  test("a tier the listing does not sell grants Tier 1, so a bad tier number never hands out accounts nobody paid for", async () => {
+    attached(1);
+    await handleAppSumoWebhook(event({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 4 }));
     expect(billingByOwner.get("user-1")).toMatchObject({
       status: "active",
       appsumoLicenseKey: NEW_KEY,
