@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { appSumoTierLimits, appSumoTierOf, normalizeAppSumoTier } from "./appsumo-tiers";
+import {
+  appSumoTierLimits,
+  appSumoTierName,
+  appSumoTierOf,
+  normalizeAppSumoTier,
+} from "./appsumo-tiers";
 import { billedLinkedInAccountLimit } from "./plan-limits";
 
 describe("AppSumo tiers", () => {
@@ -23,8 +28,26 @@ describe("AppSumo tiers", () => {
     expect(normalizeAppSumoTier("3")).toBe(3);
   });
 
+  test("agents and campaigns per workspace rise with the tier: 50, 100 and 200", () => {
+    expect(appSumoTierLimits(1).agents).toBe(50);
+    expect(appSumoTierLimits(2).agents).toBe(100);
+    expect(appSumoTierLimits(3).agents).toBe(200);
+    expect(appSumoTierLimits(3).campaigns).toBe(200);
+  });
+
   test("the listing sells three tiers, so a tier 4 nobody could buy unlocks no more than tier 1", () => {
-    expect(appSumoTierLimits(4)).toEqual({ linkedInAccounts: 1, workspaces: 1 });
+    expect(appSumoTierLimits(4)).toEqual(appSumoTierLimits(1));
+    expect(appSumoTierLimits(4).linkedInAccounts).toBe(1);
+  });
+
+  test("a buyer sees the name the listing sold them: Solo, Team or Agency", () => {
+    expect(appSumoTierName(1)).toBe("Solo");
+    expect(appSumoTierName(2)).toBe("Team");
+    expect(appSumoTierName(3)).toBe("Agency");
+  });
+
+  test("an unknown tier is named after the tier 1 it is given, so the label never promises more than the limits", () => {
+    expect(appSumoTierName(4)).toBe("Solo");
   });
 });
 

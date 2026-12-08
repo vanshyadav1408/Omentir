@@ -32,16 +32,19 @@ export function entitlementsFor(workspace: Pick<Workspace, "billing">): Entitlem
   const active = workspace.billing?.status === "active" || workspace.billing?.status === "bypassed";
   const plan = workspace.billing?.plan || "solo";
   const limits = planLimits(plan);
-  // An AppSumo license is the lifetime plan with its tier's account and
-  // workspace counts in place of the plan's own.
+  // An AppSumo license is the lifetime plan with its tier's account,
+  // workspace, agent and campaign counts in place of the plan's own.
   const appSumoTier = appSumoTierOf(workspace.billing);
+  const tierLimits = appSumoTier ? appSumoTierLimits(appSumoTier) : undefined;
   return {
     planId: plan,
     subscriptionActive: active,
     billingManaged: true,
     limits: {
       ...limits,
-      workspaces: appSumoTier ? appSumoTierLimits(appSumoTier).workspaces : limits.workspaces,
+      workspaces: tierLimits?.workspaces ?? limits.workspaces,
+      agents: tierLimits?.agents ?? limits.agents,
+      campaigns: tierLimits?.campaigns ?? limits.campaigns,
       linkedInAccounts: billedLinkedInAccountLimit(
         plan,
         workspace.billing?.extraLinkedInSeats,

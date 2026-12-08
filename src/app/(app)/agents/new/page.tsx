@@ -19,7 +19,8 @@ import {
 } from "@/lib/server/data";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
-import { formatPlanLimit, planLimits } from "@/lib/plan-limits";
+import { formatPlanLimit } from "@/lib/plan-limits";
+import { entitlementsFor } from "@/lib/server/entitlements";
 import { isAtPlanLimit } from "@/lib/agent-limit";
 import CompleteSetupPrompt from "@/app/(app)/complete-setup-prompt";
 import AgentSetup from "./agent-setup";
@@ -118,7 +119,7 @@ export default async function NewAgentPage({
   // resumes that agent instead of stranding the user behind the quota screen.
   if (!agent) {
     const existingAgents = await listAgents(workspace.id);
-    const agentLimit = planLimits(workspace.billing?.plan).agents;
+    const agentLimit = entitlementsFor(workspace).limits.agents;
     if (isAtPlanLimit(existingAgents.length, agentLimit)) {
       if (
         params.mode !== "leads" &&

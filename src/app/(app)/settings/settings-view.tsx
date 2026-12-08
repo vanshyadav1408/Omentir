@@ -12,7 +12,7 @@ import { SelectField } from "@/app/ui/select";
 import { TextField } from "@/app/ui/text-field";
 import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
 import { formatZonedDate } from "@/lib/time-zone";
-import { APPSUMO_PRODUCTS_URL, appSumoTierOf } from "@/lib/appsumo-tiers";
+import { APPSUMO_PRODUCTS_URL, appSumoTierName, appSumoTierOf } from "@/lib/appsumo-tiers";
 import { billedLinkedInAccountLimit, formatPlanLimit } from "@/lib/plan-limits";
 import {
   DAILY_DIGEST_HOUR_OPTIONS,
@@ -476,7 +476,7 @@ export default function SettingsView({
           : "Pro";
   // The price paid on AppSumo varies with their sales, so the tier is shown.
   const planPrice = appSumoTier
-    ? `Tier ${appSumoTier}`
+    ? `${appSumoTierName(appSumoTier)} tier`
     : plan === "startup"
       ? "Active"
       : plan === "lifetime"

@@ -44,6 +44,7 @@ export function commercialPlanLimits(plan: PlanId | undefined): PlanLimits {
   // and 50 agents and 50 campaigns per workspace. Both purchasable options,
   // an AppSumo license, and retired plan ids held by existing subscribers,
   // land here. This is also the fail-closed default for an unknown plan.
+  // An AppSumo license then takes its tier's numbers in entitlementsFor.
   //
   // Agents are capped because the daily lead target is counted per agent
   // (automation.ts), so it only bounds a workspace if the number of agents is

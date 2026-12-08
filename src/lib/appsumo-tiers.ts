@@ -13,12 +13,23 @@ export type AppSumoTierLimits = {
   // One workspace per included LinkedIn account. Each workspace runs its own
   // daily lead discovery, so a one-time price cannot cover an open number.
   workspaces: number;
+  // Per workspace, like the plan's own caps. An agent that does outreach owns
+  // a campaign, so the two numbers rise together.
+  agents: number;
+  campaigns: number;
 };
 
 const TIER_LIMITS: Record<AppSumoTier, AppSumoTierLimits> = {
-  1: { linkedInAccounts: 1, workspaces: 1 },
-  2: { linkedInAccounts: 3, workspaces: 3 },
-  3: { linkedInAccounts: 10, workspaces: 10 },
+  1: { linkedInAccounts: 1, workspaces: 1, agents: 50, campaigns: 50 },
+  2: { linkedInAccounts: 3, workspaces: 3, agents: 100, campaigns: 100 },
+  3: { linkedInAccounts: 10, workspaces: 10, agents: 200, campaigns: 200 },
+};
+
+// The names the listing gives the tiers, shown wherever a buyer sees theirs.
+const TIER_NAMES: Record<AppSumoTier, string> = {
+  1: "Solo",
+  2: "Team",
+  3: "Agency",
 };
 
 export function isAppSumoTier(tier: unknown): tier is AppSumoTier {
@@ -33,6 +44,10 @@ export function normalizeAppSumoTier(tier: unknown): AppSumoTier {
 
 export function appSumoTierLimits(tier: unknown): AppSumoTierLimits {
   return TIER_LIMITS[normalizeAppSumoTier(tier)];
+}
+
+export function appSumoTierName(tier: unknown): string {
+  return TIER_NAMES[normalizeAppSumoTier(tier)];
 }
 
 /** The tier this billing grants, or undefined when it is not an AppSumo license. */

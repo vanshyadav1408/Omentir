@@ -3,7 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { hashAgentApiToken } from "@/lib/agent-api-token";
-import { planHasApiAccess, planLimits } from "@/lib/plan-limits";
+import { planHasApiAccess } from "@/lib/plan-limits";
 import { isValidTimeZone } from "@/lib/time-zone";
 import { getDb, nowIso, cleanId, normalizeLinkedInProfileUrl } from "./firebase";
 import {
@@ -1311,7 +1311,7 @@ export async function createAgent(
   assertAgentSetupComplete(input);
   const mode = coerceAgentMode(input);
   const workspace = await getWorkspace(workspaceId);
-  const agentLimit = planLimits(workspace.billing?.plan).agents;
+  const agentLimit = entitlementsFor(workspace).limits.agents;
   await assertBelowPlanLimit(workspaceId, "agent", agentLimit);
 
   const group = await createOrGetGroup(workspaceId, input.targetGroupName, "Created by AI Agent");
@@ -2489,7 +2489,7 @@ export async function createCampaign(
   await assertGroupAllowsOutreach(workspaceId, input.groupId);
 
   const workspace = await getWorkspace(workspaceId);
-  const campaignLimit = planLimits(workspace.billing?.plan).campaigns;
+  const campaignLimit = entitlementsFor(workspace).limits.campaigns;
   await assertBelowPlanLimit(workspaceId, "campaign", campaignLimit);
 
   const timestamp = nowIso();

@@ -8,6 +8,7 @@ import { createPageMetadata } from "@/app/seo";
 import {
   APPSUMO_PRODUCTS_URL,
   appSumoTierLimits,
+  appSumoTierName,
   normalizeAppSumoTier,
 } from "@/lib/appsumo-tiers";
 import {
@@ -106,7 +107,7 @@ export default async function AppSumoRedeemPage({
 
   const tier = normalizeAppSumoTier(license.tier);
   const limits = appSumoTierLimits(tier);
-  const included = `License Tier ${tier} includes ${count(
+  const included = `The ${appSumoTierName(tier)} tier includes ${count(
     limits.linkedInAccounts,
     "LinkedIn account",
     "LinkedIn accounts",

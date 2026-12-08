@@ -3,7 +3,8 @@ import { listAgents } from "@/lib/server/data";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { isAtPlanLimit } from "@/lib/agent-limit";
-import { planLimits, serializablePlanLimit } from "@/lib/plan-limits";
+import { serializablePlanLimit } from "@/lib/plan-limits";
+import { entitlementsFor } from "@/lib/server/entitlements";
 import CompleteSetupPrompt from "@/app/(app)/complete-setup-prompt";
 import AgentsView from "../agents-view";
 import { createPageMetadata } from "@/app/seo";
@@ -37,7 +38,7 @@ export default async function AgentsPage() {
     );
   }
 
-  const agentLimit = planLimits(workspace.billing?.plan).agents;
+  const agentLimit = entitlementsFor(workspace).limits.agents;
   const subscriptionActive = hasActiveSubscription(workspace);
 
   return (
