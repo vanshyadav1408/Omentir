@@ -3,6 +3,7 @@ import type { NextFetchEvent, NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { LOCAL_SESSION_COOKIE, verifyLocalSession } from "./lib/local-session";
 import { isLocalMode } from "./lib/runtime-mode";
+import { isAuthPagePostToRedirect } from "./lib/auth-form-post";
 import { isClerkSessionKeyMismatch } from "./lib/clerk-errors";
 import { captureAiPageFetch } from "./lib/ai-page-fetch";
 import { isPublicMarketingPath, markdownRewritePath } from "./lib/public-marketing-path";
@@ -46,7 +47,7 @@ function clearClerkCookies(response: NextResponse, req: NextRequest) {
 const hostedMiddleware = clerkMiddleware(async (auth, req) => {
   try {
     if (req.nextUrl.pathname === "/agents.md") return NextResponse.next();
-    if (req.method === "POST" && (req.nextUrl.pathname.startsWith("/login") || req.nextUrl.pathname.startsWith("/signup"))) {
+    if (isAuthPagePostToRedirect(req.method, req.nextUrl.pathname, req.headers)) {
       return NextResponse.redirect(req.nextUrl.clone(), { status: 303 });
     }
     if (isProtectedRoute(req)) {
