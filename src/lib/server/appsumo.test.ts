@@ -327,3 +327,51 @@ describe("license webhooks for an attached account", () => {
     expect(billingWrites).toHaveLength(0);
   });
 });
+
+describe("AppSumo's test events", () => {
+  const THIRD_KEY = "99999999-8888-7777-6666-555555555555";
+  const testEvent = (patch: Partial<AppSumoWebhook>) => event({ test: true, tier: 1, ...patch });
+
+  test("a QA run is stored on marked test licenses, so its end state can be checked, and grants no one anything", async () => {
+    await handleAppSumoWebhook(testEvent({ event: "activate" }));
+    await handleAppSumoWebhook(testEvent({ event: "activate" }));
+    expect(licenses.get(KEY)).toMatchObject({ status: "active", tier: 1, test: true });
+
+    await handleAppSumoWebhook(testEvent({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 2 }));
+    expect(licenses.get(NEW_KEY)).toMatchObject({ status: "active", tier: 2, test: true });
+    expect(licenses.get(KEY)).toMatchObject({ status: "deactivated", test: true });
+
+    await handleAppSumoWebhook(testEvent({ event: "downgrade", licenseKey: THIRD_KEY, prevLicenseKey: NEW_KEY }));
+    expect(licenses.get(THIRD_KEY)).toMatchObject({ status: "active", tier: 1, test: true });
+    expect(licenses.get(NEW_KEY)).toMatchObject({ status: "deactivated" });
+
+    await handleAppSumoWebhook(testEvent({ event: "deactivate", licenseKey: THIRD_KEY }));
+    expect(licenses.get(THIRD_KEY)).toMatchObject({ status: "deactivated", test: true });
+    expect(billingWrites).toHaveLength(0);
+  });
+
+  test("a test event aimed at a key a buyer holds leaves the buyer's license and access alone", async () => {
+    seedLicense({ ownerId: "user-1", tier: 2 });
+    billingByOwner.set("user-1", {
+      provider: "appsumo",
+      plan: "lifetime",
+      status: "active",
+      appsumoLicenseKey: KEY,
+      appsumoTier: 2,
+      updatedAt: "now",
+    });
+    await handleAppSumoWebhook(testEvent({ event: "deactivate" }));
+
+    expect(licenses.get(KEY)).toMatchObject({ status: "active", ownerId: "user-1" });
+    expect(licenses.get(KEY)?.test).toBeUndefined();
+    expect(billingByOwner.get("user-1")?.status).toBe("active");
+    expect(billingWrites).toHaveLength(0);
+  });
+
+  test("a test license never gives an account access, even if one were tied to it", async () => {
+    seedLicense({ test: true, ownerId: "user-1", status: "inactive" });
+    await handleAppSumoWebhook(testEvent({ event: "activate" }));
+    expect(billingWrites).toHaveLength(0);
+    expect(billingByOwner.has("user-1")).toBe(false);
+  });
+});

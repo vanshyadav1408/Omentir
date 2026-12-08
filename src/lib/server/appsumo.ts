@@ -68,7 +68,8 @@ export async function getAppSumoLicense(licenseKey: string) {
  */
 export async function syncAppSumoAccess(license: AppSumoLicense, source: string, email?: string) {
   const ownerId = license.ownerId;
-  if (!ownerId) return;
+  // A test license is AppSumo's QA data. It never touches anyone's billing.
+  if (!ownerId || license.test) return;
   const billing = (await findWorkspace(ownerId))?.billing;
   const onThisLicense =
     billing?.provider === "appsumo" && billing.appsumoLicenseKey === license.licenseKey;

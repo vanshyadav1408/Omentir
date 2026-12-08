@@ -41,6 +41,7 @@ const ERRORS: Record<string, string> = {
     "This account already has an AppSumo license. To change tier, upgrade or downgrade that license in your AppSumo account.",
   unknown:
     "We have no record of this license yet. Wait a few minutes, then activate it again from your AppSumo account. If it still fails, email hi@omentir.com with your license key.",
+  test: "This is an AppSumo test license. The connection works, but a test license cannot be attached to an account.",
   unavailable: "AppSumo activation is not available right now. Try again in a few minutes.",
   failed: "The license could not be attached. Try again.",
 };

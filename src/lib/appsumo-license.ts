@@ -26,6 +26,8 @@ export type AppSumoLicense = {
   // retry of an older event cannot undo a newer one.
   lastEventCreatedAt?: number;
   lastEventRank?: number;
+  // Made by AppSumo's test events. No account can ever hold one.
+  test?: true;
   createdAt: string;
   updatedAt: string;
 };
@@ -38,7 +40,8 @@ export type AppSumoWebhook = {
   // When AppSumo created the event, in ms. Unchanged on retries, so it orders
   // events for one license key.
   createdAt?: number;
-  // AppSumo's test events. Must be answered with success and must change nothing.
+  // AppSumo's test events. Must be answered with success and must change no
+  // real license or account.
   test: boolean;
   // Set only on add-on webhooks. Omentir sells no add-ons.
   parentLicenseKey?: string;
@@ -136,6 +139,10 @@ function isOlderThanApplied(webhook: AppSumoWebhook, license: AppSumoLicense) {
  * because AppSumo retries any delivery that did not get a 200. An event older
  * than the last one applied to the key also returns null: a retried activate
  * arriving after a refund must not switch the license back on.
+ *
+ * Test events follow the same rules on licenses marked `test`, so AppSumo's QA
+ * run leaves a state that can be checked. A test event never changes a real
+ * license, and a real event starts over on a key only a test has used.
  */
 export function applyAppSumoWebhook(input: {
   webhook: AppSumoWebhook;
@@ -143,15 +150,23 @@ export function applyAppSumoWebhook(input: {
   previous: AppSumoLicense | null;
   now: string;
 }): { license: AppSumoLicense; previous?: AppSumoLicense } | null {
-  const { webhook, current, previous, now } = input;
+  const { webhook, now } = input;
   if (webhook.parentLicenseKey) return null;
-  if (current && isOlderThanApplied(webhook, current)) return null;
+  if (webhook.test && input.current && !input.current.test) return null;
+  const sameKind = (license: AppSumoLicense | null) =>
+    license && Boolean(license.test) === webhook.test ? license : null;
+  const current = sameKind(input.current);
+  const previous = sameKind(input.previous);
+  // AppSumo replays its fixed test keys on every run, so their events are not
+  // one timeline and the order check would wrongly drop a new run.
+  if (current && !webhook.test && isOlderThanApplied(webhook, current)) return null;
 
   const base: AppSumoLicense = current ?? {
     licenseKey: webhook.licenseKey,
     status: "inactive",
     tier: normalizeAppSumoTier(webhook.tier),
     lastEvent: webhook.event,
+    ...(webhook.test ? { test: true as const } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -176,8 +191,9 @@ export function applyAppSumoWebhook(input: {
     case "upgrade":
     case "downgrade": {
       // The buyer keeps their Omentir account: its owner moves to the new key.
-      // AppSumo then deactivates the old key, which by then has no owner, so
-      // that deactivation takes nothing away.
+      // The old key goes inactive here, as AppSumo's QA expects. AppSumo then
+      // sends its own deactivate for the old key, which by then has no owner,
+      // so that deactivation takes nothing away.
       const license: AppSumoLicense = {
         ...next,
         status: "active",
@@ -189,6 +205,7 @@ export function applyAppSumoWebhook(input: {
         license,
         previous: {
           ...previous,
+          status: "deactivated",
           ownerId: undefined,
           claimHash: undefined,
           claimExpiresAt: undefined,

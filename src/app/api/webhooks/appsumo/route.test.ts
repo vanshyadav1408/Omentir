@@ -11,13 +11,17 @@ mock.module("server-only", () => ({}));
 const API_KEY = "c73455d8-0f64-4354-bd64-1f454a227104";
 let apiKey: string | undefined = API_KEY;
 let handlerError: Error | undefined;
-const handled: Array<{ event: string; licenseKey: string }> = [];
+const handled: Array<{ event: string; licenseKey: string; test?: true }> = [];
 
 mock.module("@/lib/server/appsumo", () => ({
   appSumoConfig: () => ({ apiKey }),
-  handleAppSumoWebhook: async (webhook: { event: string; licenseKey: string }) => {
+  handleAppSumoWebhook: async (webhook: { event: string; licenseKey: string; test: boolean }) => {
     if (handlerError) throw handlerError;
-    handled.push({ event: webhook.event, licenseKey: webhook.licenseKey });
+    handled.push({
+      event: webhook.event,
+      licenseKey: webhook.licenseKey,
+      ...(webhook.test ? { test: true as const } : {}),
+    });
   },
 }));
 mock.module("@/lib/server/data", () => ({ logAutomationRun: async () => undefined }));
@@ -76,10 +80,11 @@ test("a correctly signed webhook sent 10 minutes ago is refused as a replay, as 
   expect(handled).toEqual([]);
 });
 
-test("a signed test event is acknowledged and still changes nothing", async () => {
-  const response = await POST(request({ license_key: KEY, event: "purchase", test: true }));
+test("a signed test event is answered like a real one and reaches the handler marked as a test, which keeps it off real licenses", async () => {
+  const response = await POST(request({ license_key: KEY, event: "activate", tier: 1, test: true }));
   expect(response.status).toBe(200);
-  expect(handled).toEqual([]);
+  expect(await response.json()).toEqual({ success: true, event: "activate" });
+  expect(handled).toEqual([{ event: "activate", licenseKey: KEY, test: true }]);
 });
 
 test("an unsigned or forged webhook is refused before it can grant or revoke a license", async () => {

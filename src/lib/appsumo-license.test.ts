@@ -118,7 +118,7 @@ describe("parseAppSumoWebhook", () => {
     });
   });
 
-  test("marks the Partner Portal's test event so it is acknowledged and nothing is stored", () => {
+  test("marks AppSumo's test events, so they can be kept away from real licenses", () => {
     const parsed = parseAppSumoWebhook(
       JSON.stringify({ license_key: "00000000-aaaa-1111-bbbb-abcdef012345", event: "purchase", test: true }),
     );
@@ -193,7 +193,8 @@ describe("applyAppSumoWebhook", () => {
       ownerId: "user-1",
       prevLicenseKey: KEY,
     });
-    expect(result?.previous).toMatchObject({ licenseKey: KEY, replacedBy: NEW_KEY });
+    // AppSumo's QA reads the old key right after the upgrade and expects it inactive.
+    expect(result?.previous).toMatchObject({ licenseKey: KEY, status: "deactivated", replacedBy: NEW_KEY });
     expect(result?.previous?.ownerId).toBeUndefined();
   });
 
@@ -289,6 +290,80 @@ describe("applyAppSumoWebhook", () => {
       now,
     });
     expect(result?.license).toMatchObject({ status: "active", ownerId: "user-1", lastEventCreatedAt: 2_000 });
+  });
+
+  test("AppSumo's QA run leaves each test key in the state AppSumo then looks for: active, then replaced keys inactive, then deactivated", () => {
+    const THIRD_KEY = "99999999-8888-7777-6666-555555555555";
+    const testEvent = (patch: Partial<AppSumoWebhook>) => webhook({ test: true, ...patch });
+
+    const activated = applyAppSumoWebhook({ webhook: testEvent({ event: "activate" }), current: null, previous: null, now })!;
+    expect(activated.license).toMatchObject({ status: "active", tier: 1, test: true });
+    const again = applyAppSumoWebhook({ webhook: testEvent({ event: "activate" }), current: activated.license, previous: null, now })!;
+    expect(again.license).toEqual(activated.license);
+
+    const upgraded = applyAppSumoWebhook({
+      webhook: testEvent({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 2 }),
+      current: null,
+      previous: again.license,
+      now,
+    })!;
+    expect(upgraded.license).toMatchObject({ status: "active", tier: 2, test: true });
+    expect(upgraded.previous).toMatchObject({ licenseKey: KEY, status: "deactivated", test: true });
+
+    const downgraded = applyAppSumoWebhook({
+      webhook: testEvent({ event: "downgrade", licenseKey: THIRD_KEY, prevLicenseKey: NEW_KEY, tier: 1 }),
+      current: null,
+      previous: upgraded.license,
+      now,
+    })!;
+    expect(downgraded.license).toMatchObject({ status: "active", tier: 1, test: true });
+    expect(downgraded.previous).toMatchObject({ licenseKey: NEW_KEY, status: "deactivated" });
+
+    const deactivated = applyAppSumoWebhook({
+      webhook: testEvent({ event: "deactivate", licenseKey: THIRD_KEY }),
+      current: downgraded.license,
+      previous: null,
+      now,
+    })!;
+    expect(deactivated.license).toMatchObject({ status: "deactivated", test: true });
+  });
+
+  test("a test event never changes a real license, so a QA run cannot refund or re-tier a paying buyer", () => {
+    const real = license({ ownerId: "user-1", tier: 2 });
+    expect(
+      applyAppSumoWebhook({ webhook: webhook({ event: "deactivate", test: true }), current: real, previous: null, now }),
+    ).toBeNull();
+
+    const testUpgrade = applyAppSumoWebhook({
+      webhook: webhook({ event: "upgrade", licenseKey: NEW_KEY, prevLicenseKey: KEY, tier: 3, test: true }),
+      current: null,
+      previous: real,
+      now,
+    });
+    expect(testUpgrade?.previous).toBeUndefined();
+    expect(testUpgrade?.license.ownerId).toBeUndefined();
+  });
+
+  test("a real event on a key only a test has used starts a real license, not a test one that could never be redeemed", () => {
+    const result = applyAppSumoWebhook({
+      webhook: webhook({ event: "activate", tier: 2 }),
+      current: license({ status: "deactivated", test: true }),
+      previous: null,
+      now,
+    });
+    expect(result?.license).toMatchObject({ status: "active", tier: 2 });
+    expect(result?.license.test).toBeUndefined();
+  });
+
+  test("a new QA run on the same fixed test keys is applied even when its created_at is not newer than the last run's", () => {
+    const lastRun = license({ status: "deactivated", test: true, lastEventCreatedAt: 2_000, lastEventRank: 2 });
+    const result = applyAppSumoWebhook({
+      webhook: webhook({ event: "activate", test: true, createdAt: 1_000 }),
+      current: lastRun,
+      previous: null,
+      now,
+    });
+    expect(result?.license.status).toBe("active");
   });
 
   test("add-on webhooks and events with no license meaning change nothing: Omentir sells no add-ons", () => {

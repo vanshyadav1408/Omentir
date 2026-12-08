@@ -68,6 +68,9 @@ export async function GET(request: NextRequest) {
   }
 
   const license = await getAppSumoLicense(licenseKey);
+  // AppSumo's OAuth test ends here: the code was exchanged, which is all it
+  // checks. A test license never starts a claim.
+  if (license?.test) return backToRedeem("test");
   if (!license) {
     // AppSumo vouches for a key no webhook ever reported. Without the webhook
     // the tier is unknown, so nothing is granted and the gap is logged.

@@ -52,8 +52,9 @@ export async function POST(request: NextRequest) {
 
   const webhook = parseAppSumoWebhook(body);
   if (!webhook) return refused(400, "Invalid AppSumo webhook payload.");
-  if (webhook.test) return delivered(webhook.event);
 
+  // Test events go through the same handler. It keeps them on licenses marked
+  // as tests, away from every real license and account.
   try {
     await handleAppSumoWebhook(webhook);
   } catch (error) {
