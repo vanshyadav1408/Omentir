@@ -543,7 +543,7 @@ function StepTimeline({ steps }: { steps: CampaignStep[] }) {
       sent.push({
         id: step.id,
         title: "Connection request",
-        detail: step.includeNote ? "With a note" : "No note",
+        detail: step.aiNote ? "With an AI-written note" : step.includeNote ? "With a note" : "No note",
         after: waited,
       });
     } else {

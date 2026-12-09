@@ -24,6 +24,24 @@ describe("campaignStepsFromActions", () => {
     expect(sequenceHasManualCopy(steps || [])).toBe(false);
   });
 
+  test("an AI connect step sends a bare invite unless a note was explicitly asked for, so existing AI agents keep their behaviour", () => {
+    const [bare] = campaignStepsFromActions([{ kind: "connect", mode: "ai" }]) || [];
+    expect(bare).toMatchObject({ type: "connect", includeNote: false, noteTemplate: "" });
+    expect(bare).not.toHaveProperty("aiNote");
+
+    const [withNote] =
+      campaignStepsFromActions([
+        // Any typed text on an AI step is ignored: the AI writes the note.
+        { kind: "connect", mode: "ai", includeNote: true, manualMessage: "Hi {{firstName}}" },
+      ]) || [];
+    expect(withNote).toMatchObject({ type: "connect", includeNote: true, noteTemplate: "", aiNote: true });
+  });
+
+  test("an AI-written note is not manual copy, so Steal Customers can still use it", () => {
+    const steps = campaignStepsFromActions([{ kind: "connect", mode: "ai", includeNote: true }]);
+    expect(sequenceHasManualCopy(steps || [])).toBe(false);
+  });
+
   test("flags a typed connection note as manual copy so Steal Customers can reject it", () => {
     const steps = campaignStepsFromActions([
       { kind: "connect", mode: "manual", includeNote: true, manualMessage: "Saw your comment" },
@@ -56,5 +74,28 @@ describe("buildCampaignSteps manual outreach", () => {
     expect(steps.map((step) => step.type)).toEqual([
       "connect", "wait", "message", "wait", "message", "wait", "message",
     ]);
+  });
+});
+
+describe("buildCampaignSteps AI outreach", () => {
+  function aiForm(extra: Record<string, string> = {}) {
+    const formData = new FormData();
+    formData.set("aiDefaultOutreach", "on");
+    for (const [name, value] of Object.entries(extra)) formData.set(name, value);
+    return formData;
+  }
+
+  test("the AI-note toggle is what turns notes on, and a launch without it keeps the bare invite", () => {
+    const [bare] = buildCampaignSteps(aiForm(), 60);
+    expect(bare).toMatchObject({ type: "connect", includeNote: false });
+    expect(bare).not.toHaveProperty("aiNote");
+
+    const [withNote] = buildCampaignSteps(aiForm({ aiConnectionNote: "on" }), 60);
+    expect(withNote).toMatchObject({ type: "connect", includeNote: true, noteTemplate: "", aiNote: true });
+  });
+
+  test("a stray manual note field never rides along on an AI invite, because AI mode must not send text the AI did not write", () => {
+    const [connect] = buildCampaignSteps(aiForm({ connectionNote: "Hi {{firstName}}" }), 60);
+    expect(connect).toMatchObject({ type: "connect", includeNote: false, noteTemplate: "" });
   });
 });

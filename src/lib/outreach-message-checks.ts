@@ -4,7 +4,8 @@
 // decide lives here instead of in the prompt, so the prompt can spend its
 // words on voice and judgment.
 
-export type OutreachMessageKind = "first" | "follow_up" | "final" | "reply";
+// "note" is the text attached to a connection request.
+export type OutreachMessageKind = "note" | "first" | "follow_up" | "final" | "reply";
 
 export type OutreachCheckContext = {
   kind: OutreachMessageKind;
@@ -18,6 +19,10 @@ export type OutreachCheckContext = {
   allowedLink?: string;
   // A reply that must carry the scheduling link fails without it.
   requireAllowedLink?: boolean;
+  // Names that only look like links ("VODA.ai", "Notion.so") because the
+  // company is called that. Taken from the prospect's own profile and the
+  // sender's company name, so naming them is not pushing a link.
+  allowedNames?: string[];
   // True only when the account owner was emailed that the lead asked for
   // something. The AI can type text and nothing else, so "I'll send it over"
   // is a promise the owner has to keep, and they can't keep one they never
@@ -57,7 +62,32 @@ const ROBOTIC_PHRASES: Array<[RegExp, string]> = [
 const CALL_ASK =
   /\b(?:demo|meeting|zoom|calendly|hop on|jump on|walk you through|show you around|a call|(?:quick|short|brief|15[- ]?min(?:ute)?|20[- ]?min(?:ute)?) (?:call|chat))\b/i;
 
-const LINK = /https?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:com|io|ai|co|app|dev|net|org)\b/i;
+const BARE_DOMAIN = /\b[a-z0-9-]+\.(?:com|io|ai|co|app|dev|net|org)\b/i;
+const LINK = new RegExp(`https?:\\/\\/\\S+|\\bwww\\.\\S+|${BARE_DOMAIN.source}`, "i");
+
+// Every link-shaped name in the given text ("VODA.ai" in "SDR at VODA.ai"),
+// for allowedNames.
+export function linkShapedNamesIn(texts: Array<string | undefined>) {
+  const pattern = new RegExp(BARE_DOMAIN.source, "gi");
+  const names = new Set<string>();
+  for (const text of texts) {
+    for (const match of text?.match(pattern) ?? []) names.add(match);
+  }
+  return [...names];
+}
+
+// Blanks out allowed names written as plain names. A name inside a URL, an
+// email address, or with a path after it is still a link and stays put.
+function withoutAllowedNames(text: string, names: string[] | undefined) {
+  return (names ?? []).reduce(
+    (current, name) =>
+      current.replace(
+        new RegExp(`(?<![\\w.@/:-])${escapeRegExp(name)}(?![\\w/-]|\\.\\w)`, "gi"),
+        " ",
+      ),
+    text,
+  );
+}
 
 const GREETING = /^(?:hi|hey|hello)\b/i;
 
@@ -126,6 +156,8 @@ export function outreachMessageViolations(
   if (context.kind === "first") {
     if (!text.startsWith("Hi,")) violations.push("first message must open with \"Hi,\"");
     if (questions !== 1) violations.push("first message needs exactly one question");
+  } else if (context.kind === "note") {
+    if (!text.startsWith("Hi,")) violations.push("invite note must open with \"Hi,\"");
   } else if (context.kind !== "reply" && GREETING.test(text)) {
     violations.push("greeting in the middle of a thread");
   }
@@ -134,7 +166,10 @@ export function outreachMessageViolations(
     if (pattern.test(text)) violations.push(label);
   }
 
-  const withoutAllowedLink = context.allowedLink ? text.split(context.allowedLink).join(" ") : text;
+  const withoutAllowedLink = withoutAllowedNames(
+    context.allowedLink ? text.split(context.allowedLink).join(" ") : text,
+    context.allowedNames,
+  );
   if (LINK.test(withoutAllowedLink)) violations.push("unapproved link");
   if (context.requireAllowedLink && context.allowedLink && !text.includes(context.allowedLink)) {
     violations.push("missing scheduling link");
@@ -160,7 +195,8 @@ export function outreachMessageViolations(
     if (text.includes("!")) violations.push("exclamation mark in a cold message");
     if (questions > 1) violations.push("more than one question");
     if (PAIN_PROBE.test(text)) violations.push("probes for pain");
-    const callAskAllowed = context.allowCallAsk && context.kind !== "first";
+    const callAskAllowed =
+      context.allowCallAsk && context.kind !== "first" && context.kind !== "note";
     if (!callAskAllowed && CALL_ASK.test(text)) violations.push("asks for a call or demo");
   }
 

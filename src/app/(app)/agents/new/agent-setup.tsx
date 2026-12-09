@@ -888,6 +888,10 @@ export default function AgentSetup({
   // user writes every message, so the AI must not answer for them). This only
   // decides whether that hand-off arrives as an email.
   const [notifyOnReply, setNotifyOnReply] = useState(true);
+  // AI outreach only. Manual sequences set their note on the Connect step.
+  const [aiConnectionNote, setAiConnectionNote] = useState(() =>
+    Boolean(initialSteps?.some((step) => step.type === "connect" && step.aiNote)),
+  );
   const [campaignGoal, setCampaignGoal] = useState<"warm" | "demo">(
     initialAgent ? "warm" : "demo",
   );
@@ -2034,6 +2038,37 @@ export default function AgentSetup({
           </div>
         </div>
 
+        {/* Invitation note - AI writes one per lead when turned on */}
+        <div className="rounded-md border border-zinc-200 bg-white p-5">
+          <div
+            style={{ fontFamily: "var(--font-varta)" }}
+            className="text-[12px] font-bold uppercase tracking-wider text-zinc-900"
+          >
+            Invitation note
+          </div>
+          <div className="mt-4 flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">
+                Add an AI-written note to each invite
+              </div>
+              <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
+                AI writes it from the lead&apos;s profile. Free LinkedIn accounts can only send a few notes a month, so
+                once those run out, invites go out without one.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={aiConnectionNote}
+              aria-label="Add an AI-written note to each invite"
+              onClick={() => setAiConnectionNote((value) => !value)}
+              className={"relative mt-0.5 h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors " + (aiConnectionNote ? "bg-[#e85e6b]" : "bg-zinc-300")}
+            >
+              <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all " + (aiConnectionNote ? "left-4" : "left-0.5")} />
+            </button>
+          </div>
+        </div>
+
         {/* Conversation handling - who takes over once a lead replies */}
         <div className="rounded-md border border-zinc-200 bg-white p-5">
           <div
@@ -2792,7 +2827,10 @@ export default function AgentSetup({
       <input type="hidden" name="secondMessageB" value={secondMessageAction?.variantMessage || ""} />
       <input type="hidden" name="thirdMessageB" value={thirdMessageAction?.variantMessage || ""} />
       {stealCustomers || outreachMode === "automatic" ? (
-        <input type="hidden" name="aiDefaultOutreach" value="on" />
+        <>
+          <input type="hidden" name="aiDefaultOutreach" value="on" />
+          {aiConnectionNote ? <input type="hidden" name="aiConnectionNote" value="on" /> : null}
+        </>
       ) : (
         <input type="hidden" name="manualDefaultOutreach" value="on" />
       )}

@@ -64,7 +64,11 @@ const outreachSteps = {
       },
       waitValue: { type: "number" },
       waitUnit: { enum: ["minutes", "hours", "days"] },
-      includeNote: { type: "boolean" },
+      includeNote: {
+        type: "boolean",
+        description:
+          "Connect steps only. Manual mode: attach manualMessage as the invite note. AI mode: true makes AI write a note for each lead; omitted or false sends the invite without a note.",
+      },
     },
   },
 } as const;

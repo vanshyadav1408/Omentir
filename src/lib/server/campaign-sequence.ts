@@ -65,12 +65,22 @@ export function campaignStepsFromActions(actions: unknown): CampaignStep[] | nul
       }
 
       if (action.kind === "connect") {
-        // AI outreach never attaches an invitation note: bare connection
-        // requests only. Notes are sent solely when the user wrote one.
+        // Manual steps attach the note the user wrote. AI steps attach an
+        // AI-written note only when the note was explicitly asked for;
+        // otherwise the invite goes out bare.
+        if (action.mode === "ai") {
+          const aiNote = action.includeNote === true;
+          steps.push({
+            id,
+            type: "connect",
+            includeNote: aiNote,
+            noteTemplate: "",
+            ...(aiNote ? { aiNote: true } : {}),
+          });
+          return;
+        }
         const noteTemplate =
-          action.mode === "ai" || action.includeNote === false
-            ? ""
-            : String(action.manualMessage || "").trim();
+          action.includeNote === false ? "" : String(action.manualMessage || "").trim();
         steps.push({
           id,
           type: "connect",
@@ -155,12 +165,14 @@ export function parseBasicCampaignFlow(
 }
 
 // Default AI sequence used by the agent launch form and the Agent API/MCP when
-// outreach is configured without a custom step list: bare connect, then three
-// AI-written messages with the same waits the UI seeds.
+// outreach is configured without a custom step list: connect (bare, or with an
+// AI-written note when aiNote is set), then three AI-written messages with the
+// same waits the UI seeds.
 export function buildDefaultAiOutreachSteps(options?: {
   afterApprovalMinutes?: number;
   secondWaitMinutes?: number;
   thirdWaitMinutes?: number;
+  aiNote?: boolean;
 }): CampaignStep[] {
   const afterApprovalMinutes = Math.max(1, options?.afterApprovalMinutes ?? 15);
   const secondWaitMinutes = Math.max(1, options?.secondWaitMinutes ?? 18 * 60);
@@ -169,8 +181,9 @@ export function buildDefaultAiOutreachSteps(options?: {
     {
       id: "connect",
       type: "connect",
-      includeNote: false,
+      includeNote: Boolean(options?.aiNote),
       noteTemplate: "",
+      ...(options?.aiNote ? { aiNote: true } : {}),
     },
     { id: "wait-after-approval", type: "wait", delayMinutes: afterApprovalMinutes },
     { id: "first-message", type: "message", messageTemplate: "" },
@@ -230,6 +243,7 @@ export function buildCampaignSteps(formData: FormData, fallbackFirstMessageDelay
           afterApprovalMinutes,
           secondWaitMinutes,
           thirdWaitMinutes,
+          aiNote: formData.get("aiConnectionNote") === "on",
         })
       : useManualDefaultOutreach
         ? withoutTrailingEmptyMessages([

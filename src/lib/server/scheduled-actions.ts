@@ -183,14 +183,16 @@ export async function listScheduledActions(
       }),
     );
     const upcomingMessage = step?.type === "message" ? messagePreviews[step.id]?.message : undefined;
-    // Connection requests never get AI-drafted notes: either the user's
-    // template renders cleanly or the invite goes out bare.
+    // A manual note shows when its template renders cleanly. An AI note is
+    // written at send time, so there is no text to show yet.
     const message = isReply
       ? facts?.lastInboundBody ||
         storedDraft ||
         "AI-personalized reply will be generated at send time."
       : isConnection
-        ? step?.type === "connect" && step.includeNote && rendered?.natural && rendered.text
+        ? step?.type === "connect" && step.aiNote
+          ? "AI-written note will be generated at send time."
+          : step?.type === "connect" && step.includeNote && rendered?.natural && rendered.text
           ? rendered.text
           : "No note. LinkedIn connection request only."
         : upcomingMessage || "AI-personalized message will be generated at send time.";

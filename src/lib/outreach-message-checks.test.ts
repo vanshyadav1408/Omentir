@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   contractOutreachMessage,
+  linkShapedNamesIn,
   outreachMessageViolations,
   type OutreachCheckContext,
 } from "./outreach-message-checks";
@@ -61,6 +62,31 @@ describe("outreachMessageViolations", () => {
       "probes for pain",
     );
     expect(check("Hi, is lead generation a struggle for you?")).toContain("probes for pain");
+  });
+
+  test("an invite note opens with \"Hi,\" and never asks for a call, since its only job is getting the invite accepted", () => {
+    const note = { kind: "note" as const, maxChars: 200 };
+    // No question needed: a note can just say why you want to connect.
+    expect(check("Hi, I saw you run a four-person design studio. I do bookkeeping for studios that size and thought it made sense to connect.", note)).toEqual([]);
+    expect(check("Saw you run a design studio and wanted to connect.", note)).toContain("invite note must open with \"Hi,\"");
+    expect(check("Hi, would a quick call next week work?", { ...note, allowCallAsk: true })).toContain("asks for a call or demo");
+    expect(check(`Hi, ${"a".repeat(200)}`, note)).toContain("over 200 characters");
+  });
+
+  test("a company that is literally called VODA.ai can be named, because every draft for its people failed the link check", () => {
+    const allowedNames = linkShapedNamesIn(["Sales Development Representative at VODA.ai"]);
+    expect(allowedNames).toEqual(["VODA.ai"]);
+    expect(check("Hi, I saw you joined the SDR team at VODA.ai. Are you booking your own meetings?", { allowedNames })).toEqual([]);
+    // Without the exemption it is still treated as a link.
+    expect(check("Hi, I saw you joined the SDR team at VODA.ai. Are you booking your own meetings?")).toContain("unapproved link");
+  });
+
+  test("the exemption covers the name only, so a real link, path, email, or other domain is still blocked", () => {
+    const allowedNames = ["VODA.ai"];
+    expect(check("Hi, see https://voda.ai/pricing. Worth a look?", { allowedNames })).toContain("unapproved link");
+    expect(check("Hi, see voda.ai/pricing. Worth a look?", { allowedNames })).toContain("unapproved link");
+    expect(check("Hi, write to sam@voda.ai. Worth a look?", { allowedNames })).toContain("unapproved link");
+    expect(check("Hi, I saw VODA.ai. Have you tried omentir.com?", { allowedNames })).toContain("unapproved link");
   });
 
   test("demo-goal campaigns may offer a call from message two, never in the first message", () => {

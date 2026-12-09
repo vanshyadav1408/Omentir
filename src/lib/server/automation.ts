@@ -75,6 +75,7 @@ import { resolveBookingLink } from "@/lib/scheduling-link";
 import {
   draftCampaignMessage,
   draftCampaignReplyMessage,
+  draftConnectionNote,
   MAX_AI_SEQUENCE_MESSAGES,
   normalizeAgentSearch,
 } from "./gemini";
@@ -111,6 +112,7 @@ import {
 import {
   canSendCampaignMessage,
   connectionNoteFor,
+  fitConnectionNote,
   inviteNotesFor,
   isInviteRateLimitedErrorType,
   isInviteResendBlockedErrorType,
@@ -1219,6 +1221,7 @@ async function runEnrollment(
       fromStepIndex: enrollment.currentStepIndex + 1,
       messageEdits: enrollment.messageEdits,
       enrollmentId: enrollment.id,
+      inviteNote: enrollment.connectionNote,
     });
     // The wait's delay sets the EARLIEST the next message may go; the planner
     // then moves it to the first real slot at or after that inside the send
@@ -1373,10 +1376,10 @@ async function runEnrollment(
       return "already-connected";
     }
 
-    // AI never writes invitation notes. Only a user-written template that
-    // renders cleanly is attached; anything degraded means a bare invite,
-    // which converts fine and can't embarrass the sender.
-    const note = connectionNoteFor(step, lead);
+    // A user-written template is attached only when it renders cleanly;
+    // anything degraded means a bare invite, which converts fine and can't
+    // embarrass the sender. AI notes are drafted below, after the claim.
+    let note = step.aiNote ? undefined : connectionNoteFor(step, lead);
 
     const claimed = await claimEnrollmentAction({
       workspaceId: enrollment.workspaceId,
@@ -1403,6 +1406,28 @@ async function runEnrollment(
           return "invite-cooldown";
         }
         budget.inviteCooldownUntil = null;
+      }
+    }
+    // Drafted only once this invite is certain to go out, so a lost claim or a
+    // cooldown park never spends a Gemini call. A failed draft (thin profile,
+    // every candidate rejected) sends a bare invite instead of holding the lead.
+    if (step.aiNote) {
+      try {
+        note = fitConnectionNote(
+          await draftConnectionNote({
+            lead,
+            productProfile: await getProductProfile(enrollment.workspaceId),
+            campaignName: campaign.name,
+            senderName: account.displayName,
+            campaignGoal: campaign.campaignGoal,
+            messageTone: campaign.messageTone,
+          }),
+        );
+      } catch (error) {
+        console.warn(
+          `[automation] AI invite note failed for ${enrollment.id}, sending a bare invite:`,
+          error instanceof Error ? error.message : error,
+        );
       }
     }
     // Send first; only count quota after LinkedIn accepts. Counting before send
@@ -1621,6 +1646,7 @@ async function runEnrollment(
         conversation: messages,
         campaignGoal: campaign.campaignGoal,
         messageTone: campaign.messageTone,
+        inviteNote: (latestEnrollment ?? enrollment).connectionNote,
       }));
   }
   const claimed = await claimEnrollmentAction({

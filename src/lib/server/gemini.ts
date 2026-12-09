@@ -13,6 +13,7 @@ import { hasCalendarBookingEvidence } from "@/lib/conversation-category";
 import {
   contractOutreachMessage,
   outreachMessageViolations,
+  linkShapedNamesIn,
   type OutreachCheckContext,
 } from "@/lib/outreach-message-checks";
 import {
@@ -1549,6 +1550,23 @@ Keywords and required context: ${JSON.stringify(agent.filters.keywords.slice(0, 
 // Raw JSON.stringify dumps (doc ids, workspace ids, status fields) push the
 // model toward generic template mush. These builders hand it only the facts a
 // human copywriter would actually use, with human labels.
+// Company names that look like links ("VODA.ai") and that a draft may name:
+// whatever appears in the prospect's own profile, plus the sender's company
+// name. The sender's website is left out, so it still can't be pushed.
+function nameExemptionsForChecks(lead: Lead, profile: ProductProfile | null) {
+  return linkShapedNamesIn([
+    lead.name,
+    lead.title,
+    lead.company,
+    lead.summary,
+    lead.profileContext?.about,
+    ...(lead.profileContext?.experience ?? []),
+    ...(lead.profileContext?.projects ?? []),
+    lead.engagementContext?.sourceLabel,
+    profile?.companyName,
+  ]);
+}
+
 function leadContextForDrafting(lead: Lead) {
   const profile = lead.profileContext;
   const engagement = lead.engagementContext;
@@ -1809,6 +1827,10 @@ export async function draftCampaignMessage(input: {
   // The user's intent captured at campaign creation.
   campaignGoal?: "warm" | "demo";
   messageTone?: string;
+  // The note the connection request carried, if any. LinkedIn shows it in the
+  // thread but it is never stored as a conversation message, so the first
+  // message must be told about it to build on it instead of re-introducing.
+  inviteNote?: string;
 }) {
   const firstName = input.lead.name.split(" ")[0] || "there";
   const companyName = input.productProfile?.companyName || "our company";
@@ -1851,7 +1873,17 @@ export async function draftCampaignMessage(input: {
   let kind: OutreachCheckContext["kind"];
   if (isFirstMessage) {
     kind = "first";
-    situation = `Write the first message. They just accepted your connection request, which had no note, so this is the first thing they read from you.
+    situation = input.inviteNote
+      ? `Write the first message. They just accepted your connection request, which carried this note: "${input.inviteNote}"
+
+They've read that note, so it already said who you are and why you reached out. Don't name the product or company again, don't re-introduce yourself, and don't repeat the note's detail.
+
+It needs two things, in whatever order reads most naturally:
+1. A different specific detail from their own profile or posts, or a closer look at the one the note used. Never use posts they only liked or commented on.
+2. One easy question that ties that detail to what the note said you work on and checks whether it matters to them right now. A yes or no must be a complete answer.
+
+No features, results, pricing, links, or meeting ask. Start with "Hi," and no name. Aim for 90 to 180 characters.`
+      : `Write the first message. They just accepted your connection request, which had no note, so this is the first thing they read from you.
 
 It needs three things, in whatever order reads most naturally:
 1. One specific detail from their own profile or posts: their About section, a post they wrote, their current role or company, a project. Never use posts they only liked or commented on.
@@ -1893,6 +1925,7 @@ Campaign: ${input.campaignName}${templateHintForDrafting(input.templateHint)}`;
       kind,
       leadFirstName: firstName,
       leadHasReplied,
+      allowedNames: nameExemptionsForChecks(input.lead, input.productProfile),
       allowCallAsk: demoGoal,
       pricingAllowed: false,
       maxChars: AI_OUTBOUND_MESSAGE_LIMIT,
@@ -1903,6 +1936,69 @@ Campaign: ${input.campaignName}${templateHintForDrafting(input.templateHint)}`;
         : kind === "first"
           ? "Makes it obvious why the sender is writing to this specific person."
           : "Adds something new instead of repeating the earlier messages.",
+  });
+}
+
+// The note attached to an AI outreach connection request. Its only job is to
+// get the invite accepted: one detail from their profile and why the sender
+// wants to connect, with no pitch and no ask. 200 characters is LinkedIn's
+// note limit on free accounts.
+export const AI_CONNECTION_NOTE_LIMIT = 200;
+
+export async function draftConnectionNote(input: {
+  lead: Lead;
+  productProfile: ProductProfile | null;
+  campaignName: string;
+  senderName?: string;
+  campaignGoal?: "warm" | "demo";
+  messageTone?: string;
+}) {
+  const firstName = input.lead.name.split(" ")[0] || "there";
+  const companyName = input.productProfile?.companyName || "our company";
+  const hasPersonalContext = Boolean(
+    input.lead.profileContext?.about ||
+      input.lead.summary ||
+      input.lead.profileContext?.recentPosts?.length ||
+      input.lead.profileContext?.experience?.length ||
+      input.lead.profileContext?.projects?.length ||
+      input.lead.engagementContext,
+  );
+  if (!hasPersonalContext) {
+    throw new Error("Not enough profile context to write a genuine invite note.");
+  }
+  const senderIdentity = input.senderName
+    ? `You are ${input.senderName}, writing from your own LinkedIn account. You work at "${companyName}".`
+    : `You are writing from a LinkedIn account at "${companyName}". No personal role or biography is available.`;
+  const situation = `Write the note for your connection request to this person. You aren't connected yet, so this is the first thing they read from you, and its only job is to make accepting feel natural.
+
+It needs two things:
+1. One specific detail from their own profile or posts, or the post they commented on if that's what surfaced them.
+2. Why you want to connect, in one plain clause tied to that detail and to what the sender works on. You may name the product or company once.
+
+No features, results, pricing, links, or meeting ask. A question is optional, and never more than one. Start with "Hi," and no name. Keep it under ${AI_CONNECTION_NOTE_LIMIT} characters, ideally 100 to 180.`;
+  const facts = `${campaignIntentForDrafting(input)}
+
+Prospect facts:
+${leadContextForDrafting(input.lead)}
+
+Sender facts:
+${senderContextForDrafting(input.productProfile)}
+
+Campaign: ${input.campaignName}`;
+
+  return writeOutreachMessage({
+    task: `${senderIdentity}\n\n${situation}`,
+    facts,
+    checks: {
+      kind: "note",
+      leadFirstName: firstName,
+      allowedNames: nameExemptionsForChecks(input.lead, input.productProfile),
+      leadHasReplied: false,
+      allowCallAsk: false,
+      pricingAllowed: false,
+      maxChars: AI_CONNECTION_NOTE_LIMIT,
+    },
+    judgeFocus: "Gives this specific person a clear, low-pressure reason to accept.",
   });
 }
 
@@ -2247,6 +2343,7 @@ ${conversationContext}`,
       kind: "reply",
       leadFirstName,
       leadHasReplied: true,
+      allowedNames: nameExemptionsForChecks(input.lead, input.productProfile),
       allowCallAsk: true,
       pricingAllowed: leadHasAskedAboutPricing,
       allowedLink: shareBookingLinkNow ? input.bookingLink : undefined,

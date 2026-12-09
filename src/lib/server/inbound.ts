@@ -163,6 +163,8 @@ export async function draftUpcomingMessagePreview(input: {
   fromStepIndex: number;
   messageEdits?: CampaignEnrollment["messageEdits"];
   enrollmentId: string;
+  // The note the connection request carried, so message 1 builds on it.
+  inviteNote?: string;
 }): Promise<CampaignEnrollment["nextMessageDraft"]> {
   const { campaign, lead, account, fromStepIndex, messageEdits } = input;
   const messageStepIndex = findNextScheduledStepIndex(campaign.steps, fromStepIndex);
@@ -195,6 +197,7 @@ export async function draftUpcomingMessagePreview(input: {
       conversation: conversation?.messages || [],
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
+      inviteNote: input.inviteNote,
     });
     if (!body.trim()) return undefined;
     return { stepIndex: messageStepIndex, body, createdAt: new Date().toISOString() };
@@ -323,6 +326,7 @@ export async function applyConnectionAccepted(input: {
       fromStepIndex: draftFromStepIndex,
       messageEdits: enrollment.messageEdits,
       enrollmentId: enrollment.id,
+      inviteNote: enrollment.connectionNote,
     });
 
     if (nextMessageDraft) {
