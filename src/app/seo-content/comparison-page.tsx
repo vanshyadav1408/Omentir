@@ -38,7 +38,11 @@ export default function ComparisonPageView({ page }: { page: SeoContentPage }) {
         }
     : null;
 
-  const chooseUs = page.sections.find(
+  // Only omentir-vs pages lead with the "choose" sections. X vs Y pages compare
+  // two other tools, so their sections keep the order they were written in and
+  // the Omentir aside stays where the writer put it.
+  const headToHead = page.slug.startsWith("omentir-vs-");
+  const chooseUs = !headToHead ? undefined : page.sections.find(
     (s) =>
       s.id.includes("omentir") ||
       s.id.includes("choose-omentir") ||
@@ -51,7 +55,7 @@ export default function ComparisonPageView({ page }: { page: SeoContentPage }) {
       s.heading.toLowerCase().includes("pick omentir") ||
       s.heading.toLowerCase().includes("where omentir")
   );
-  const chooseThem = page.sections.find(
+  const chooseThem = !headToHead ? undefined : page.sections.find(
     (s) =>
       s.id !== chooseUs?.id &&
       (s.id.includes("choose-") ||
@@ -150,13 +154,17 @@ export default function ComparisonPageView({ page }: { page: SeoContentPage }) {
                 </div>
               ))}
             </div>
-            {competitor ? (
+            {competitor && headToHead ? (
               <p className="mt-3 text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
                 This page compares Omentir with{" "}
                 <ProductHomeLink name={competitor.name}>{competitor.name}</ProductHomeLink> only. Feature
                 sets change. Confirm current packaging on each product site before you buy.
               </p>
-            ) : null}
+            ) : (
+              <p className="mt-3 text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
+                Packaging changes. Confirm current limits and channels on each product site before you buy.
+              </p>
+            )}
           </section>
         ) : null}
 

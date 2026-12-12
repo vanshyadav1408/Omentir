@@ -1,6 +1,45 @@
 import type { NextConfig } from "next";
 import { SANITY_STUDIO_HOST } from "./src/sanity/studio-host";
 
+// SEO pages taken down on 2026-12-12: templated pages from the Dec 12 batch,
+// pages merged into the older page that already ranked, and old vendor
+// alternatives blogs that split a query with /alternatives/<vendor>.
+// Each points at the live page that owns the same question. Pages with no
+// close equivalent were unpublished and return 404 instead.
+const RETIRED_SEO_PAGES: Record<string, string> = {
+  "/alternatives/dropcontact": "/alternatives/b2b-databases",
+  "/alternatives/hunter": "/alternatives/b2b-databases",
+  "/alternatives/snov": "/alternatives/b2b-databases",
+  "/alternatives/kaspr": "/alternatives/lusha",
+  "/alternatives/rocketreach": "/alternatives/lusha",
+  "/alternatives/klenty": "/alternatives/lemlist",
+  "/alternatives/reply": "/alternatives/lemlist",
+  "/alternatives/woodpecker": "/comparisons/dripify-vs-woodpecker",
+  "/alternatives/zoominfo": "/comparisons/cognism-vs-zoominfo",
+  "/comparisons/apollo-vs-zoominfo": "/comparisons/cognism-vs-zoominfo",
+  "/comparisons/11x-vs-conversica": "/alternatives/11x",
+  "/comparisons/cognism-vs-lusha": "/alternatives/lusha",
+  "/comparisons/lusha-vs-apollo": "/alternatives/lusha",
+  "/comparisons/gojiberry-vs-apollo": "/comparisons/omentir-vs-gojiberry",
+  "/comparisons/smartlead-vs-gojiberry": "/comparisons/omentir-vs-gojiberry",
+  "/comparisons/instantly-vs-woodpecker": "/alternatives/instantly",
+  "/help/turn-on-linkedin-two-step-verification": "/linkedin-security-alert-after-connecting-a-tool",
+  "/outreach-tool-changed-a-feature-without-notice": "/cancelling-a-linkedin-automation-tool",
+  "/who-answers-replies-to-automated-outreach": "/do-follow-ups-stop-when-a-lead-replies",
+  "/blogs/what-apollo-contact-database-covers": "/blogs/is-apollos-database-enough-context-aware-ai-outreach",
+  "/blogs/withdraw-stale-linkedin-invites": "/help/how-to-withdraw-pending-linkedin-invitations",
+  "/blogs/linkedin-sponsored-messages-worth-it": "/help/how-much-does-linkedin-sponsored-messaging-cost",
+  "/blogs/linkedin-weekly-prospecting-routine": "/blogs/linkedin-outreach-for-founders-the-15-minute-daily-routine",
+  "/help/export-linkedin-connections-file": "/linkedin-connections-export-losing-company-and-title",
+  "/help/linkedin-company-page-followers": "/help/can-you-see-who-follows-a-competitors-linkedin-page",
+  "/outreach-tool-bugs-and-linkedin-account-risk": "/how-to-test-a-linkedin-outreach-tool",
+  "/blogs/11x-ai-alice-alternatives-autonomous-sales-agents": "/alternatives/11x",
+  "/blogs/artisan-ai-alternatives-multi-channel-sales-agents": "/alternatives/artisan",
+  "/blogs/cognism-alternatives-contact-data-providers": "/alternatives/cognism",
+  "/blogs/instantly-alternatives-autonomous-ai-salesman": "/alternatives/instantly",
+  "/blogs/lusha-alternatives-lead-sourcing-tech-startups": "/alternatives/lusha",
+};
+
 const privateIndexingRoutes = [
   "/actions/:path*",
   "/activity/:path*",
@@ -130,6 +169,10 @@ const nextConfig: NextConfig = {
       { source: "/help/how-to-message-someone-on-connecting", destination: "/help/how-to-message-someone-on-linkedin-without-connecting", permanent: true },
       { source: "/help/how-to-message-someone-on-connecting-first", destination: "/help/how-to-message-someone-on-linkedin-without-connecting", permanent: true },
       { source: "/help/why-cant-i-dont-add-a-note-to-linkedin-connection-request", destination: "/help/why-cant-i-add-a-note-to-linkedin-connection-request", permanent: true },
+      ...Object.entries(RETIRED_SEO_PAGES).flatMap(([source, destination]) => [
+        { source, destination, permanent: true },
+        { source: `${source}.md`, destination: `${destination}.md`, permanent: true },
+      ]),
       // Do not rewrite `/` to /studio: the homepage is statically prerendered
       // and the client would hydrate the landing page. Send the browser to the
       // real Studio route instead. Proxy also redirects when Cloudflare
