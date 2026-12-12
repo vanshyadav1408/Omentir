@@ -5,6 +5,8 @@ import FeatureMenu from "./feature-menu";
 import HeaderAuth from "./header-auth";
 import LogoMark from "./logo-mark";
 import MarketingHeaderFrame from "./marketing-header-frame";
+import SiteGift from "./site-gift";
+import SiteSnow from "./site-snow";
 import MarketingFooter from "./marketing-footer";
 import { MarketingMobileMenuButton } from "./marketing-mobile-nav";
 
@@ -14,46 +16,50 @@ export { MarketingFooter };
  *  the site palette for the marketing theme (see the Calendly-style block). */
 export function MarketingHeader({ transparentAtTop = false }: { transparentAtTop?: boolean }) {
   return (
-    <div className="cal-site cal-header">
-      <MarketingHeaderFrame transparentAtTop={transparentAtTop}>
-        {/* Width + gutters from .omentir-primary-width.
-            Desktop: logo | nav centered in full header | actions */}
-        <header className="omentir-primary-width relative flex h-[52px] min-w-0 items-center gap-2 md:gap-4">
-          <div className="flex min-w-0 shrink-0 items-center gap-2 md:gap-3">
-            <Link
-              href="/"
-              className="flex min-w-0 shrink-0 select-none items-center gap-1.5 text-[18px] font-medium leading-none tracking-tight text-[var(--md-sys-color-on-surface)] md:gap-2 md:text-[20px]"
-            >
-              <LogoMark className="h-5 w-5 md:h-6 md:w-6" />
-              <span className="truncate">Omentir</span>
-            </Link>
-          </div>
-
-          <nav className="hidden min-w-0 flex-1 items-center justify-center gap-1 text-sm font-normal text-[var(--md-sys-color-on-surface)] md:flex lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2">
-            <FeatureMenu />
-            <Link href="/integrations" className="site-nav-link">Integrations</Link>
-            <Link href="/pricing" className="site-nav-link">Pricing</Link>
-            <AskAiMenu />
-            <Link href="/demo" className="site-nav-link">Book a demo</Link>
-          </nav>
-
-          {/* ml-auto keeps actions on the right: on mobile the nav is hidden, and on lg
-              the nav is absolutely centered (out of flex flow), so nothing else pushes right */}
-          <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 md:gap-2">
-            {/* Desktop: auth CTAs */}
-            <div className="hidden items-center gap-2 md:flex">
-              {/* Session resolution is allowed to finish after the usable header
-                  has streamed. Signed-out CTAs are the safe initial fallback. */}
-              <Suspense fallback={<HeaderAuthFallback />}>
-                <HeaderAuth />
-              </Suspense>
+    <>
+      <SiteSnow />
+      <SiteGift />
+      <div className="cal-site cal-header">
+        <MarketingHeaderFrame transparentAtTop={transparentAtTop}>
+          {/* Width + gutters from .omentir-primary-width.
+              Desktop: logo | nav centered in full header | actions */}
+          <header className="omentir-primary-width relative flex h-[52px] min-w-0 items-center gap-2 md:gap-4">
+            <div className="flex min-w-0 shrink-0 items-center gap-2 md:gap-3">
+              <Link
+                href="/"
+                className="flex min-w-0 shrink-0 select-none items-center gap-1.5 text-[18px] font-medium leading-none tracking-tight text-[var(--md-sys-color-on-surface)] md:gap-2 md:text-[20px]"
+              >
+                <LogoMark className="h-5 w-5 md:h-6 md:w-6" />
+                <span className="truncate">Omentir</span>
+              </Link>
             </div>
-            {/* Mobile: hamburger on the right → full-screen menu (icon becomes close) */}
-            <MarketingMobileMenuButton />
-          </div>
-        </header>
-      </MarketingHeaderFrame>
-    </div>
+
+            <nav className="hidden min-w-0 flex-1 items-center justify-center gap-1 text-sm font-normal text-[var(--md-sys-color-on-surface)] md:flex lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2">
+              <FeatureMenu />
+              <Link href="/integrations" className="site-nav-link">Integrations</Link>
+              <Link href="/pricing" className="site-nav-link">Pricing</Link>
+              <AskAiMenu />
+              <Link href="/demo" className="site-nav-link">Book a demo</Link>
+            </nav>
+
+            {/* ml-auto keeps actions on the right: on mobile the nav is hidden, and on lg
+                the nav is absolutely centered (out of flex flow), so nothing else pushes right */}
+            <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 md:gap-2">
+              {/* Desktop: auth CTAs */}
+              <div className="hidden items-center gap-2 md:flex">
+                {/* Session resolution is allowed to finish after the usable header
+                    has streamed. Signed-out CTAs are the safe initial fallback. */}
+                <Suspense fallback={<HeaderAuthFallback />}>
+                  <HeaderAuth />
+                </Suspense>
+              </div>
+              {/* Mobile: hamburger on the right → full-screen menu (icon becomes close) */}
+              <MarketingMobileMenuButton />
+            </div>
+          </header>
+        </MarketingHeaderFrame>
+      </div>
+    </>
   );
 }
 

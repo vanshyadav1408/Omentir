@@ -11512,10 +11512,9 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* Act 1: photo hero in an inset rounded frame. The headline blurs away, a
-   second line takes its place, then the next act opens over it in a disc
-   from the top right (see "The blast" under Act 2). */
+   second line takes its place, then the hero scrolls up and act 2 follows. */
 .nx-hero {
-  height: 260svh;
+  height: 220svh;
 }
 
 .nx-hero .nx-pin,
@@ -11670,7 +11669,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .nx-title-2 {
   max-width: none;
-  opacity: min(calc((var(--p) - 0.26) * 6), calc((0.64 - var(--p)) * 8));
+  /* Stays up once in, and scrolls away with the hero as act 2 rises. */
+  opacity: calc((var(--p) - 0.26) * 6);
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -11754,57 +11754,22 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 /* Act 2: a question on the left for each scene on the right. The strip of
    scenes rides up with scroll and a hand-drawn line runs through it. */
-/* The blast. Act 2 starts 162svh early, so its first scene is already in
-   place over the hero when the hero reaches its burst point (the hero is
-   260svh tall and bursts at --p 0.6, which is 96svh of scroll; 2svh more so
-   a jump to #nx-problems lands safely past that point). Its pinned screen
-   is clipped to nothing until then. HomeScrollActs sets data-burst on the
-   hero while it is 0.6 or more of the way through: "go" when the visitor
-   scrolled into it, which opens a disc of page color from the top right
-   with the scene inside it, and an empty value when the page loaded past
-   it, which shows the scene with no effect. Scrolling back above the point
-   drops the attribute and the disc closes back into the same corner,
-   faster and starting at speed: the first fifth of its travel is still off
-   screen. It is a transition, so turning round halfway reverses it from
-   where it is. 125vmax reaches the far corner at any screen shape (the
-   most that takes is 118). The pinned screen is pulled up to the top of the
-   page (the section starts 98svh down it), so it is already stuck to the
-   viewport while the disc opens or closes: left where the section starts,
-   it slid down with the page on the way back up and the closing disc went
-   with it. (flow-root keeps that pull from collapsing into the section's
-   own margin.) Until the blast the section lets clicks through to the
-   hero. */
 .nx-problems {
-  display: flow-root;
   height: 520svh;
-  margin-top: -162svh;
+}
+
+/* Scroll stops: invisible marks HomeScrollStops glides between, one per
+   gesture, so a quick flick cannot fly past the opening slides. */
+.nx-stop {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 1px;
   pointer-events: none;
 }
 
 .nx-problems .nx-pin {
-  margin-top: -98svh;
   background: var(--site-bg);
-  clip-path: circle(0 at 82% 16%);
-  transition: clip-path 450ms cubic-bezier(0.25, 0.6, 0.3, 1);
-}
-
-.nx-hero[data-burst] + .nx-problems {
-  pointer-events: auto;
-}
-
-.nx-hero[data-burst] + .nx-problems .nx-pin {
-  clip-path: circle(125vmax at 82% 16%);
-  transition: clip-path 800ms cubic-bezier(0.65, 0, 0.35, 1);
-}
-
-.nx-hero[data-burst=""] + .nx-problems .nx-pin {
-  transition: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nx-problems .nx-pin {
-    transition: none;
-  }
 }
 
 .nx-stage {
@@ -12042,7 +12007,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--site-card-4);
+  background: var(--site-card-4) center / cover;
 }
 
 .nx-rows span {
@@ -12131,6 +12096,24 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .nx-list p:first-child {
   border: 0;
+}
+
+.nx-list p {
+  align-items: center;
+}
+
+.nx-list p span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.nx-list u {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--site-card-4) center / cover;
 }
 
 .nx-list .no {
@@ -12230,6 +12213,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   width: 44px;
   height: 44px;
   border-radius: 50%;
+  background: var(--site-card-4) center / cover;
 }
 
 .nx-fav small {
@@ -14465,5 +14449,505 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
   .nx-agent-tabs button > i {
     display: none;
+  }
+}
+
+/* Seasonal snowfall on every marketing page (site-snow.tsx). Remove after the holidays. */
+.nx-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.nx-snow i {
+  position: absolute;
+  top: -10px;
+  border-radius: 50%;
+  background: #fff;
+  animation-name: nx-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes nx-snow-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--drift, 0), 105vh, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-snow {
+    display: none;
+  }
+}
+
+/* AppSumo lifetime deal gift, bottom left of every marketing page (site-gift.tsx).
+   Rests, then jiggles and hops once every 3.2s, grows on hover, opens the deal
+   modal on click. Above the snow (z-index 30). */
+.nx-gift {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 40;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transform-origin: 0 100%;
+  transition: transform 250ms var(--site-ease, ease-out);
+  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35));
+}
+
+/* Grows from its corner on hover. The scale sits on the button so it never
+   fights the jiggle transform on the box inside it. */
+.nx-gift:hover,
+.nx-gift:focus-visible {
+  transform: scale(1.35);
+}
+
+.nx-gift:focus-visible {
+  outline: 2px solid var(--site-primary);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+
+.nx-gift-box {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 90%;
+  animation: nx-gift-jiggle 3.2s ease-in-out infinite;
+}
+
+.nx-gift svg,
+.nx-gift-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes nx-gift-jiggle {
+  0%,
+  62%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  66% {
+    transform: translateY(-6px) rotate(-12deg);
+  }
+  71% {
+    transform: translateY(-6px) rotate(10deg);
+  }
+  76% {
+    transform: translateY(-3px) rotate(-8deg);
+  }
+  81% {
+    transform: translateY(0) rotate(5deg);
+  }
+  86% {
+    transform: rotate(-2deg);
+  }
+  90% {
+    transform: rotate(0);
+  }
+}
+
+.nx-gift-dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100svh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--site-border);
+  border-radius: 20px;
+  background: var(--site-card);
+  color: var(--site-text);
+  box-shadow: 0 30px 80px rgb(0 0 0 / 0.55);
+  overflow: auto;
+}
+
+.nx-gift-dialog::backdrop {
+  background: rgb(5 9 18 / 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.nx-gift-dialog[open] {
+  animation: nx-gift-pop 280ms var(--site-ease, ease-out);
+}
+
+@keyframes nx-gift-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+
+.nx-gift-panel {
+  position: relative;
+  text-align: center;
+}
+
+/* Festive top: lights, a soft red glow and snow that stays above the text. */
+.nx-gift-hero {
+  position: relative;
+  padding: 44px 32px 24px;
+  overflow: hidden;
+  background: radial-gradient(70% 60% at 50% 0%, rgb(214 49 47 / 0.2), transparent 75%);
+}
+
+.nx-gift-hero > :not(.nx-gift-snow, .nx-gift-lights) {
+  position: relative;
+}
+
+.nx-gift-snow {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 150px;
+  pointer-events: none;
+  mask-image: linear-gradient(180deg, #000 55%, transparent);
+}
+
+.nx-gift-snow i {
+  position: absolute;
+  top: -6px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0.55;
+  animation-name: nx-gift-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes nx-gift-snow-fall {
+  to {
+    transform: translate3d(var(--drift, 0), 160px, 0);
+  }
+}
+
+/* String lights across the top, inset from the rounded corners. */
+.nx-gift-lights {
+  position: absolute;
+  top: 6px;
+  left: 28px;
+  right: 28px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.nx-gift-lights svg {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 20px;
+  overflow: visible;
+}
+
+.nx-gift-lights path {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.14);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.nx-gift-lights i {
+  position: absolute;
+  width: 6px;
+  height: 8px;
+  margin-left: -3px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: var(--bulb);
+  box-shadow: 0 0 6px 1px var(--bulb);
+  animation: nx-gift-twinkle 1.6s ease-in-out infinite;
+}
+
+@keyframes nx-gift-twinkle {
+  50% {
+    opacity: 0.4;
+    box-shadow: 0 0 1px 0 var(--bulb);
+  }
+}
+
+.nx-gift-close {
+  position: absolute;
+  top: 34px;
+  right: 14px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--site-text-3);
+  cursor: pointer;
+  transition: background 150ms, color 150ms;
+}
+
+.nx-gift-close:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--site-text);
+}
+
+.nx-gift-close svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.nx-gift-art {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  animation: nx-gift-float 4s ease-in-out infinite;
+}
+
+@keyframes nx-gift-float {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* Three faces: serif (--font-gift-serif) for the headline and prices, Geist
+   Mono for small labels, the site sans for everything else. */
+.nx-gift-eyebrow {
+  margin: 0;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #ff7a6e;
+}
+
+.nx-gift-dialog h2 {
+  margin: 10px 0 0;
+  font-family: var(--font-gift-serif), Georgia, serif;
+  font-size: 34px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.nx-gift-dialog h2 em {
+  font-style: normal;
+  color: #ff6b5e;
+}
+
+.nx-gift-lead s {
+  text-decoration-color: rgb(255 138 126 / 0.8);
+  text-decoration-thickness: 1.5px;
+}
+
+.nx-gift-lead strong,
+.nx-gift-lead s {
+  white-space: nowrap;
+}
+
+.nx-gift-lead strong {
+  font-weight: 600;
+  color: var(--site-text);
+}
+
+.nx-gift-lead {
+  margin: 8px auto 0;
+  max-width: 36ch;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--site-text-2);
+  text-wrap: balance;
+}
+
+.nx-gift-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 8px 24px 0;
+  list-style: none;
+}
+
+.nx-gift-tiers li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 16px 8px 14px;
+  border: 1px solid var(--site-border);
+  border-radius: 14px;
+  background: var(--site-card-2);
+}
+
+.nx-gift-tiers li.is-pick {
+  border-color: var(--site-primary);
+}
+
+.nx-gift-tier-tag {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--site-primary);
+  color: var(--site-on-primary);
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.nx-gift-tier-name {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--site-text-3);
+}
+
+.nx-gift-tier-price {
+  margin: 2px 0;
+  font-family: var(--font-gift-serif), Georgia, serif;
+  font-size: 34px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums;
+}
+
+/* The serif's dollar sign looked off, so the sign uses the site sans,
+   smaller and raised, and only the digits stay in the serif. */
+.nx-gift-cur {
+  margin-right: 2px;
+  font-family: var(--font-site-sans);
+  font-size: 0.55em;
+  font-weight: 500;
+  vertical-align: 0.6em;
+  color: var(--site-text-2);
+}
+
+.nx-gift-tier-detail {
+  font-size: 12px;
+  color: var(--site-text-3);
+}
+
+.nx-gift-foot {
+  padding: 20px 24px 22px;
+}
+
+.nx-gift-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 13px 18px;
+  border-radius: 999px;
+  background: var(--site-primary);
+  color: var(--site-on-primary);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 150ms;
+}
+
+.nx-gift-cta:hover {
+  background: var(--site-primary-hover);
+}
+
+.nx-gift-cta svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* Flex centers the svg on the line box, which sits above the visual middle
+     of the text (descender space), so it reads as high. 1.5px fixes that. */
+  transform: translateY(1.5px);
+  transition: transform 150ms;
+}
+
+.nx-gift-cta:hover svg {
+  transform: translate(3px, 1.5px);
+}
+
+.nx-gift-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--site-text-3);
+  text-wrap: balance;
+}
+
+/* Narrow screens: the tiers stack as rows, price on the right. */
+@media (max-width: 480px) {
+  .nx-gift-hero {
+    padding: 40px 22px 20px;
+  }
+
+  .nx-gift-dialog h2 {
+    font-size: 29px;
+  }
+
+  .nx-gift-tiers {
+    grid-template-columns: 1fr;
+    padding: 8px 18px 0;
+  }
+
+  .nx-gift-tiers li {
+    display: grid;
+    grid-template-columns: 64px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    text-align: left;
+  }
+
+  .nx-gift-tier-price {
+    grid-column: 3;
+    grid-row: 1;
+    margin: 0;
+    font-size: 26px;
+  }
+
+  .nx-gift-tier-tag {
+    left: 12px;
+    transform: none;
+  }
+
+  .nx-gift-foot {
+    padding: 18px 18px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-gift-box,
+  .nx-gift-dialog[open],
+  .nx-gift-art,
+  .nx-gift-lights i {
+    animation: none;
+  }
+
+  .nx-gift-snow {
+    display: none;
+  }
+
+  .nx-gift {
+    transition: none;
   }
 }

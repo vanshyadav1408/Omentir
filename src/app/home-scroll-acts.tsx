@@ -12,12 +12,7 @@ import { useEffect } from "react";
  *  copied straight, each notch shows as a jump in every fade and slide.
  *  An act that declares `data-nx-steps` also gets a `data-step` index;
  *  globals.css does the rest.
- *  An act with `data-nx-burst="<p>"` has `data-burst` while it is at or past
- *  that point, so an effect can run to its end on its own instead of
- *  following the scroll. Its value is "go" when the visitor scrolled into it
- *  and empty when the page loaded already past it, so CSS can play the
- *  effect only in the first case. Scrolling back above the point removes it.
- *  Steps and bursts read the scroll position itself, not the spring.
+ *  Steps read the scroll position itself, not the spring.
  *  Each `[data-nx-reveal]` gets `data-in` once its top passes 80% of the
  *  viewport, which starts its build-in animation (it stays on after that). */
 
@@ -29,7 +24,6 @@ type Act = {
   el: HTMLElement;
   marks: HTMLElement[];
   steps: number;
-  burstAt: number | null;
   /** Where the scroll position puts it. */
   goal: number;
   /** The value on show, and how fast it is moving (per second). */
@@ -44,7 +38,6 @@ export default function HomeScrollActs() {
       el,
       marks: Array.from(el.querySelectorAll<HTMLElement>("[data-nx-p]")),
       steps: Number(el.dataset.nxSteps ?? 0),
-      burstAt: el.dataset.nxBurst ? Number(el.dataset.nxBurst) : null,
       goal: 0,
       at: 0,
       speed: 0,
@@ -74,11 +67,6 @@ export default function HomeScrollActs() {
         if (act.steps > 0) {
           const step = String(Math.min(act.steps - 1, Math.floor(p * act.steps)));
           if (act.el.dataset.step !== step) act.el.dataset.step = step;
-        }
-        if (act.burstAt !== null) {
-          const on = p >= act.burstAt;
-          if (on && !act.el.hasAttribute("data-burst")) act.el.setAttribute("data-burst", loaded ? "go" : "");
-          else if (!on) act.el.removeAttribute("data-burst");
         }
       });
       for (const el of due) el.setAttribute("data-in", "");

@@ -1,12 +1,11 @@
 import type { CSSProperties } from "react";
 import HeroCta from "./hero-cta";
 import HomeReelLine from "./home-reel-line";
+import HomeScrollStops from "./home-scroll-stops";
 import { LogoGlyph } from "./logo-mark";
 
 /** The pinned scroll story at the top of the homepage: photo hero, four
  *  outbound chores, one statement, then the wordmark and what Omentir does.
- *  The chores act must stay the hero's next sibling: it overlaps the hero
- *  and the hero's `data-burst` opens it (the blast, see globals.css).
  *  HomeScrollActs sets `data-step` on each act and `--p` on the elements
  *  marked `data-nx-p` (the ones whose CSS reads it); the layout and motion
  *  live in the "Homepage story" block of globals.css. The mock cards
@@ -22,6 +21,15 @@ const PROBLEMS: Array<[lead: string, rest: string]> = [
 const WHY = "You should be talking to buyers. Omentir does the part before that.".split(" ");
 
 const NOTES = ["leads found", "invites sent", "follow-ups sent", "call booked"];
+
+/** A scroll stop where the act is `p` of the way through: HomeScrollStops
+ *  moves the page from one stop to the next per wheel gesture or swipe. */
+function Stop({ p }: { p: number }) {
+  return <i className="nx-stop" style={{ top: `calc((100% - 100svh) * ${p})` }} aria-hidden="true" />;
+}
+
+/** A stock photo from public/home-mock as an avatar circle's background. */
+const face = (file: string): CSSProperties => ({ backgroundImage: `url(/home-mock/${file}.jpg)` });
 
 function SearchScene() {
   return (
@@ -39,7 +47,7 @@ function SearchScene() {
         </div>
         <div className="nx-rows">
           <div>
-            <u />
+            <u style={face("priya-nair")} />
             <span>
               <b>Priya Shah</b>Head of Growth, fintech
             </span>
@@ -48,7 +56,7 @@ function SearchScene() {
             </strong>
           </div>
           <div>
-            <u />
+            <u style={face("chris-pell")} />
             <span>
               <b>Marcus Lee</b>VP Sales, SaaS
             </span>
@@ -57,7 +65,7 @@ function SearchScene() {
             </strong>
           </div>
           <div>
-            <u />
+            <u style={face("elena-voss")} />
             <span>
               <b>Ana Costa</b>Founder, devtools
             </span>
@@ -98,19 +106,31 @@ function FollowUpScene() {
     <div className="nx-prop">
       <div className="nx-card nx-list">
         <p>
-          <span>Priya Shah</span>
+          <span>
+            <u style={face("priya-nair")} />
+            Priya Shah
+          </span>
           <span className="no">No reply, 9 days</span>
         </p>
         <p>
-          <span>Marcus Lee</span>
+          <span>
+            <u style={face("chris-pell")} />
+            Marcus Lee
+          </span>
           <span className="no">No reply, 12 days</span>
         </p>
         <p>
-          <span>Ana Costa</span>
+          <span>
+            <u style={face("elena-voss")} />
+            Ana Costa
+          </span>
           <span className="no">No reply, 6 days</span>
         </p>
         <p>
-          <span>James Okonkwo</span>
+          <span>
+            <u style={face("james-okonkwo")} />
+            James Okonkwo
+          </span>
           <span className="no">No reply, 15 days</span>
         </p>
       </div>
@@ -140,31 +160,31 @@ function InboxScene() {
             Messages <small>27 unread</small>
           </div>
           <div className="nx-fav">
-            <u style={{ background: "#dbe7f5" }} />
+            <u style={face("latticeway")} />
             <span>
               Weekly digest<small>12 posts you may have missed</small>
             </span>
           </div>
           <div className="nx-fav">
-            <u style={{ background: "#d3effa" }} />
+            <u style={face("amina-rahman")} />
             <span>
               Recruiter<small>An exciting opportunity for you</small>
             </span>
           </div>
           <div className="nx-fav nx-fav-hit">
-            <u style={{ background: "#e2e3ff" }} />
+            <u style={face("priya-nair")} />
             <span>
               Priya Shah<small>Sounds useful. Free Thursday?</small>
             </span>
           </div>
           <div className="nx-fav">
-            <u style={{ background: "#d6e6ff" }} />
+            <u style={face("noah-berg")} />
             <span>
               Webinar invite<small>Join 400 other leaders live</small>
             </span>
           </div>
           <div className="nx-fav">
-            <u style={{ background: "#dfe6f0" }} />
+            <u style={face("you")} />
             <span>
               Sponsored<small>Grow your pipeline 10x</small>
             </span>
@@ -182,14 +202,16 @@ function InboxScene() {
 export default function HomeStory() {
   return (
     <>
+      <HomeScrollStops />
       <section
         id="nx-hero"
         data-nx-act=""
         data-nx-steps={4}
-        data-nx-burst="0.6"
         data-step="0"
         className="nx-act nx-hero"
       >
+        {/* The second line is fully in from 0.43. */}
+        <Stop p={0.6} />
         <div className="nx-pin">
           <div className="nx-frame">
             <div className="nx-sky" data-nx-p="">
@@ -227,6 +249,10 @@ export default function HomeStory() {
         data-step="0"
         className="nx-act nx-problems"
       >
+        {/* Each scene is centered on screen halfway through its step. */}
+        {PROBLEMS.map(([lead], i) => (
+          <Stop key={lead} p={(i + 0.5) / PROBLEMS.length} />
+        ))}
         <div className="nx-pin">
           <div className="nx-stage">
             <div className="nx-say">
