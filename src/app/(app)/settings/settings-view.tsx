@@ -30,7 +30,6 @@ import {
   normalizeInviteWithdrawAfterDays,
   type LinkedInAccountHealth,
 } from "@/lib/linkedin-health";
-import DeleteWorkspaceCard from "@/app/delete-workspace-card";
 import OutreachSwitch from "@/app/outreach-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
 import DataControlsPanel from "./data-controls-panel";
@@ -43,7 +42,6 @@ type SettingsViewProps = {
   saveAction: (formData: FormData) => Promise<void | ActionFailure>;
   uploadImageAction: (formData: FormData) => Promise<void | ActionFailure>;
   disconnectAction: (formData: FormData) => Promise<void | ActionFailure>;
-  deleteWorkspaceAction: (workspaceId: string) => Promise<void | ActionFailure>;
   deleteLinkedInDataAction: () => Promise<void | ActionFailure>;
   deleteAccountAction: () => Promise<void | ActionFailure>;
   subscriptionStillRenews: boolean;
@@ -51,7 +49,15 @@ type SettingsViewProps = {
   notificationsEnabled?: boolean;
 };
 
-const TABS = ["Profile", "Connected Accounts", "Restrictions", "Subscription", "Data controls"] as const;
+const TABS = [
+  "Profile",
+  "Automations",
+  "Connected Accounts",
+  "Notifications",
+  "Restrictions",
+  "Subscription",
+  "Data Controls",
+] as const;
 type Tab = (typeof TABS)[number];
 
 const selectLinkedInAccounts = (data: Record<string, unknown>) =>
@@ -420,7 +426,6 @@ export default function SettingsView({
   saveAction,
   uploadImageAction,
   disconnectAction,
-  deleteWorkspaceAction,
   deleteLinkedInDataAction,
   deleteAccountAction,
   subscriptionStillRenews,
@@ -600,14 +605,18 @@ export default function SettingsView({
       {/* Tabs */}
       <div className="app-x shrink-0">
         <div className="flex items-center gap-6 overflow-x-auto border-b border-zinc-200 pt-4 md:pt-0">
-          {TABS.filter((label) => workspace.id !== "local" || label !== "Subscription").map((label) => {
+          {TABS.filter(
+            (label) =>
+              (workspace.id !== "local" || label !== "Subscription") &&
+              (!localMode || label !== "Notifications"),
+          ).map((label) => {
             const active = tab === label;
             return (
               <button
                 key={label}
                 type="button"
                 onClick={() => setTab(label)}
-                className={`relative -mb-px cursor-pointer pb-2.5 text-[14px] font-semibold transition-colors ${
+                className={`relative -mb-px cursor-pointer whitespace-nowrap pb-2.5 text-[14px] font-semibold transition-colors ${
                   active ? "text-zinc-950" : "text-zinc-600 hover:text-zinc-900"
                 }`}
               >
@@ -730,8 +739,22 @@ export default function SettingsView({
                   />
                 </div>
 
-                <div className="my-8 h-px bg-zinc-200" />
+                {!localMode ? (
+                  <>
+                    <div className="my-8 h-px bg-zinc-200" />
 
+                    <SectionHeader
+                      title="Account session"
+                      description="Manage your signed-in session on this device."
+                    />
+                    <SignOutButton localMode={workspace.id === "local"} />
+                  </>
+                ) : null}
+              </>
+            )}
+
+            {tab === "Automations" && (
+              <>
                 {/* Automation limits */}
                 <SectionHeader
                   title="Automation limits"
@@ -780,95 +803,74 @@ export default function SettingsView({
                     onChange={setAiFollowUp}
                   />
                 </div>
+              </>
+            )}
 
-                {!localMode ? (
-                  <>
-                    <div className="my-8 h-px bg-zinc-200" />
+            {tab === "Notifications" && (
+              <>
+                {/* Notifications */}
+                <SectionHeader
+                  title="Notifications"
+                  description="Choose what to get emailed about and where."
+                />
 
-                    {/* Notifications */}
-                    <SectionHeader
-                      title="Notifications"
-                      description="Choose what to get emailed about and where."
-                    />
-
-                    {!notificationsEnabled ? (
-                      <p className="mb-4 rounded-lg bg-[var(--md-sys-color-surface-container)] p-4 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                        Email notifications are disabled. Configure RESEND_API_KEY and RESEND_FROM_EMAIL, then restart Omentir to enable operational alerts.
-                      </p>
-                    ) : null}
-
-                    <TextField
-                      name="notificationEmail"
-                      type="email"
-                      label="Notification email"
-                      value={notifEmail}
-                      onChange={(event) => setNotifEmail(event.target.value)}
-                      supportingText="We'll send important updates to this email."
-                    />
-
-                    <div className="mt-2">
-                      <ToggleRow
-                        title="Daily outreach summary"
-                        description={
-                          subscriptionActive
-                            ? "Email the last 24 hours of invites, messages, and replies. Off until you turn it on."
-                            : "Requires an active subscription."
-                        }
-                        enabled={dailyDigest && subscriptionActive}
-                        disabled={!subscriptionActive}
-                        onChange={setDailyDigest}
-                      />
-                      <div className="max-w-sm pb-1">
-                        <SelectField
-                          label="Send time"
-                          options={DAILY_DIGEST_HOUR_OPTIONS}
-                          value={String(digestHour)}
-                          onChange={(value) => setDigestHour(normalizeDailyDigestHour(value))}
-                          clearable={false}
-                        />
-                        <p className="mt-1.5 text-[11px] font-medium text-zinc-600">
-                          Uses your workspace time zone ({timezoneName(timezone)}).
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 divide-y divide-zinc-100 rounded-md border border-zinc-200 bg-white px-4">
-                      {(
-                        [
-                          ["campaign", "Campaign activity", "New replies, accepts, and important events"],
-                          ["product", "Product updates", "New features and product announcements"],
-                        ] as const
-                      ).map(([id, title, sub]) => (
-                        <ToggleRow
-                          key={id}
-                          title={title}
-                          description={sub}
-                          enabled={notifFlags[id]}
-                          onChange={(next) => setNotifFlags({ ...notifFlags, [id]: next })}
-                        />
-                      ))}
-                    </div>
-
-                    <div className="my-8 h-px bg-zinc-200" />
-
-                    <SectionHeader
-                      title="Account session"
-                      description="Manage your signed-in session on this device."
-                    />
-                    <SignOutButton localMode={workspace.id === "local"} />
-                  </>
+                {!notificationsEnabled ? (
+                  <p className="mb-4 rounded-lg bg-[var(--md-sys-color-surface-container)] p-4 text-sm text-[var(--md-sys-color-on-surface-variant)]">
+                    Email notifications are disabled. Configure RESEND_API_KEY and RESEND_FROM_EMAIL, then restart Omentir to enable operational alerts.
+                  </p>
                 ) : null}
 
-                <div className="my-8 h-px bg-zinc-200" />
+                <TextField
+                  name="notificationEmail"
+                  type="email"
+                  label="Notification email"
+                  value={notifEmail}
+                  onChange={(event) => setNotifEmail(event.target.value)}
+                  supportingText="We'll send important updates to this email."
+                />
 
-                <SectionHeader
-                  title="Workspace"
-                  description="Delete this workspace and everything in it."
-                />
-                <DeleteWorkspaceCard
-                  workspace={workspace}
-                  deleteAction={deleteWorkspaceAction}
-                />
+                <div className="mt-2">
+                  <ToggleRow
+                    title="Daily outreach summary"
+                    description={
+                      subscriptionActive
+                        ? "Email the last 24 hours of invites, messages, and replies. Off until you turn it on."
+                        : "Requires an active subscription."
+                    }
+                    enabled={dailyDigest && subscriptionActive}
+                    disabled={!subscriptionActive}
+                    onChange={setDailyDigest}
+                  />
+                  <div className="max-w-sm pb-1">
+                    <SelectField
+                      label="Send time"
+                      options={DAILY_DIGEST_HOUR_OPTIONS}
+                      value={String(digestHour)}
+                      onChange={(value) => setDigestHour(normalizeDailyDigestHour(value))}
+                      clearable={false}
+                    />
+                    <p className="mt-1.5 text-[11px] font-medium text-zinc-600">
+                      Uses your workspace time zone ({timezoneName(timezone)}).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-4 divide-y divide-zinc-100 rounded-md border border-zinc-200 bg-white px-4">
+                  {(
+                    [
+                      ["campaign", "Campaign activity", "New replies, accepts, and important events"],
+                      ["product", "Product updates", "New features and product announcements"],
+                    ] as const
+                  ).map(([id, title, sub]) => (
+                    <ToggleRow
+                      key={id}
+                      title={title}
+                      description={sub}
+                      enabled={notifFlags[id]}
+                      onChange={(next) => setNotifFlags({ ...notifFlags, [id]: next })}
+                    />
+                  ))}
+                </div>
               </>
             )}
 
@@ -1173,7 +1175,7 @@ export default function SettingsView({
               </>
             )}
 
-            {tab === "Data controls" && (
+            {tab === "Data Controls" && (
               <>
                 <SectionHeader
                   title="Data controls"

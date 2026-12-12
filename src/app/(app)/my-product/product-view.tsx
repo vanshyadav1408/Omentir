@@ -20,6 +20,32 @@ import { WorkspaceAvatar } from "@/app/workspace-switcher";
 
 type SaveProductResult = { ok: true } | { ok: false; error: string };
 
+const TABS = ["Company", "Product", "Sales", "Outreach", "Delete Workspace"] as const;
+type Tab = (typeof TABS)[number];
+
+function SectionHeader({
+  title,
+  description,
+  className = "mb-8",
+}: {
+  title: string;
+  description: string;
+  className?: string;
+}) {
+  return (
+    <div className={className}>
+      <h2
+        style={{ fontFamily: "var(--font-varta)" }}
+        className="text-xl font-semibold tracking-tight text-zinc-950"
+      >
+        {title}
+      </h2>
+      <span className="mt-1.5 block h-0.5 w-8 rounded-full bg-[#ba3871]/60" aria-hidden />
+      <p className="mt-2 text-sm leading-relaxed text-zinc-600">{description}</p>
+    </div>
+  );
+}
+
 type ProductViewProps = {
   profile?: ProductProfile;
   workspace: Pick<Workspace, "id" | "ownerId" | "name" | "settings">;
@@ -210,6 +236,7 @@ export default function ProductView({
   const { showError, showSuccess } = useToast();
   const [pending, startTransition] = useTransition();
   const [analyzing, startAnalyzing] = useTransition();
+  const [tab, setTab] = useState<Tab>("Company");
 
   const [companyName, setCompanyName] = useState(profile?.companyName ?? "");
   const [websiteUrl, setWebsiteUrl] = useState(profile?.websiteUrl ?? "");
@@ -275,6 +302,7 @@ export default function ProductView({
     });
     if (normalizeSchedulingLink(String(formData.get("schedulingLink") || "")) === null) {
       setSchedulingError(INVALID_SCHEDULING_LINK_MESSAGE);
+      setTab("Sales");
       return;
     }
     startTransition(async () => {
@@ -282,6 +310,7 @@ export default function ProductView({
         const result = unwrapAction(await saveAction(formData));
         if (result && typeof result === "object" && result.ok === false) {
           setSchedulingError(result.error);
+          setTab("Sales");
           return;
         }
         showSuccess("Saved.");
@@ -311,10 +340,19 @@ export default function ProductView({
     });
   }
 
+  // Hidden tabs keep their inputs in the form, so Save sends every field. A
+  // required field on a hidden tab would block Save with nothing on screen:
+  // show the tab that holds it.
+  function handleInvalid(event: React.FormEvent<HTMLFormElement>) {
+    const owner = (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab;
+    if (owner) setTab(owner as Tab);
+  }
+
   return (
     <form
       id="product-save-form"
       onSubmit={handleSave}
+      onInvalidCapture={handleInvalid}
       className="flex h-full min-h-0 min-w-0 flex-col gap-3 md:mr-0.5"
     >
       <AiLoadingOverlay
@@ -363,233 +401,252 @@ export default function ProductView({
         </button>
       </div>
 
+      {/* Tabs */}
+      <div className="app-x shrink-0">
+        <div className="flex items-center gap-6 overflow-x-auto border-b border-zinc-200 pt-4 md:pt-0">
+          {TABS.map((label) => {
+            const active = tab === label;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setTab(label)}
+                className={`relative -mb-px cursor-pointer whitespace-nowrap pb-2.5 text-[14px] font-semibold transition-colors ${
+                  active ? "text-zinc-950" : "text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                {label}
+                {active ? <span className="absolute inset-x-0 -bottom-px h-0.5 bg-zinc-950" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Scrollable content */}
-      <div className="mt-2 min-h-0 flex-1 overflow-hidden md:mt-0">
+      <div className="min-h-0 flex-1 overflow-hidden">
         <div className="app-x h-full overflow-y-auto">
           <div className="max-w-5xl pb-8 pt-1 sm:pb-10 sm:pt-2 md:pb-3">
-            {/* Section heading */}
-            <div className="mb-8">
-              {saveError ? (
-                <p className="mb-4 text-sm text-[#c62828]" role="alert">
-                  {saveError}
-                </p>
-              ) : null}
-              <h2
-                style={{ fontFamily: "var(--font-varta)" }}
-                className="text-xl font-semibold tracking-tight text-zinc-950"
-              >
-                Company Information
-              </h2>
-              <span className="mt-1.5 block h-0.5 w-8 rounded-full bg-[#ba3871]/60" aria-hidden />
-              <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                These details power outreach from this workspace. Update them when the offer changes.
+            {saveError ? (
+              <p className="mb-4 text-sm text-[#c62828]" role="alert">
+                {saveError}
               </p>
-            </div>
+            ) : null}
 
-            {/* Company Name + Website */}
-            <div className="grid gap-x-6 gap-y-6 md:grid-cols-2">
-              <div>
-                <TextInput
-                  name="companyName"
-                  value={companyName}
-                  onChange={setCompanyName}
-                  label="Company Name"
-                  placeholder="Acme Inc."
-                  required
-                />
-              </div>
-              <div>
-                <div className="flex flex-row items-end gap-2">
-                  <div className="min-w-0 flex-1">
-                    <TextInput
-                      name="websiteUrl"
-                      value={websiteUrl}
-                      onChange={setWebsiteUrl}
-                      label="Website"
-                      placeholder="acme.com"
-                    />
+            {/* Every tab stays mounted: Save reads all fields from the form. */}
+            <div data-tab="Company" hidden={tab !== "Company"}>
+              <SectionHeader
+                title="Company Information"
+                description="These details power outreach from this workspace. Update them when the offer changes."
+              />
+
+              {/* Company Name + Website */}
+              <div className="grid gap-x-6 gap-y-6 md:grid-cols-2">
+                <div>
+                  <TextInput
+                    name="companyName"
+                    value={companyName}
+                    onChange={setCompanyName}
+                    label="Company Name"
+                    placeholder="Acme Inc."
+                    required
+                  />
+                </div>
+                <div>
+                  <div className="flex flex-row items-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <TextInput
+                        name="websiteUrl"
+                        value={websiteUrl}
+                        onChange={setWebsiteUrl}
+                        label="Website"
+                        placeholder="acme.com"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAnalyze}
+                      disabled={analyzing || !websiteUrl.trim()}
+                      className="m3-btn m3-btn-filled m3-btn-field shrink-0 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {analyzing ? "Analysing..." : "AI Analyse"}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleAnalyze}
-                    disabled={analyzing || !websiteUrl.trim()}
-                    className="m3-btn m3-btn-filled m3-btn-field shrink-0 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {analyzing ? "Analysing..." : "AI Analyse"}
-                  </button>
                 </div>
               </div>
-            </div>
 
-            {/* Industry + Company Size */}
-            <div className="mt-8 grid gap-x-6 gap-y-6 md:grid-cols-2">
-              <div>
-                <SelectField
-                  label="Industry"
-                  name="industry"
-                  value={industry}
-                  onChange={setIndustry}
-                  placeholder="Select industry"
-                  options={INDUSTRY_OPTIONS}
+              {/* Industry + Company Size */}
+              <div className="mt-8 grid gap-x-6 gap-y-6 md:grid-cols-2">
+                <div>
+                  <SelectField
+                    label="Industry"
+                    name="industry"
+                    value={industry}
+                    onChange={setIndustry}
+                    placeholder="Select industry"
+                    options={INDUSTRY_OPTIONS}
+                  />
+                </div>
+                <div>
+                  <SelectField
+                    label="Company Size"
+                    name="companySize"
+                    value={companySize}
+                    onChange={setCompanySize}
+                    placeholder="Select company size"
+                    options={COMPANY_SIZE_OPTIONS}
+                  />
+                </div>
+              </div>
+
+              {/* Company Description */}
+              <div className="mt-8">
+                <Textarea
+                  name="description"
+                  value={description}
+                  onChange={setDescription}
+                  label="Company Description"
+                  placeholder="Describe what your company does, who it's for, and the value it provides."
+                  rows={3}
                 />
               </div>
-              <div>
-                <SelectField
-                  label="Company Size"
-                  name="companySize"
-                  value={companySize}
-                  onChange={setCompanySize}
-                  placeholder="Select company size"
-                  options={COMPANY_SIZE_OPTIONS}
+
+              {/* LinkedIn Company Page */}
+              <div className="mt-8">
+                <TextInput
+                  name="linkedInCompanyPage"
+                  value={linkedInCompanyPage}
+                  onChange={setLinkedInCompanyPage}
+                  label="LinkedIn Company Page"
+                  placeholder="https://linkedin.com/company/your-company"
                 />
               </div>
             </div>
 
-            {/* Average Ticket Size */}
-            <div className="mt-8 md:max-w-xs">
-              <TextField
-                name="averageTicketSize"
-                inputMode="numeric"
-                value={averageTicketSize}
-                onChange={(event) => setAverageTicketSize(event.target.value)}
-                label="Average Ticket Size"
-                placeholder="5,000"
-                className="average-ticket-size-field"
-                leadingIcon={<span className="text-[16px] font-medium">$</span>}
-                supportingText="Your typical deal value per customer, used to estimate pipeline generated."
+            <div data-tab="Product" hidden={tab !== "Product"}>
+              <SectionHeader
+                title="Product"
+                description="What you sell and the problems it solves."
               />
-            </div>
 
-            {/* Company Description */}
-            <div className="mt-8">
-              <Textarea
-                name="description"
-                value={description}
-                onChange={setDescription}
-                label="Company Description"
-                placeholder="Describe what your company does, who it's for, and the value it provides."
-                rows={3}
-              />
-            </div>
+              {/* Pain Points */}
+              <div>
+                <Textarea
+                  name="painPointsText"
+                  value={painPointsText}
+                  onChange={setPainPointsText}
+                  label="Pain Points"
+                  placeholder="What problems does your product solve for customers?"
+                  rows={3}
+                />
+              </div>
 
-            {/* Pain Points */}
-            <div className="mt-8">
-              <Textarea
-                name="painPointsText"
-                value={painPointsText}
-                onChange={setPainPointsText}
-                label="Pain Points"
-                placeholder="What problems does your product solve for customers?"
-                rows={3}
-              />
-            </div>
-
-            <div className="mt-8">
-              <Textarea
-                name="pricingDetails"
-                value={pricingDetails}
-                onChange={setPricingDetails}
-                label="Pricing"
-                placeholder="Example: $49 per month, including 3 seats. Annual plans are $490."
-                rows={3}
-              />
-              <p className="mt-1.5 text-[12px] font-medium text-zinc-600">
-                AI uses only these pricing facts when a lead asks about cost.
-              </p>
-            </div>
-
-            <div className="mt-8" id="demo-booking">
-              <TextInput
-                name="schedulingLink"
-                value={schedulingLink}
-                onChange={(next) => {
-                  setSchedulingLink(next);
-                  setSchedulingError("");
-                }}
-                label="Demo booking link"
-                placeholder="https://cal.com/your-name/intro"
-                error={schedulingError || undefined}
-              />
-              {!schedulingError ? (
-                <p className="mt-1.5 text-[12px] font-medium text-zinc-600">
-                  Paste any meeting scheduler URL. Agents that continue until a demo is
-                  booked use this link by default. You can override it per agent during
-                  setup.
+              {/* Key Features */}
+              <div className="mt-8">
+                <p className="mb-2 text-[12px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                  Key Features
                 </p>
-              ) : null}
+                <ListField
+                  name="keyFeatures"
+                  values={keyFeatures}
+                  onChange={setKeyFeatures}
+                  addPlaceholder="Add a key feature..."
+                />
+              </div>
+
+              {/* Social Proof */}
+              <div className="mt-8">
+                <p className="mb-2 text-[12px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                  Social Proof
+                </p>
+                <ListField
+                  name="socialProof"
+                  values={socialProof}
+                  onChange={setSocialProof}
+                  addPlaceholder="Add social proof..."
+                />
+              </div>
             </div>
 
-            {/* Key Features */}
-            <div className="mt-8">
-              <p className="mb-2 text-[12px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
-                Key Features
-              </p>
-              <ListField
-                name="keyFeatures"
-                values={keyFeatures}
-                onChange={setKeyFeatures}
-                addPlaceholder="Add a key feature..."
+            <div data-tab="Sales" hidden={tab !== "Sales"}>
+              <SectionHeader
+                title="Sales"
+                description="Your pricing, deal size, and the link leads use to book a demo."
+              />
+
+              {/* Average Ticket Size */}
+              <div className="md:max-w-xs">
+                <TextField
+                  name="averageTicketSize"
+                  inputMode="numeric"
+                  value={averageTicketSize}
+                  onChange={(event) => setAverageTicketSize(event.target.value)}
+                  label="Average Ticket Size"
+                  placeholder="5,000"
+                  className="average-ticket-size-field"
+                  leadingIcon={<span className="text-[16px] font-medium">$</span>}
+                  supportingText="Your typical deal value per customer, used to estimate pipeline generated."
+                />
+              </div>
+
+              <div className="mt-8">
+                <Textarea
+                  name="pricingDetails"
+                  value={pricingDetails}
+                  onChange={setPricingDetails}
+                  label="Pricing"
+                  placeholder="Example: $49 per month, including 3 seats. Annual plans are $490."
+                  rows={3}
+                />
+                <p className="mt-1.5 text-[12px] font-medium text-zinc-600">
+                  AI uses only these pricing facts when a lead asks about cost.
+                </p>
+              </div>
+
+              <div className="mt-8" id="demo-booking">
+                <TextInput
+                  name="schedulingLink"
+                  value={schedulingLink}
+                  onChange={(next) => {
+                    setSchedulingLink(next);
+                    setSchedulingError("");
+                  }}
+                  label="Demo booking link"
+                  placeholder="https://cal.com/your-name/intro"
+                  error={schedulingError || undefined}
+                />
+                {!schedulingError ? (
+                  <p className="mt-1.5 text-[12px] font-medium text-zinc-600">
+                    Paste any meeting scheduler URL. Agents that continue until a demo is
+                    booked use this link by default. You can override it per agent during
+                    setup.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div data-tab="Outreach" hidden={tab !== "Outreach"}>
+              <SectionHeader
+                title="Outreach"
+                description="Pause sending for this workspace without touching its agents or your other workspaces."
+                className="mb-2"
+              />
+
+              <OutreachSwitch
+                workspaceName={workspace.name}
+                initialPaused={workspace.settings.outreachPaused === true}
               />
             </div>
 
-            {/* Social Proof */}
-            <div className="mt-8">
-              <p className="mb-2 text-[12px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
-                Social Proof
-              </p>
-              <ListField
-                name="socialProof"
-                values={socialProof}
-                onChange={setSocialProof}
-                addPlaceholder="Add social proof..."
+            <div data-tab="Delete Workspace" hidden={tab !== "Delete Workspace"}>
+              <SectionHeader
+                title="Delete workspace"
+                description="Delete this workspace and everything in it."
+                className="mb-5"
               />
+
+              <DeleteWorkspaceCard workspace={workspace} deleteAction={deleteAction} />
             </div>
-
-            {/* LinkedIn Company Page */}
-            <div className="mt-8 pb-2">
-              <TextInput
-                name="linkedInCompanyPage"
-                value={linkedInCompanyPage}
-                onChange={setLinkedInCompanyPage}
-                label="LinkedIn Company Page"
-                placeholder="https://linkedin.com/company/your-company"
-              />
-            </div>
-
-            <div className="my-8 h-px bg-zinc-200" />
-
-            <div className="mb-2">
-              <h2
-                style={{ fontFamily: "var(--font-varta)" }}
-                className="text-xl font-semibold tracking-tight text-zinc-950"
-              >
-                Outreach
-              </h2>
-              <span className="mt-1.5 block h-0.5 w-8 rounded-full bg-[#ba3871]/60" aria-hidden />
-              <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                Pause sending for this workspace without touching its agents or your other workspaces.
-              </p>
-            </div>
-            <OutreachSwitch
-              workspaceName={workspace.name}
-              initialPaused={workspace.settings.outreachPaused === true}
-            />
-
-            <div className="my-8 h-px bg-zinc-200" />
-
-            <div className="mb-5">
-              <h2
-                style={{ fontFamily: "var(--font-varta)" }}
-                className="text-xl font-semibold tracking-tight text-zinc-950"
-              >
-                Delete workspace
-              </h2>
-              <span className="mt-1.5 block h-0.5 w-8 rounded-full bg-[#ba3871]/60" aria-hidden />
-              <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                Delete this workspace and everything in it.
-              </p>
-            </div>
-            <DeleteWorkspaceCard workspace={workspace} deleteAction={deleteAction} />
           </div>
         </div>
       </div>

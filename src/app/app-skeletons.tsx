@@ -660,7 +660,7 @@ function FormPageSkeleton({
           <TabRowSkeleton
             tabs={tabs}
             className="flex items-center gap-6 overflow-hidden border-b border-zinc-200 pt-4 md:pt-0"
-            tabClassName="relative -mb-px pb-2.5 text-[14px] font-semibold"
+            tabClassName="relative -mb-px whitespace-nowrap pb-2.5 text-[14px] font-semibold"
           />
         </div>
       ) : null}
@@ -673,12 +673,18 @@ function FormPageSkeleton({
   );
 }
 
-const FORM_DIVIDER = <div className="my-8 h-px bg-zinc-200" />;
-
 // Settings opens on its Profile tab.
 export function SettingsPageSkeleton() {
   return (
-    <FormPageSkeleton title="Settings" action="Save settings" tabs={["Profile", "Connected Accounts", "Subscription"]}>
+    <FormPageSkeleton title="Settings" action="Save settings" tabs={[
+        "Profile",
+        "Automations",
+        "Connected Accounts",
+        "Notifications",
+        "Restrictions",
+        "Subscription",
+        "Data Controls",
+      ]}>
       <SectionHeaderSkeleton title="Profile" description="Your personal information and workspace preferences." />
       <div className="m3-card m3-card-outlined flex min-w-0 items-center gap-3 p-3">
         <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
@@ -699,16 +705,6 @@ export function SettingsPageSkeleton() {
         </div>
         <FieldSkeleton label="Date format" />
       </div>
-      {FORM_DIVIDER}
-      <SectionHeaderSkeleton
-        title="Automation limits"
-        description="Control how aggressively your agents and campaigns reach out."
-      />
-      <div className="grid gap-x-6 gap-y-6 md:grid-cols-2">
-        <FieldSkeleton label="Daily connection invites" />
-        <FieldSkeleton label="Daily messages" />
-        <FieldSkeleton label="First message delay" />
-      </div>
     </FormPageSkeleton>
   );
 }
@@ -719,6 +715,7 @@ export function WorkspacePageSkeleton() {
       title="Workspace"
       action="Save changes"
       headerLead={<Skeleton className="h-7 w-7 shrink-0 rounded-md" />}
+      tabs={["Company", "Product", "Sales", "Outreach", "Delete Workspace"]}
     >
       <SectionHeaderSkeleton
         title="Company Information"
@@ -739,22 +736,11 @@ export function WorkspacePageSkeleton() {
         <FieldSkeleton label="Industry" />
         <FieldSkeleton label="Company Size" />
       </div>
-      <div className="mt-8 md:max-w-xs">
-        <FieldSkeleton
-          label="Average Ticket Size"
-          className="average-ticket-size-field"
-          leadingIcon={<span className="text-[16px] font-medium">$</span>}
-          supportingText="Your typical deal value per customer, used to estimate pipeline generated."
-        />
-      </div>
       <div className="mt-8">
         <FieldSkeleton label="Company Description" rows={3} />
       </div>
       <div className="mt-8">
-        <FieldSkeleton label="Pain Points" rows={3} />
-      </div>
-      <div className="mt-8">
-        <FieldSkeleton label="Pricing" rows={3} />
+        <FieldSkeleton label="LinkedIn Company Page" />
       </div>
     </FormPageSkeleton>
   );
@@ -762,22 +748,16 @@ export function WorkspacePageSkeleton() {
 
 export function ApiKeysPageSkeleton() {
   return (
-    <FormPageSkeleton title="API">
-      <SectionHeaderSkeleton title="API keys" description="Connect Omentir to your favorite AI app." />
-      <div className="grid grid-cols-[1fr_auto] items-end gap-3">
-        <TextField label="Key label" placeholder="Claude, Hermes, my-script..." readOnly tabIndex={-1} />
-        <span className="m3-btn m3-btn-filled m3-btn-field">Create</span>
-      </div>
-      <div className="mt-4 rounded-md border border-zinc-200 bg-white">
+    <FormPageSkeleton
+      title="Assistants"
+      tabs={["Connected Assistants", "How to Connect", "API Keys", "Endpoints", "Documentation"]}
+    >
+      <SectionHeaderSkeleton
+        title="Connected assistants"
+        description="AI apps and scripts that can use this workspace. Disconnect removes an assistant's access to Omentir. It stays set up in the app itself until you remove it there."
+      />
+      <div className="rounded-md border border-zinc-200 bg-white">
         <ApiKeyRowsSkeleton />
-      </div>
-      {FORM_DIVIDER}
-      <SectionHeaderSkeleton title="How to connect" description="Create a key above, then pick the app you're connecting." />
-      <Skeleton className="mb-4 h-10 w-full max-w-sm" />
-      <div className="rounded-md border border-zinc-200 bg-white p-4">
-        <Skeleton className="h-5 w-64 max-w-full" />
-        <Skeleton className="mt-2 h-4 w-full" />
-        <Skeleton className="mt-3 h-24 w-full" />
       </div>
     </FormPageSkeleton>
   );

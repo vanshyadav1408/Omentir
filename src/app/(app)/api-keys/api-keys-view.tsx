@@ -200,6 +200,9 @@ const DOCS = [
   },
 ];
 
+const TABS = ["Connected Assistants", "How to Connect", "API Keys", "Endpoints", "Documentation"] as const;
+type Tab = (typeof TABS)[number];
+
 const selectAgentApiKeys = (data: Record<string, unknown>) =>
   (data.agentApiKeys as AgentApiKey[]) || [];
 
@@ -315,6 +318,7 @@ export default function ApiKeysView({
   const [modalCopied, setModalCopied] = useState(false);
   useBodyScrollLock(Boolean(createdKey));
   const [selectedMethod, setSelectedMethod] = useState(0);
+  const [tab, setTab] = useState<Tab>("Connected Assistants");
   const agentApiKeysResource = useSidebarResource(
     "agentApiKeys",
     agentApiKeys,
@@ -361,265 +365,302 @@ export default function ApiKeysView({
         </h1>
       </div>
 
+      {/* Tabs */}
+      <div className="app-x shrink-0">
+        <div className="flex items-center gap-6 overflow-x-auto border-b border-zinc-200 pt-4 md:pt-0">
+          {TABS.map((label) => {
+            const active = tab === label;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setTab(label)}
+                className={`relative -mb-px cursor-pointer whitespace-nowrap pb-2.5 text-[14px] font-semibold transition-colors ${
+                  active ? "text-zinc-950" : "text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                {label}
+                {active ? <span className="absolute inset-x-0 -bottom-px h-0.5 bg-zinc-950" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Scrollable content */}
-      <div className="mt-2 min-h-0 flex-1 overflow-hidden md:mt-0">
+      <div className="min-h-0 flex-1 overflow-hidden">
         <div className="app-x h-full overflow-y-auto">
           <div className="max-w-5xl pb-8 pt-1 sm:pb-10 sm:pt-2 md:pb-3">
-            <SectionHeader
-              title="Connected assistants"
-              description="AI apps and scripts that can use this workspace. Disconnect removes an assistant's access to Omentir. It stays set up in the app itself until you remove it there."
-            />
+            {tab === "Connected Assistants" && (
+              <>
+                <SectionHeader
+                  title="Connected assistants"
+                  description="AI apps and scripts that can use this workspace. Disconnect removes an assistant's access to Omentir. It stays set up in the app itself until you remove it there."
+                />
 
-            <div className="relative">
-              <div
-                inert={locked || undefined}
-                className={locked ? "select-none blur-[5px]" : undefined}
-              >
-                <div className="rounded-md border border-zinc-200 bg-white">
-                  {agentApiKeysResource.loading ? (
-                    <ApiKeyRowsSkeleton />
-                  ) : connectedAgents.length ? (
-                    <ContentReveal className="divide-y divide-zinc-100">
-                    {connectedAgents.map((agent) => (
-                      <div
-                        key={agent.name}
-                        className="flex flex-col items-start justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span
-                            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-zinc-100 text-zinc-700"
-                            aria-hidden="true"
-                          >
-                            <span className="material-symbols-outlined text-[18px] leading-none">smart_toy</span>
-                          </span>
-                          <div className="min-w-0">
-                            <div
-                              style={{ fontFamily: "var(--font-varta)" }}
-                              className="text-[14px] font-semibold text-zinc-950"
-                            >
-                              {agent.name}
-                            </div>
-                            <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
-                              {agent.lastUsedAt
-                                ? `Last active ${formatZonedDate(agent.lastUsedAt, timeZone)}`
-                                : "Never used"}
-                              {" "}· Connected {formatZonedDate(agent.connectedAt, timeZone)} ·{" "}
-                              {agent.keys.length > 1 ? (
-                                `${agent.keys.length} keys`
-                              ) : (
-                                <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px]">{agent.keys[0].tokenPrefix}...</code>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDisconnect(agent)}
-                          disabled={pending}
-                          className="flex h-9 cursor-pointer items-center justify-center rounded-md border border-red-200 bg-white px-3 text-[13px] font-semibold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <span className="translate-y-px">Disconnect</span>
-                        </button>
-                      </div>
-                    ))}
-                    </ContentReveal>
-                  ) : (
-                    <ContentReveal className="grid place-items-center px-4 py-8 text-center">
-                      <span className="material-symbols-outlined text-3xl text-zinc-400">smart_toy</span>
-                      <h2 className="mt-3 text-sm font-semibold text-zinc-900">No assistants connected yet</h2>
-                      <p className="mt-1 text-xs text-zinc-500">Connect one with the steps below.</p>
-                    </ContentReveal>
-                  )}
-                </div>
-              </div>
-              {locked ? <KeysLockOverlay /> : null}
-            </div>
-
-            <div className="my-8 h-px bg-zinc-200" />
-
-            <SectionHeader
-              title="How to connect"
-              description="Pick the app you're connecting. If it asks for a key, create one under API keys below."
-            />
-
-            <div className="relative mb-4 max-w-sm">
-              <select
-                value={selectedMethod}
-                onChange={(event) => setSelectedMethod(Number(event.target.value))}
-                aria-label="Choose how you're connecting Omentir"
-                className="h-10 w-full cursor-pointer appearance-none rounded-md border border-zinc-200 bg-white pl-3 pr-9 text-[14px] font-semibold text-zinc-900 outline-none transition-colors focus:border-zinc-900"
-              >
-                {CONNECT_METHODS.map((method, index) => (
-                  <option key={method.title} value={index}>
-                    {method.title}
-                  </option>
-                ))}
-              </select>
-              <span
-                className="material-symbols-outlined pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[18px] leading-none text-zinc-600"
-                aria-hidden="true"
-              >
-                expand_more
-              </span>
-            </div>
-
-            <div>
-              {[CONNECT_METHODS[selectedMethod]].map((method) => (
-                <div key={method.title} className="rounded-md border border-zinc-200 bg-white p-4">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="material-symbols-outlined -translate-y-[1.5px] text-[18px] leading-none text-[#ba3871]"
-                      aria-hidden="true"
-                    >
-                      {method.icon}
-                    </span>
-                    <h3
-                      style={{ fontFamily: "var(--font-varta)" }}
-                      className="text-[14px] font-semibold text-zinc-950"
-                    >
-                      {method.title}
-                    </h3>
-                  </div>
-                  <p className="mt-1 text-[13px] font-medium leading-relaxed text-zinc-700">
-                    {method.blurb}
-                  </p>
-                  {method.details?.length ? (
-                    <ul className="mt-3 space-y-1.5 rounded-md bg-zinc-50 px-3 py-2.5">
-                      {method.details.map((detail) => (
-                        <li key={detail} className="flex gap-2 text-[13px] font-medium leading-relaxed text-zinc-700">
-                          <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" aria-hidden="true" />
-                          <span>{detail}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  <ol className="mt-3 space-y-2.5">
-                    {method.steps.map((step, index) => (
-                      <li key={index} className="flex gap-2.5">
-                        <span className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-zinc-100 text-[11px] font-semibold text-zinc-700">
-                          {index + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[13px] font-medium leading-relaxed text-zinc-800">
-                            {step.text}
-                          </p>
-                          {step.code ? <CodeBlock code={step.code} /> : null}
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                  {method.troubleshooting?.length ? (
-                    <div className="mt-4 rounded-md border border-zinc-200 bg-[#fbfaf6] px-3 py-2.5">
-                      <div
-                        style={{ fontFamily: "var(--font-varta)" }}
-                        className="text-[13px] font-semibold text-zinc-900"
-                      >
-                        Common issues
-                      </div>
-                      <ul className="mt-1.5 space-y-1.5">
-                        {method.troubleshooting.map((item) => (
-                          <li key={item} className="flex gap-2 text-[13px] font-medium leading-relaxed text-zinc-700">
-                            <span className="material-symbols-outlined ms-size-16 mt-[1.5px] shrink-0 self-start text-zinc-500" aria-hidden="true">
-                              help
-                            </span>
-                            <span>{item}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-
-            <div className="my-8 h-px bg-zinc-200" />
-
-            <SectionHeader
-              title="API keys"
-              description="Cursor, Claude Code and scripts need a key. Name the assistant and create one. Chat apps like Claude and ChatGPT connect by signing in, with no key."
-            />
-
-            {/* Locked plans see the upgrade prompt over the list above; this stays unusable too. */}
-            <div
-              inert={locked || undefined}
-              className={`grid grid-cols-[1fr_auto] items-end gap-3 ${locked ? "select-none blur-[5px]" : ""}`}
-            >
-              <TextField
-                label="Assistant name"
-                value={keyLabel}
-                onChange={(event) => setKeyLabel(event.target.value)}
-                placeholder="Cursor, Hermes, my-script..."
-              />
-              <button
-                type="button"
-                onClick={handleCreateKey}
-                disabled={pending}
-                className="m3-btn m3-btn-filled m3-btn-field disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Create key
-              </button>
-            </div>
-
-            <div className="my-8 h-px bg-zinc-200" />
-
-            <SectionHeader
-              title="Endpoints"
-              description="Point any MCP client at the MCP server, or call the REST API directly."
-            />
-
-            <div className="divide-y divide-zinc-100 rounded-md border border-zinc-200 bg-white">
-              {ENDPOINTS.map((endpoint) => (
-                <div key={endpoint.label} className="flex items-center gap-3 px-4 py-3">
+                <div className="relative">
                   <div
-                    style={{ fontFamily: "var(--font-varta)" }}
-                    className="w-32 shrink-0 text-[13px] font-semibold text-zinc-900 sm:w-36"
+                    inert={locked || undefined}
+                    className={locked ? "select-none blur-[5px]" : undefined}
                   >
-                    {endpoint.label}
+                    <div className="rounded-md border border-zinc-200 bg-white">
+                      {agentApiKeysResource.loading ? (
+                        <ApiKeyRowsSkeleton />
+                      ) : connectedAgents.length ? (
+                        <ContentReveal className="divide-y divide-zinc-100">
+                        {connectedAgents.map((agent) => (
+                          <div
+                            key={agent.name}
+                            className="flex flex-col items-start justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span
+                                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-zinc-100 text-zinc-700"
+                                aria-hidden="true"
+                              >
+                                <span className="material-symbols-outlined text-[18px] leading-none">smart_toy</span>
+                              </span>
+                              <div className="min-w-0">
+                                <div
+                                  style={{ fontFamily: "var(--font-varta)" }}
+                                  className="text-[14px] font-semibold text-zinc-950"
+                                >
+                                  {agent.name}
+                                </div>
+                                <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
+                                  {agent.lastUsedAt
+                                    ? `Last active ${formatZonedDate(agent.lastUsedAt, timeZone)}`
+                                    : "Never used"}
+                                  {" "}· Connected {formatZonedDate(agent.connectedAt, timeZone)} ·{" "}
+                                  {agent.keys.length > 1 ? (
+                                    `${agent.keys.length} keys`
+                                  ) : (
+                                    <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px]">{agent.keys[0].tokenPrefix}...</code>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDisconnect(agent)}
+                              disabled={pending}
+                              className="flex h-9 cursor-pointer items-center justify-center rounded-md border border-red-200 bg-white px-3 text-[13px] font-semibold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <span className="translate-y-px">Disconnect</span>
+                            </button>
+                          </div>
+                        ))}
+                        </ContentReveal>
+                      ) : (
+                        <ContentReveal className="grid place-items-center px-4 py-8 text-center">
+                          <span className="material-symbols-outlined text-3xl text-zinc-400">smart_toy</span>
+                          <h2 className="mt-3 text-sm font-semibold text-zinc-900">No assistants connected yet</h2>
+                          <p className="mt-1 text-xs text-zinc-500">The steps are in the How to Connect tab.</p>
+                        </ContentReveal>
+                      )}
+                    </div>
                   </div>
-                  <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-[13px] text-zinc-700">
-                    {endpoint.value}
-                  </code>
-                  <CopyButton value={endpoint.value} />
+                  {locked ? <KeysLockOverlay /> : null}
                 </div>
-              ))}
-            </div>
+              </>
+            )}
 
-            <div className="my-8 h-px bg-zinc-200" />
+            {tab === "How to Connect" && (
+              <>
+                <SectionHeader
+                  title="How to connect"
+                  description="Pick the app you're connecting. If it asks for a key, create one in the API Keys tab."
+                />
 
-            <SectionHeader
-              title="Documentation"
-              description="Guides for connecting agents and building on the API."
-            />
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              {DOCS.map((doc) => (
-                <a
-                  key={doc.href}
-                  href={doc.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group flex items-start justify-between gap-3 rounded-md border border-zinc-200 bg-white p-4 transition-colors hover:border-zinc-400"
-                >
-                  <div className="min-w-0">
-                    <div
-                      style={{ fontFamily: "var(--font-varta)" }}
-                      className="text-[14px] font-semibold text-zinc-950"
-                    >
-                      {doc.title}
-                    </div>
-                    <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
-                      {doc.description}
-                    </div>
-                  </div>
+                <div className="relative mb-4 max-w-sm">
+                  <select
+                    value={selectedMethod}
+                    onChange={(event) => setSelectedMethod(Number(event.target.value))}
+                    aria-label="Choose how you're connecting Omentir"
+                    className="h-10 w-full cursor-pointer appearance-none rounded-md border border-zinc-200 bg-white pl-3 pr-9 text-[14px] font-semibold text-zinc-900 outline-none transition-colors focus:border-zinc-900"
+                  >
+                    {CONNECT_METHODS.map((method, index) => (
+                      <option key={method.title} value={index}>
+                        {method.title}
+                      </option>
+                    ))}
+                  </select>
                   <span
-                    className="material-symbols-outlined shrink-0 text-[16px] leading-none text-zinc-500 transition-colors group-hover:text-zinc-900"
+                    className="material-symbols-outlined pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[18px] leading-none text-zinc-600"
                     aria-hidden="true"
                   >
-                    open_in_new
+                    expand_more
                   </span>
-                </a>
-              ))}
-            </div>
+                </div>
+
+                <div>
+                  {[CONNECT_METHODS[selectedMethod]].map((method) => (
+                    <div key={method.title} className="rounded-md border border-zinc-200 bg-white p-4">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="material-symbols-outlined -translate-y-[1.5px] text-[18px] leading-none text-[#ba3871]"
+                          aria-hidden="true"
+                        >
+                          {method.icon}
+                        </span>
+                        <h3
+                          style={{ fontFamily: "var(--font-varta)" }}
+                          className="text-[14px] font-semibold text-zinc-950"
+                        >
+                          {method.title}
+                        </h3>
+                      </div>
+                      <p className="mt-1 text-[13px] font-medium leading-relaxed text-zinc-700">
+                        {method.blurb}
+                      </p>
+                      {method.details?.length ? (
+                        <ul className="mt-3 space-y-1.5 rounded-md bg-zinc-50 px-3 py-2.5">
+                          {method.details.map((detail) => (
+                            <li key={detail} className="flex gap-2 text-[13px] font-medium leading-relaxed text-zinc-700">
+                              <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" aria-hidden="true" />
+                              <span>{detail}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      <ol className="mt-3 space-y-2.5">
+                        {method.steps.map((step, index) => (
+                          <li key={index} className="flex gap-2.5">
+                            <span className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-zinc-100 text-[11px] font-semibold text-zinc-700">
+                              {index + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[13px] font-medium leading-relaxed text-zinc-800">
+                                {step.text}
+                              </p>
+                              {step.code ? <CodeBlock code={step.code} /> : null}
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                      {method.troubleshooting?.length ? (
+                        <div className="mt-4 rounded-md border border-zinc-200 bg-[#fbfaf6] px-3 py-2.5">
+                          <div
+                            style={{ fontFamily: "var(--font-varta)" }}
+                            className="text-[13px] font-semibold text-zinc-900"
+                          >
+                            Common issues
+                          </div>
+                          <ul className="mt-1.5 space-y-1.5">
+                            {method.troubleshooting.map((item) => (
+                              <li key={item} className="flex gap-2 text-[13px] font-medium leading-relaxed text-zinc-700">
+                                <span className="material-symbols-outlined ms-size-16 mt-[1.5px] shrink-0 self-start text-zinc-500" aria-hidden="true">
+                                  help
+                                </span>
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {tab === "API Keys" && (
+              <>
+                <SectionHeader
+                  title="API keys"
+                  description="Cursor, Claude Code and scripts need a key. Name the assistant and create one. Chat apps like Claude and ChatGPT connect by signing in, with no key."
+                />
+
+                {/* Locked plans see the upgrade prompt here too; the form stays unusable. */}
+                <div className={locked ? "relative min-h-64" : undefined}>
+                  <div
+                    inert={locked || undefined}
+                    className={`grid grid-cols-[1fr_auto] items-end gap-3 ${locked ? "select-none blur-[5px]" : ""}`}
+                  >
+                    <TextField
+                      label="Assistant name"
+                      value={keyLabel}
+                      onChange={(event) => setKeyLabel(event.target.value)}
+                      placeholder="Cursor, Hermes, my-script..."
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateKey}
+                      disabled={pending}
+                      className="m3-btn m3-btn-filled m3-btn-field disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      Create key
+                    </button>
+                  </div>
+                  {locked ? <KeysLockOverlay /> : null}
+                </div>
+              </>
+            )}
+
+            {tab === "Endpoints" && (
+              <>
+                <SectionHeader
+                  title="Endpoints"
+                  description="Point any MCP client at the MCP server, or call the REST API directly."
+                />
+
+                <div className="divide-y divide-zinc-100 rounded-md border border-zinc-200 bg-white">
+                  {ENDPOINTS.map((endpoint) => (
+                    <div key={endpoint.label} className="flex items-center gap-3 px-4 py-3">
+                      <div
+                        style={{ fontFamily: "var(--font-varta)" }}
+                        className="w-32 shrink-0 text-[13px] font-semibold text-zinc-900 sm:w-36"
+                      >
+                        {endpoint.label}
+                      </div>
+                      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-[13px] text-zinc-700">
+                        {endpoint.value}
+                      </code>
+                      <CopyButton value={endpoint.value} />
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {tab === "Documentation" && (
+              <>
+                <SectionHeader
+                  title="Documentation"
+                  description="Guides for connecting agents and building on the API."
+                />
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {DOCS.map((doc) => (
+                    <a
+                      key={doc.href}
+                      href={doc.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group flex items-start justify-between gap-3 rounded-md border border-zinc-200 bg-white p-4 transition-colors hover:border-zinc-400"
+                    >
+                      <div className="min-w-0">
+                        <div
+                          style={{ fontFamily: "var(--font-varta)" }}
+                          className="text-[14px] font-semibold text-zinc-950"
+                        >
+                          {doc.title}
+                        </div>
+                        <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
+                          {doc.description}
+                        </div>
+                      </div>
+                      <span
+                        className="material-symbols-outlined shrink-0 text-[16px] leading-none text-zinc-500 transition-colors group-hover:text-zinc-900"
+                        aria-hidden="true"
+                      >
+                        open_in_new
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

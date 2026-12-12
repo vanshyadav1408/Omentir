@@ -3,7 +3,6 @@ import SettingsView from "./settings-view";
 import {
   deleteLinkedInDataAction,
   deleteOmentirAccountAction,
-  deleteWorkspaceAction,
   disconnectLinkedInAccountAction,
   saveSettingsAction,
   uploadProfileImageAction,
@@ -76,7 +75,6 @@ export default async function SettingsPage() {
       saveAction={saveSettingsAction}
       uploadImageAction={uploadProfileImageAction}
       disconnectAction={disconnectLinkedInAccountAction}
-      deleteWorkspaceAction={deleteWorkspaceAction}
       deleteLinkedInDataAction={deleteLinkedInDataAction}
       deleteAccountAction={deleteOmentirAccountAction}
       subscriptionStillRenews={
