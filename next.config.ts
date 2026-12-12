@@ -38,6 +38,10 @@ const RETIRED_SEO_PAGES: Record<string, string> = {
   "/blogs/cognism-alternatives-contact-data-providers": "/alternatives/cognism",
   "/blogs/instantly-alternatives-autonomous-ai-salesman": "/alternatives/instantly",
   "/blogs/lusha-alternatives-lead-sourcing-tech-startups": "/alternatives/lusha",
+  // Older head-to-head blogs that duplicated the Omentir vs <vendor> comparison.
+  "/blogs/artisan-ai-vs-omentir": "/comparisons/omentir-vs-artisan",
+  "/blogs/gojiberry-vs-omentir-ai-sales-agent-comparison": "/comparisons/omentir-vs-gojiberry",
+  "/blogs/lusha-vs-omentir-database-vs-active-outreach": "/comparisons/omentir-vs-lusha",
 };
 
 const privateIndexingRoutes = [
