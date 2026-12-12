@@ -23,13 +23,22 @@ import { isLocalMode } from "@/lib/runtime-mode";
 import { ownerBillingWorkspaceIds } from "@/lib/workspace-ownership";
 import type { Workspace } from "./types";
 
-function emailsForWorkspace(workspace: Workspace, user: Awaited<ReturnType<typeof currentUser>>) {
-  return extraSeatBuyerEmails([
-    user?.primaryEmailAddress?.emailAddress,
-    ...(user?.emailAddresses?.map((item) => item.emailAddress) ?? []),
-    workspace.notificationEmail,
-    workspace.billing?.payerEmail,
-  ]);
+// Only an address Clerk has verified proves who is signed in, so only those may
+// claim a Whop purchase. The notification email is free text anyone can set in
+// Settings, and billing.payerEmail may have been copied from one by an earlier
+// version of this lookup: either would let a stranger claim a paying
+// customer's plan. Checkouts started in Omentir still activate through the
+// Whop webhook, which finds the workspace from checkout metadata.
+function verifiedUserEmails(user: Awaited<ReturnType<typeof currentUser>>) {
+  const addresses = [user?.primaryEmailAddress, ...(user?.emailAddresses ?? [])];
+  return extraSeatBuyerEmails(
+    addresses.map((item) =>
+      // The local-mode user has no verification data: treat it as unverified.
+      item && "verification" in item && item.verification?.status === "verified"
+        ? item.emailAddress
+        : null,
+    ),
+  );
 }
 
 /** If Firestore still says unpaid, copy an active Whop membership onto the workspace. */
@@ -37,7 +46,7 @@ export async function syncWorkspaceBillingIfInactive(workspace: Workspace): Prom
   if (isLocalMode() || hasActiveSubscription(workspace)) return workspace;
 
   const user = await currentUser();
-  for (const email of emailsForWorkspace(workspace, user)) {
+  for (const email of verifiedUserEmails(user)) {
     try {
       const membership = await findActiveWhopMembershipByEmail(email);
       if (!membership) continue;
@@ -84,10 +93,7 @@ export async function syncWorkspaceLinkedInSeatsFromWhop(
   const user = knownUser === undefined ? await currentUser() : knownUser;
   const ownerId = workspace.ownerId || user?.id || workspace.id;
   const owner = await ownerWorkspaceForBilling(workspace);
-  const emails = extraSeatBuyerEmails([
-    ...emailsForWorkspace(workspace, user),
-    ...emailsForWorkspace(owner, user),
-  ]);
+  const emails = verifiedUserEmails(user);
   try {
     const seats = await findActiveLinkedInSeatMembership({
       emails,
