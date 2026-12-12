@@ -174,7 +174,7 @@ export default function SiteGift() {
               </svg>
             </a>
             <p className="nx-gift-note">
-              Checkout runs through AppSumo, with refunds for 60 days. Redeem your code here after you buy.
+              60-day refund policy.
             </p>
           </div>
         </div>
