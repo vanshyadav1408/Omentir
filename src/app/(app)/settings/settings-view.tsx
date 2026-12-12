@@ -1168,7 +1168,7 @@ export default function SettingsView({
               <>
                 <SectionHeader
                   title="Data controls"
-                  description="Delete what Omentir stores about you."
+                  description="7 days after your plan ends, we automatically delete your data."
                 />
                 <DataControlsPanel
                   deleteLinkedInDataAction={deleteLinkedInDataAction}

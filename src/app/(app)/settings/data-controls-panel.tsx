@@ -201,13 +201,6 @@ export default function DataControlsPanel({
 
   return (
     <>
-      <p className="mb-6 rounded-lg bg-[var(--md-sys-color-surface-container)] p-4 text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
-        When your plan ends, your LinkedIn account stays connected for 7 days in case you
-        come back. After that, Omentir disconnects it and deletes the saved LinkedIn
-        session. Omentir does not delete your leads, campaigns or messages on its own. They
-        stay until you delete a workspace or your account.
-      </p>
-
       <div className="space-y-3">
         <DeleteCard
           title="Delete my data"
