@@ -1,6 +1,8 @@
 import { auth, currentUser } from "@/lib/server/auth";
 import SettingsView from "./settings-view";
 import {
+  deleteLinkedInDataAction,
+  deleteOmentirAccountAction,
   deleteWorkspaceAction,
   disconnectLinkedInAccountAction,
   saveSettingsAction,
@@ -10,6 +12,8 @@ import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { syncHostedWorkspaceBilling } from "@/lib/server/billing-sync";
 import { createPageMetadata } from "@/app/seo";
 import { isLocalMode } from "@/lib/runtime-mode";
+import { ownerWorkspaceForBilling } from "@/lib/server/data";
+import { billingRenewsOnWhop } from "@/lib/account-deletion";
 
 export const metadata = createPageMetadata({
   title: "Settings - Omentir",
@@ -47,6 +51,7 @@ export default async function SettingsPage() {
 
   const [loadedWorkspace, user] = await Promise.all([resolveActiveWorkspace(userId), currentUser()]);
   const workspace = await syncHostedWorkspaceBilling(loadedWorkspace);
+  const ownerWorkspace = await ownerWorkspaceForBilling(workspace);
   const profile = (sessionClaims || {}) as SessionClaimsProfile;
   const userName =
     user?.fullName ||
@@ -72,6 +77,11 @@ export default async function SettingsPage() {
       uploadImageAction={uploadProfileImageAction}
       disconnectAction={disconnectLinkedInAccountAction}
       deleteWorkspaceAction={deleteWorkspaceAction}
+      deleteLinkedInDataAction={deleteLinkedInDataAction}
+      deleteAccountAction={deleteOmentirAccountAction}
+      subscriptionStillRenews={
+        billingRenewsOnWhop(workspace.billing) || billingRenewsOnWhop(ownerWorkspace.billing)
+      }
       localMode={isLocalMode()}
       notificationsEnabled={
         !isLocalMode() || Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL)

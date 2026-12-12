@@ -33,6 +33,7 @@ import {
 import DeleteWorkspaceCard from "@/app/delete-workspace-card";
 import OutreachSwitch from "@/app/outreach-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
+import DataControlsPanel from "./data-controls-panel";
 
 type SettingsViewProps = {
   workspace: Workspace;
@@ -42,11 +43,14 @@ type SettingsViewProps = {
   uploadImageAction: (formData: FormData) => Promise<void | ActionFailure>;
   disconnectAction: (formData: FormData) => Promise<void | ActionFailure>;
   deleteWorkspaceAction: (workspaceId: string) => Promise<void | ActionFailure>;
+  deleteLinkedInDataAction: () => Promise<void | ActionFailure>;
+  deleteAccountAction: () => Promise<void | ActionFailure>;
+  subscriptionStillRenews: boolean;
   localMode?: boolean;
   notificationsEnabled?: boolean;
 };
 
-const TABS = ["Profile", "Connected Accounts", "Restrictions", "Subscription"] as const;
+const TABS = ["Profile", "Connected Accounts", "Restrictions", "Subscription", "Data controls"] as const;
 type Tab = (typeof TABS)[number];
 
 const selectLinkedInAccounts = (data: Record<string, unknown>) =>
@@ -416,6 +420,9 @@ export default function SettingsView({
   uploadImageAction,
   disconnectAction,
   deleteWorkspaceAction,
+  deleteLinkedInDataAction,
+  deleteAccountAction,
+  subscriptionStillRenews,
   localMode = false,
   notificationsEnabled = true,
 }: SettingsViewProps) {
@@ -1154,6 +1161,23 @@ export default function SettingsView({
                     </div>
                   ))}
                 </div>
+              </>
+            )}
+
+            {tab === "Data controls" && (
+              <>
+                <SectionHeader
+                  title="Data controls"
+                  description="Delete what Omentir stores about you."
+                />
+                <DataControlsPanel
+                  deleteLinkedInDataAction={deleteLinkedInDataAction}
+                  deleteAccountAction={deleteAccountAction}
+                  onLinkedInDataDeleted={linkedInAccountsResource.reload}
+                  showAccountDeletion={!localMode}
+                  subscriptionStillRenews={subscriptionStillRenews}
+                  hasAppSumoLicense={Boolean(appSumoTier)}
+                />
               </>
             )}
           </div>

@@ -559,6 +559,25 @@ export async function deleteOwnedWorkspace(ownerId: string, workspaceId: string)
   await collection<Workspace>("workspaces").doc(workspaceId).delete();
 }
 
+// Settings > Data controls > Delete my Omentir account. The caller deletes
+// LinkedIn first (deleteOwnerLinkedInData), so no row is rehomed here. Unlike
+// deleteOwnedWorkspace, the original workspace goes too: there is no login
+// left to keep billing for.
+export async function deleteOwnerWorkspaces(ownerId: string) {
+  const workspaces = await listWorkspacesForOwner(ownerId);
+  for (const workspace of workspaces) {
+    await deleteOwnedWorkspace(ownerId, workspace.id);
+    await deleteDocsForWorkspace("workspaceLeadHistory", workspace.id);
+    await collection<Workspace>("workspaces").doc(workspace.id).delete();
+  }
+  await getDb().collection("mailingList").doc(ownerId).delete();
+  await getDb().collection("linkedinSeatLocks").doc(ownerId).delete();
+}
+
+export async function deleteOwnerWorkspaceDocument(ownerId: string) {
+  await collection<Workspace>("workspaces").doc(ownerId).delete();
+}
+
 export async function updateWorkspaceIdentity(
   workspaceId: string,
   input: { name?: string; faviconUrl?: string },
@@ -1037,6 +1056,25 @@ export async function listAllLinkedInAccounts(workspaceId: string) {
     .where("workspaceId", "==", workspaceId)
     .get();
   return snap.docs.map((doc) => doc.data());
+}
+
+// Every LinkedIn account row this login owns, connected or not, across all of
+// its workspaces. Unlike listAllOwnedLinkedInAccounts, one row per document,
+// so a deletion can reach each of them.
+export async function listOwnerLinkedInAccountRows(workspaceId: string) {
+  return listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspaceId), false);
+}
+
+// Deletes account rows and the send-spacing doc keyed by each row id. Rows
+// are per login, so another login's row on the same LinkedIn is never here.
+export async function deleteLinkedInAccountRows(ids: string[]) {
+  await commitInBatches(
+    ids.flatMap((id) => [
+      collection<LinkedInAccount>("linkedinAccounts").doc(id),
+      getDb().collection("actionSpacing").doc(id),
+    ]),
+    (batch, ref) => batch.delete(ref),
+  );
 }
 
 // Connected accounts across every workspace: the tick's check on accounts left

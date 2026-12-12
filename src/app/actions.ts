@@ -1,6 +1,7 @@
 "use server";
 
 import { auth, currentUser } from "@/lib/server/auth";
+import { clerkClient } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { after } from "next/server";
@@ -16,6 +17,8 @@ import {
   createOrGetGroup,
   createOwnedWorkspace,
   deleteOwnedWorkspace,
+  deleteOwnerWorkspaceDocument,
+  deleteOwnerWorkspaces,
   listWorkspacesForOwner,
   recordManualActionSlot,
   completeConversationManualFollowUp,
@@ -82,7 +85,8 @@ import {
   searchLinkedInProfilesByUrl,
   sendLinkedInChatMessage,
 } from "@/lib/server/linkedin";
-import { forgetLinkedInSession } from "@/lib/server/linkedin-accounts";
+import { deleteOwnerLinkedInData, forgetLinkedInSession } from "@/lib/server/linkedin-accounts";
+import { billingRenewsOnWhop } from "@/lib/account-deletion";
 import { addExclusions, listExclusions, removeExclusion } from "@/lib/server/blacklist";
 import { BLOCKABLE_COUNTRIES, parseCountryExclusion, parseExclusionInput } from "@/lib/exclusions";
 import type { CampaignReplyHandling, CampaignStep, ProductProfile, SendWindow } from "@/lib/server/types";
@@ -1109,6 +1113,45 @@ async function disconnectLinkedInAccountActionImpl(formData?: FormData) {
 
 export async function disconnectLinkedInAccountAction(...args: Parameters<typeof disconnectLinkedInAccountActionImpl>) {
   return withActionErrors(() => disconnectLinkedInAccountActionImpl(...args));
+}
+
+// Settings > Data controls. Removes this login's LinkedIn accounts and stored
+// sessions; the Omentir login, workspaces, leads and messages stay.
+async function deleteLinkedInDataActionImpl() {
+  const workspace = await requireWorkspace();
+  await deleteOwnerLinkedInData(workspace.id);
+  revalidatePath("/settings");
+  revalidatePath("/connect");
+  revalidatePath("/overview");
+}
+
+export async function deleteLinkedInDataAction() {
+  return withActionErrors(() => deleteLinkedInDataActionImpl());
+}
+
+// Settings > Data controls. Deletes everything this login owns, then the
+// Clerk user. The page signs out afterwards.
+async function deleteOmentirAccountActionImpl() {
+  const { userId } = await auth();
+  if (!userId) throw new Error("Unauthorized");
+  if (isLocalMode()) throw new Error("A self-hosted Omentir has no account to delete.");
+  const workspaces = await listWorkspacesForOwner(userId);
+  if (workspaces.some((workspace) => billingRenewsOnWhop(workspace.billing))) {
+    throw new Error(
+      "You still have an active Whop subscription. Cancel it in the Subscription tab. Once the paid period ends, you can delete your account here.",
+    );
+  }
+  await deleteOwnerLinkedInData(userId);
+  await deleteOwnerWorkspaces(userId);
+  const clerk = await clerkClient();
+  await clerk.users.deleteUser(userId);
+  // A request already in flight can recreate the original workspace through
+  // ensureWorkspace before the login is gone, so delete it once more.
+  await deleteOwnerWorkspaceDocument(userId);
+}
+
+export async function deleteOmentirAccountAction() {
+  return withActionErrors(() => deleteOmentirAccountActionImpl());
 }
 
 function parseAgentMode(rawMode: string): "prompt" | "filters" | "signals" | "outreach" | "steal_customers" {

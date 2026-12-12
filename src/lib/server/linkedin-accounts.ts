@@ -3,10 +3,12 @@ import "server-only";
 import {
   disconnectLinkedInAccount,
   completeLinkedInAccountRetirement,
+  deleteLinkedInAccountRows,
   hasOtherLinkedInConnection,
   listAllLinkedInAccounts,
   listConnectedLinkedInAccountsEverywhere,
   listLinkedInAccounts,
+  listOwnerLinkedInAccountRows,
   markLinkedInAccountDisconnected,
   saveLinkedInAccount,
   workspaceForLinkedInAccountCap,
@@ -112,6 +114,27 @@ export async function disconnectLegacyLinkedInAccounts() {
 export async function forgetLinkedInSession(account: Pick<LinkedInAccount, "id" | "accountId">) {
   if (await hasOtherLinkedInConnection(account)) return;
   await deleteLinkedInAccount(account.accountId);
+}
+
+// Settings > Data controls > Delete my data: every LinkedIn account row this
+// login owns, and the stored session behind each. Rows are marked
+// disconnected first, so the shared-session check in forgetLinkedInSession
+// only counts other logins: a session another login is still connected to
+// stays. If a session cannot be deleted this throws before any row goes, and
+// running it again picks up where it stopped.
+export async function deleteOwnerLinkedInData(workspaceId: string) {
+  const rows = await listOwnerLinkedInAccountRows(workspaceId);
+  for (const row of rows) {
+    await markLinkedInAccountDisconnected(workspaceId, row.id);
+  }
+  const forgotten = new Set<string>();
+  for (const row of rows) {
+    if (!row.accountId || forgotten.has(row.accountId)) continue;
+    await forgetLinkedInSession(row);
+    forgotten.add(row.accountId);
+  }
+  await deleteLinkedInAccountRows(rows.map((row) => row.id));
+  return rows.length;
 }
 
 export async function getVerifiedLinkedInAccount(workspaceId: string) {
