@@ -147,8 +147,8 @@ export default function SiteGift() {
               Skip the <em>monthly bill</em>
             </h2>
             <p className="nx-gift-lead">
-              Pro costs <s>$588 a year</s>. With the lifetime deal you pay{" "}
-              <strong>$49 once</strong> and keep using Omentir.
+              Omentir costs <s>$49 a month</s>. With the lifetime deal, you pay once and keep
+              using Omentir forever.
             </p>
           </div>
 
@@ -174,7 +174,7 @@ export default function SiteGift() {
               </svg>
             </a>
             <p className="nx-gift-note">
-              60-day refund policy.
+              60-day refund policy for lifetime deal if you don&apos;t like the product.
             </p>
           </div>
         </div>

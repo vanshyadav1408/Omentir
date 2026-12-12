@@ -23,7 +23,7 @@ const WHY = "You should be talking to buyers. Omentir does the part before that.
 const NOTES = ["leads found", "invites sent", "follow-ups sent", "call booked"];
 
 /** A scroll stop where the act is `p` of the way through: HomeScrollStops
- *  moves the page from one stop to the next per wheel gesture or swipe. */
+ *  settles the page on the next stop after each scroll gesture. */
 function Stop({ p }: { p: number }) {
   return <i className="nx-stop" style={{ top: `calc((100% - 100svh) * ${p})` }} aria-hidden="true" />;
 }

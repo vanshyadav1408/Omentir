@@ -11758,7 +11758,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   height: 520svh;
 }
 
-/* Scroll stops: invisible marks HomeScrollStops glides between, one per
+/* Scroll stops: invisible marks HomeScrollStops settles on, one per
    gesture, so a quick flick cannot fly past the opening slides. */
 .nx-stop {
   position: absolute;
@@ -14761,7 +14761,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .nx-gift-lead {
   margin: 8px auto 0;
-  max-width: 36ch;
   font-size: 15px;
   line-height: 1.5;
   color: var(--site-text-2);
@@ -14861,11 +14860,11 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   font-size: 15px;
   font-weight: 600;
   text-decoration: none;
-  transition: background 150ms;
+  transition: background-color 250ms ease;
 }
 
 .nx-gift-cta:hover {
-  background: var(--site-primary-hover);
+  background-color: var(--site-primary-hover);
 }
 
 .nx-gift-cta svg {
@@ -14879,11 +14878,11 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   /* Flex centers the svg on the line box, which sits above the visual middle
      of the text (descender space), so it reads as high. 1.5px fixes that. */
   transform: translateY(1.5px);
-  transition: transform 150ms;
+  transition: transform 300ms var(--site-ease);
 }
 
 .nx-gift-cta:hover svg {
-  transform: translate(3px, 1.5px);
+  transform: translate(4px, 1.5px);
 }
 
 .nx-gift-note {
