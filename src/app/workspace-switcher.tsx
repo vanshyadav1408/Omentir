@@ -291,19 +291,22 @@ export default function WorkspaceSwitcher({
             aria-label="Workspaces"
             style={menuStyle}
             onMouseDown={(event) => event.stopPropagation()}
-            className="fixed z-[120] max-h-[min(24rem,calc(100vh-1rem))] overflow-y-auto rounded-md border border-zinc-200 bg-white py-1 shadow-[0_8px_24px_rgba(15,23,42,0.12)]"
+            className="m3-menu m3-menu-enter m3-menu--origin-bottom fixed !z-[120] !max-h-[min(24rem,calc(100vh-1rem))]"
           >
             {workspaces.map((workspace) => {
               const name = workspaceDisplayName(workspace);
               const selected = workspace.id === activeWorkspaceId;
-              const rowClassName =
-                "flex w-full items-center gap-2.5 px-2.5 py-1.5 text-left text-[13px] text-zinc-800 hover:bg-zinc-50 disabled:opacity-60";
+              const rowClassName = "m3-menu-item disabled:opacity-60";
               const content = (
                 <>
-                  <WorkspaceAvatar name={name} faviconUrl={workspace.faviconUrl} />
-                  <span className="min-w-0 flex-1 truncate">{name}</span>
+                  <span className="m3-menu-item__leading">
+                    <WorkspaceAvatar name={name} faviconUrl={workspace.faviconUrl} />
+                    <span className="m3-menu-item__label truncate">{name}</span>
+                  </span>
                   {selected ? (
-                    <span className="material-symbols-outlined ms-size-20 text-[#ba3871]">check</span>
+                    <span className="m3-menu-item__check material-symbols-outlined" aria-hidden="true">
+                      check
+                    </span>
                   ) : null}
                 </>
               );
@@ -336,18 +339,23 @@ export default function WorkspaceSwitcher({
               );
             })}
             {canCreateWorkspace ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  setCreateError("");
-                  setCreating(true);
-                }}
-                className="mt-1 flex w-full items-center gap-2.5 border-t border-zinc-100 px-2.5 py-1.5 text-left text-[13px] text-zinc-700 hover:bg-zinc-50"
-              >
-                <PlusIcon />
-                New workspace
-              </button>
+              <>
+                <div aria-hidden="true" className="my-1 border-t border-zinc-100" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setCreateError("");
+                    setCreating(true);
+                  }}
+                  className="m3-menu-item"
+                >
+                  <span className="m3-menu-item__leading">
+                    <PlusIcon />
+                    <span className="m3-menu-item__label">New workspace</span>
+                  </span>
+                </button>
+              </>
             ) : null}
           </div>,
           document.body,
