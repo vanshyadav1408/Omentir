@@ -319,7 +319,7 @@ export default function Sidebar({
             prefetch
             tabIndex={isCollapsed ? -1 : undefined}
             aria-hidden={isCollapsed || undefined}
-            className={`flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden pl-2 text-[16px] font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition-opacity ${
+            className={`flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden py-3 pl-2 text-[16px] font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition-opacity ${
               isCollapsed
                 ? "pointer-events-none opacity-0 duration-100"
                 : "opacity-100 delay-100 duration-200"
