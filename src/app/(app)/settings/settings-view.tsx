@@ -34,6 +34,7 @@ import DeleteWorkspaceCard from "@/app/delete-workspace-card";
 import OutreachSwitch from "@/app/outreach-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
 import DataControlsPanel from "./data-controls-panel";
+import PaymentHistory from "./payment-history";
 
 type SettingsViewProps = {
   workspace: Workspace;
@@ -1161,6 +1162,14 @@ export default function SettingsView({
                     </div>
                   ))}
                 </div>
+
+                <div className="my-8 h-px bg-zinc-200" />
+
+                <SectionHeader
+                  title="Payment history"
+                  description="Every charge on your plan and extra seats, including failed ones. Download a PDF receipt for any paid charge."
+                />
+                <PaymentHistory appSumo={Boolean(appSumoTier)} />
               </>
             )}
 

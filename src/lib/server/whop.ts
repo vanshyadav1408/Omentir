@@ -598,3 +598,25 @@ export async function createLinkedInSeatCheckout(input: {
 
   return { purchaseUrl: checkout.purchase_url, checkoutId: checkout.id, extraSeats, monthlyTotal };
 }
+
+/**
+ * Payments whose buyer matches `email`, newest first. Whop's search also
+ * matches names and usernames, so callers must check the buyer email.
+ */
+export async function listWhopPaymentsByEmail(email: string) {
+  const companyId = process.env.WHOP_COMPANY_ID?.trim();
+  if (!companyId) return [];
+  const payments = await getWhopClient().payments.list({
+    company_id: companyId,
+    query: email,
+    include_free: true,
+    first: 50,
+    order: "created_at",
+    direction: "desc",
+  });
+  return payments.data;
+}
+
+export async function retrieveWhopPayment(id: string) {
+  return getWhopClient().payments.retrieve(id);
+}
