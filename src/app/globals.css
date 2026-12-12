@@ -6231,8 +6231,10 @@ html.dark *::-webkit-scrollbar-thumb:hover {
 }
 
 /* ── Activity / analysis chart (Google data-viz) ─────────────────────────
-   Theme-aware grid, labels, points, tooltips. No heavy frames or chart junk. */
-.analysis-chart {
+   Theme-aware grid, labels, points, tooltips. No heavy frames or chart junk.
+   The activity heatmap's day tooltip reuses these tooltip tokens. */
+.analysis-chart,
+.heatmap-tip {
   --analysis-chart-grid: rgba(0, 0, 0, 0.06);
   --analysis-chart-label: rgba(0, 0, 0, 0.6);
   --analysis-chart-hover-rule: rgba(0, 0, 0, 0.12);
@@ -6243,7 +6245,8 @@ html.dark *::-webkit-scrollbar-thumb:hover {
     0 1px 2px -1px rgba(0, 0, 0, 0.1);
 }
 
-html.dark .analysis-chart {
+html.dark .analysis-chart,
+html.dark .heatmap-tip {
   --analysis-chart-grid: color-mix(in oklab, var(--site-text) 10%, transparent);
   --analysis-chart-label: var(--site-text-2);
   --analysis-chart-hover-rule: color-mix(in oklab, var(--site-text) 18%, transparent);
@@ -6873,37 +6876,29 @@ html:has(.dashboard-shell) .m3-dialog-btn {
   width: 100%;
   height: auto;
   aspect-ratio: 1;
-  cursor: pointer;
+  cursor: crosshair;
+  transition: opacity 150ms ease;
 }
 
-.heatmap-weeks .heatmap-cell[data-active] {
-  outline: 1.5px solid var(--site-text);
-  outline-offset: 1px;
+/* Hovering a day fades the others so the one being read stands out, as the
+   activity bar chart does. */
+.heatmap-weeks[data-dimmed] .heatmap-cell[data-day]:not([data-active]) {
+  opacity: 0.3;
 }
 
-/* Day numbers on hover or tap: a raised card like the app's menus. Sits
-   above the day, or below it for the top rows, because the card around the
-   board clips overflow. */
+/* Day numbers on hover or tap, styled like the activity bar chart's tooltip
+   (its surface, border and font come from .analysis-chart__tooltip on the
+   element). Sits above the day, or below it for the top rows, because the
+   card around the board clips overflow. */
 .heatmap-tip {
   position: absolute;
   z-index: 20;
   width: 184px;
-  padding: 10px 12px 11px;
-  border: 1px solid var(--site-border);
-  border-radius: 12px;
-  background: var(--site-card);
-  color: var(--site-text);
+  color: var(--md-sys-color-text-high);
   font-size: 12px;
   line-height: 1.4;
-  box-shadow: 0 1px 2px rgb(12 26 48 / 0.06), 0 14px 32px -12px rgb(12 26 48 / 0.28);
   pointer-events: none;
   transform: translate(-50%, calc(-100% - 8px));
-}
-
-:root:not([data-site-theme="light"]) .heatmap-tip {
-  border-color: var(--site-card-4);
-  background: var(--site-card-2);
-  box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.6);
 }
 
 .heatmap-tip[data-below] {
@@ -6912,24 +6907,21 @@ html:has(.dashboard-shell) .m3-dialog-btn {
 
 .heatmap-tip-date {
   margin: 0;
-  font-size: 11px;
-  color: var(--site-text-2);
+  font-size: 12px;
+  color: var(--md-sys-color-text-medium);
 }
 
 .heatmap-tip-total {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  margin: 2px 0 0;
-  color: var(--site-text-2);
+  margin: 6px 0 0;
+  color: var(--md-sys-color-text-medium);
 }
 
 .heatmap-tip-total strong {
-  font-size: 18px;
   font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: var(--site-text);
+  color: var(--md-sys-color-text-high);
   font-variant-numeric: tabular-nums;
 }
 
@@ -6939,7 +6931,7 @@ html:has(.dashboard-shell) .m3-dialog-btn {
   gap: 3px;
   margin: 8px 0 0;
   padding-top: 8px;
-  border-top: 1px solid var(--site-border);
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
 }
 
 .heatmap-tip dl > div {
@@ -6953,12 +6945,12 @@ html:has(.dashboard-shell) .m3-dialog-btn {
 }
 
 .heatmap-tip dt {
-  color: var(--site-text-2);
+  color: var(--md-sys-color-text-medium);
 }
 
 .heatmap-tip dd {
   margin: 0;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 

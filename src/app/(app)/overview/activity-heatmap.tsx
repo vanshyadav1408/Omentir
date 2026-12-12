@@ -295,6 +295,7 @@ export default function ActivityHeatmap({
             style={{
               gridTemplateColumns: `repeat(${model.weeks.length}, minmax(0, 1fr))`,
             }}
+            data-dimmed={tip ? "" : undefined}
             onPointerOver={(event) => {
               if (event.pointerType !== "mouse" || tip?.pinned) return;
               const el = dayCell(event.target);
@@ -337,7 +338,7 @@ export default function ActivityHeatmap({
       {tip && tipDay ? (
         <div
           role="tooltip"
-          className="heatmap-tip"
+          className="heatmap-tip analysis-chart__tooltip rounded-lg px-3 py-2.5"
           data-below={tip.below ? "" : undefined}
           style={{ left: tip.left, top: tip.top }}
         >
