@@ -13374,12 +13374,14 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* Steps: four words in a row with arrows between. Omentir does the first
-   three; the last one is yours and gets the highlighter. */
+   three; the last one is yours and gets the highlighter. Each column is its
+   word plus an equal share of the spare width, so every gap between words is
+   the same and the arrow on the column edge sits in its middle. */
 .nx-flow {
   --word: clamp(34px, 4.6vw, 60px);
   --stagger: 180ms;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, auto);
   width: 100%;
   margin: 64px 0 0;
   padding: 0;
@@ -13415,6 +13417,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 .nx-flow p {
+  /* The note wraps to its column and never widens it. */
+  contain: inline-size;
   max-width: 13em;
   margin: 14px auto 0;
   font-size: 16px;
