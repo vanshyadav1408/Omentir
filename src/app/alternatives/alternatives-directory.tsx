@@ -29,6 +29,7 @@ export default function AlternativesDirectory({
         <ul className="divide-y divide-[var(--md-sys-color-outline-variant)] border-b border-[var(--md-sys-color-outline-variant)]">
           {pages.map((page) => {
             const row = alternativePick(page.slug);
+            if (!row) return null;
             return (
               <li key={page.slug}>
                 <Link href={`/alternatives/${page.slug}`} className="group block py-4">

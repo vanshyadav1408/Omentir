@@ -41,10 +41,8 @@ const PICK: Record<string, AlternativePick> = {
   },
 };
 
-export function alternativePick(slug: string): AlternativePick {
-  const row = PICK[slug];
-  if (!row) {
-    throw new Error(`Missing alternatives pick row for ${slug}`);
-  }
-  return row;
+/** The "Pick by job" line for a category page. Single-competitor pages
+ *  (heyreach, 11x...) have none and are left out of that list. */
+export function alternativePick(slug: string): AlternativePick | undefined {
+  return PICK[slug];
 }
