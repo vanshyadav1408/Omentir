@@ -1,0 +1,204 @@
+/**
+ * Changelog shown in the sidebar's What's new dialog, newest first.
+ * Add a new entry at the top when a user-facing change ships. Keep about two
+ * months of entries; drop older ones from the bottom.
+ */
+export type WhatsNewSection = {
+  label: "New" | "Improved" | "Changed" | "Fixed";
+  items: string[];
+};
+
+export type WhatsNewEntry = {
+  /** ISO date (YYYY-MM-DD) the change went live. */
+  date: string;
+  sections: WhatsNewSection[];
+};
+
+export const WHATS_NEW: WhatsNewEntry[] = [
+  {
+    date: "2026-12-13",
+    sections: [
+      {
+        label: "New",
+        items: ["What's new in the sidebar lists recent changes to Omentir."],
+      },
+    ],
+  },
+  {
+    date: "2026-12-12",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "Settings > Subscription lists your payments: renewals, failed charges with the bank's reason, and refunds. Charges that went through have a PDF receipt you can download.",
+          "Settings has a new Data Controls tab. Delete my data removes your LinkedIn connection and its saved session. Your leads, workspaces and messages stay.",
+          "Delete my Omentir account removes your account and every workspace you own. It is blocked while your plan still renews, so cancel the plan first.",
+        ],
+      },
+      {
+        label: "Improved",
+        items: [
+          "Settings, Workspace and Assistants are split into tabs. Settings now has its own Automations and Notifications tabs, and Workspace has Company, Product, Sales, Outreach and Delete Workspace.",
+          "On the Overview heatmap, hovering a day fades the other days and shows the same tooltip as the activity chart.",
+          "The workspace switcher menu now looks like the other menus in the app.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-09",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "AI outreach agents can add an AI-written note to each invite. Turn on Invitation note in the agent setup. It is off by default, so existing agents keep sending invites without a note.",
+          "When a note goes out, the first message picks up from it instead of introducing your product again. If a note can't be written, the invite goes out without one.",
+          "Agent API and MCP: pass includeNote: true on an AI connect step to turn on invite notes.",
+        ],
+      },
+      {
+        label: "Fixed",
+        items: [
+          "AI drafts no longer fail for leads whose company name looks like a web address, such as VODA.ai.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-08",
+    sections: [
+      {
+        label: "Fixed",
+        items: [
+          "Email login and sign up no longer hang on \"Sign in is taking too long\". You get in without reloading the page.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-07",
+    sections: [
+      {
+        label: "Improved",
+        items: [
+          "Lead search skips people you already rejected, so older agents stop running into them again.",
+          "Agents now review candidates whose job title matches exactly before the rest.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-11-26",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "Settings has a Restrictions tab, which replaces the Blacklist. Add people, companies or countries there and Omentir won't contact them. Agents also skip leads from blocked countries when they search.",
+          "An Outreach switch in Settings and on the Workspace page pauses every invite, message and AI reply from that workspace. Agents still find leads, and replies still show up in Messages.",
+          "Outreach-only agents can import up to 100 people from a LinkedIn people search link. Sales Navigator links are not supported.",
+          "Message steps can be A/B tested. Each lead gets one of two versions, and the agent page shows the reply rate for each.",
+          "A campaign can send from more than one connected LinkedIn account. Each lead stays with the same account.",
+          "When a lead asks for something the AI can't send, like a PDF, a demo video or a call, Omentir emails you so you can follow up.",
+        ],
+      },
+      {
+        label: "Improved",
+        items: [
+          "Daily invite and message limits now count per LinkedIn account instead of per workspace.",
+          "Settings always win over agents: blocked countries and the Outreach switch apply whatever an agent is set to do.",
+        ],
+      },
+      {
+        label: "Fixed",
+        items: [
+          "Opening login or sign up from the homepage, pricing or a blog post no longer shows \"Sign in could not load\".",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-11-17",
+    sections: [
+      {
+        label: "Improved",
+        items: ["Resetting your password now signs you out on every other device."],
+      },
+    ],
+  },
+  {
+    date: "2026-11-16",
+    sections: [
+      {
+        label: "Changed",
+        items: [
+          "Omentir now runs LinkedIn through its own connection. Accounts connected before November 16 show \"reconnect\" and need to be connected once more.",
+          "Each LinkedIn account sends through its own proxy in the country it was connected from.",
+          "The app now has one dark theme. The light theme is gone.",
+        ],
+      },
+      {
+        label: "New",
+        items: [
+          "One LinkedIn account can be connected under several Omentir logins. Connecting no longer fails with \"already connected to another workspace\".",
+        ],
+      },
+      {
+        label: "Improved",
+        items: [
+          "Leads, Overview and Agents load much faster on big workspaces, because the server now sends only what's on screen.",
+          "Leads search waits until you stop typing, and the current page stays visible while the next one loads.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-11-04",
+    sections: [
+      {
+        label: "Fixed",
+        items: [
+          "Invites and messages to some leads failed with \"provider id is required\" once an agent's lead search had used up the day's profile views. They send again, and leads that were stuck have resumed.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-10-30",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "The agent page has Overview, Actions and Leads tabs. Overview shows the agent's status, when it next searches and sends, invites waiting on acceptance, results, its search criteria and its outreach steps.",
+          "Finishing agent setup now opens the new agent's page.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-10-27",
+    sections: [
+      {
+        label: "Fixed",
+        items: [
+          "First messages to new connections are no longer blocked when LinkedIn has no chat with that person yet.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-10-18",
+    sections: [
+      {
+        label: "Improved",
+        items: [
+          "App pages now use the full width of the window with a small margin on each side, instead of a narrow centered column.",
+          "On large workspaces, the agent page's action queue loads in about 2 seconds instead of 26.",
+        ],
+      },
+      {
+        label: "Fixed",
+        items: ["A dark square no longer shows inside the agent page."],
+      },
+    ],
+  },
+];

@@ -383,7 +383,7 @@ export default function ProductView({
           <WorkspaceAvatar
             name={companyName || workspaceName || "Workspace"}
             faviconUrl={faviconUrl}
-            size={28}
+            size={22}
           />
           <h1 className="text-2xl font-semibold leading-none tracking-tight text-[var(--md-sys-color-on-surface)]">
             Workspace

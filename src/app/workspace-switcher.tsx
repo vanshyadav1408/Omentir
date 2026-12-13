@@ -375,7 +375,10 @@ export default function WorkspaceSwitcher({
           : "flex min-w-0 flex-1 items-center gap-2.5"
       }
     >
-      <WorkspaceAvatar name={activeName} faviconUrl={activeWorkspace.faviconUrl} />
+      {/* 16px logo centered in the 20px icon slot, so the name lines up with the nav labels. */}
+      <span className="grid h-5 w-5 shrink-0 place-items-center">
+        <WorkspaceAvatar name={activeName} faviconUrl={activeWorkspace.faviconUrl} size={16} />
+      </span>
       {collapsed ? null : <span className="min-w-0 flex-1 truncate text-left">{activeName}</span>}
     </Link>
   );
@@ -394,7 +397,9 @@ export default function WorkspaceSwitcher({
           onClick={() => setOpen((value) => !value)}
           className="flex h-full w-full items-center"
         >
-          <WorkspaceAvatar name={activeName} faviconUrl={activeWorkspace.faviconUrl} />
+          <span className="grid h-5 w-5 shrink-0 place-items-center">
+            <WorkspaceAvatar name={activeName} faviconUrl={activeWorkspace.faviconUrl} size={16} />
+          </span>
         </button>
       ) : (
         identity

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import LogoMark from "./logo-mark";
 import { useHydrated } from "./use-hydrated";
+import WhatsNewButton from "./whats-new";
 import WorkspaceSwitcher, { type WorkspaceSwitcherItem } from "./workspace-switcher";
 
 const primaryNav = [
@@ -202,6 +203,9 @@ export default function Sidebar({
 
   const bottomLinks = (onClick?: () => void) => (
     <>
+      <WhatsNewButton className="mb-0.5 px-3" onOpen={onClick}>
+        <span>What&apos;s new</span>
+      </WhatsNewButton>
       {!localMode && showApi ? (
         <Link
           href="/api-keys"
@@ -365,6 +369,9 @@ export default function Sidebar({
         <div
           className={`mt-auto flex shrink-0 flex-col pb-2 pt-1 transition-[padding] duration-300 ease-[cubic-bezier(0.2,0,0,1)] px-3`}
         >
+          <WhatsNewButton className="mb-0.5 px-[10px]" collapsed={isCollapsed}>
+            <SidebarLabel collapsed={isCollapsed}>What&apos;s new</SidebarLabel>
+          </WhatsNewButton>
           {!localMode && showApi ? (
             <Link
               href="/api-keys"
