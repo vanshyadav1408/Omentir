@@ -161,6 +161,12 @@ export function paymentBelongsToEmails(
   return Boolean(email) && emails.includes(email as string);
 }
 
+// Settings lists only the monthly plan's charges (first charge, renewals,
+// plan changes). One-time and manual charges stay off the list.
+export function isSubscriptionPayment(payment: Pick<WhopPaymentLike, "billing_reason">) {
+  return Boolean(payment.billing_reason?.startsWith("subscription"));
+}
+
 export function formatBillingAmount(amount: number, currency: string) {
   try {
     return new Intl.NumberFormat("en-US", {

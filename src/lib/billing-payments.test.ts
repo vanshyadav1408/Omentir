@@ -3,6 +3,7 @@ import {
   billingPaymentFromWhop,
   billingPaymentHasReceipt,
   billingReceipt,
+  isSubscriptionPayment,
   paymentBelongsToEmails,
   type WhopPaymentLike,
 } from "./billing-payments";
@@ -96,6 +97,23 @@ describe("paymentBelongsToEmails", () => {
 
   test("rejects a payment with no buyer email", () => {
     expect(paymentBelongsToEmails(whopPayment({ user: null }), ["buyer@example.com"])).toBe(false);
+  });
+});
+
+describe("isSubscriptionPayment", () => {
+  // Settings shows only the monthly plan's charges. A buyer with the monthly
+  // plan plus one-time charges (seen on a real account, 2026-12) must not see
+  // the one-time ones listed next to their renewals.
+  test("keeps the first charge, renewals and plan changes of the monthly plan", () => {
+    for (const reason of ["subscription_create", "subscription_cycle", "subscription_update", "subscription"]) {
+      expect(isSubscriptionPayment(whopPayment({ billing_reason: reason }))).toBe(true);
+    }
+  });
+
+  test("drops one-time and manual charges, and payments with no reason", () => {
+    for (const reason of ["one_time", "manual", null]) {
+      expect(isSubscriptionPayment(whopPayment({ billing_reason: reason }))).toBe(false);
+    }
   });
 });
 

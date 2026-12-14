@@ -7,6 +7,7 @@ import {
   billingPaymentFromWhop,
   billingPaymentHasReceipt,
   billingReceipt,
+  isSubscriptionPayment,
   paymentBelongsToEmails,
 } from "@/lib/billing-payments";
 import { hostedSupportEmail } from "@/lib/hosted-identity";
@@ -36,6 +37,7 @@ export async function listBillingPaymentsForUser() {
     .flat()
     .filter((payment) => {
       if (seen.has(payment.id) || !paymentBelongsToEmails(payment, emails)) return false;
+      if (!isSubscriptionPayment(payment)) return false;
       seen.add(payment.id);
       return true;
     })
