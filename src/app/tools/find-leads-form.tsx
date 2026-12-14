@@ -60,7 +60,7 @@ function LeadCard({ lead, index }: { lead: PublicLead; index: number }) {
           href={lead.profileUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-auto inline-flex items-center gap-1.5 self-start pt-4 text-sm font-medium text-[var(--cal-blue)] hover:underline"
+          className="mt-auto inline-flex items-center gap-1 self-start pt-4 text-sm font-medium text-[var(--cal-blue)] hover:underline"
         >
           {onLinkedIn ? (
             // eslint-disable-next-line @next/next/no-img-element

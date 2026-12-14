@@ -14848,7 +14848,9 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  /* The arrow svg has about 3px of empty space on its left, so 2px reads
+     as a normal word space between the label and the arrow. */
+  gap: 2px;
   padding: 13px 18px;
   border-radius: 999px;
   background: var(--site-primary);

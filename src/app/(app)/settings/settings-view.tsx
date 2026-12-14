@@ -204,7 +204,7 @@ function SubscriptionCard({
           target="_blank"
           rel="noopener noreferrer"
           style={{ fontFamily: "var(--font-varta)" }}
-          className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#ba3871] px-4 text-[13px] font-semibold text-white shadow-[0_8px_24px_rgba(255,255,255,0.12)] transition hover:brightness-[0.98]"
+          className="flex h-9 cursor-pointer items-center justify-center gap-0.5 rounded-md bg-[#ba3871] px-4 text-[13px] font-semibold text-white shadow-[0_8px_24px_rgba(255,255,255,0.12)] transition hover:brightness-[0.98]"
         >
           <span className="leading-none">Manage plan</span>
           <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
