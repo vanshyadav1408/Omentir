@@ -5,7 +5,6 @@ import FeatureMenu from "./feature-menu";
 import HeaderAuth from "./header-auth";
 import LogoMark from "./logo-mark";
 import MarketingHeaderFrame from "./marketing-header-frame";
-import SiteGift from "./site-gift";
 import SiteSnow from "./site-snow";
 import MarketingFooter from "./marketing-footer";
 import { MarketingMobileMenuButton } from "./marketing-mobile-nav";
@@ -18,7 +17,6 @@ export function MarketingHeader({ transparentAtTop = false }: { transparentAtTop
   return (
     <>
       <SiteSnow />
-      <SiteGift />
       <div className="cal-site cal-header">
         <MarketingHeaderFrame transparentAtTop={transparentAtTop}>
           {/* Width + gutters from .omentir-primary-width.
