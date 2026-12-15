@@ -14,6 +14,14 @@ describe("upgrade page plan cards", () => {
     expect(html).toContain("Your current plan");
   });
 
+  test("every place that sells Pro tells the buyer it auto-renews and where to cancel, before they subscribe", () => {
+    for (const site of [true, false]) {
+      const html = renderToStaticMarkup(createElement(PricingCards, { site }));
+      expect(html).toContain("Pro renews every month until you cancel.");
+      expect(html).toContain("Settings, under Subscription");
+    }
+  });
+
   test("a monthly subscriber and a visitor still see the guarantee that the Pro plan is sold on", () => {
     expect(renderToStaticMarkup(createElement(PricingCards, { currentPlan: "solo" }))).toContain(GUARANTEE);
     expect(renderToStaticMarkup(createElement(PricingCards, {}))).toContain(GUARANTEE);
