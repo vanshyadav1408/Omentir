@@ -4,7 +4,8 @@ export function agentPasteTarget(slug: string): string | undefined {
   if (slug.includes("meta-muse")) return "Meta Muse";
   if (slug.includes("openai-dot") || slug.includes("sales-dot")) return "your Dot";
   if (slug.includes("manus-cue") || slug.includes("cue-agent")) return "Cue";
-  if (slug.includes("gemini-spark")) return "Gemini Spark";
+  // Google renamed Gemini Spark to Tasks in Gemini; the slugs keep the old name.
+  if (slug.includes("gemini-spark")) return "Gemini";
   if (slug.includes("gemini-coworker")) return "your Gemini agent";
   if (slug.includes("claude-duet")) return "Claude Duet";
   if (slug.includes("claude-cowork")) return "Cowork";

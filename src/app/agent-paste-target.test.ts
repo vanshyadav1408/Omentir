@@ -12,7 +12,8 @@ describe("agentPasteTarget", () => {
   });
 
   test("labels Gemini, Claude and Microsoft agent pages so they never show Grok Bot setup steps", () => {
-    expect(agentPasteTarget("can-i-use-gemini-spark-for-linkedin-outreach")).toBe("Gemini Spark");
+    // Spark was renamed Tasks in Gemini, so old gemini-spark slugs must not name a product that no longer exists.
+    expect(agentPasteTarget("can-i-use-gemini-spark-for-linkedin-outreach")).toBe("Gemini");
     expect(agentPasteTarget("can-a-gemini-coworker-agent-run-sales-outreach")).toBe("your Gemini agent");
     expect(agentPasteTarget("can-i-use-claude-duet-for-linkedin-outreach")).toBe("Claude Duet");
     expect(agentPasteTarget("how-do-i-connect-claude-cowork-to-omentir")).toBe("Cowork");

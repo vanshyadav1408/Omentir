@@ -32,6 +32,8 @@ import { type GuidePage } from "./types";
 function pasteLabelFor(slug: string) {
   const agent = agentPasteTarget(slug);
   if (agent) return `Paste into ${agent}`;
+  // MCP setup guides show config files, not prompts.
+  if (slug.startsWith("add-an-mcp-server")) return "Copy this config";
   if (slug.startsWith("claude-code")) return "Paste into Claude Code";
   if (slug.startsWith("claude-chat")) return "Paste into Claude";
   if (slug.startsWith("cursor")) return "Paste into Cursor";
