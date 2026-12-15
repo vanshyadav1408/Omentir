@@ -287,15 +287,7 @@ export default function PricingCards({
       <p className="mx-auto mt-6 max-w-3xl text-center text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
         Prices are in US dollars. Pro renews every month until you cancel. Cancel anytime in
         Settings, under Subscription, before your renewal date to avoid the next charge.
-        Cancelling does not refund past payments. Refunds follow our{" "}
-        <Link href="/terms-of-service" className="underline underline-offset-2">
-          Terms of Service
-        </Link>{" "}
-        and{" "}
-        <Link href="/minimum-booking-guarantee" className="underline underline-offset-2">
-          Minimum Booking Guarantee
-        </Link>
-        . Sales Navigator is not included, and you don&apos;t need it. Prices may change.
+        Cancelling does not refund past payments.
       </p>
     </div>
   );
