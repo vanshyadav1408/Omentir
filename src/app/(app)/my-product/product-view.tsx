@@ -652,7 +652,11 @@ export default function ProductView({
               <div data-tab="Team" hidden={tab !== "Team"}>
                 <SectionHeader
                   title="Team"
-                  description="Invite people to work in this workspace. Each one signs in with their own Omentir login."
+                  description={
+                    team.role === "owner"
+                      ? "Teammates use their own Omentir login. They share your LinkedIn accounts and inbox, not your billing."
+                      : "People in this workspace. The owner decides who joins."
+                  }
                   className="mb-5"
                 />
 

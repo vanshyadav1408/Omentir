@@ -118,10 +118,10 @@ export default function TeamPanel({
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex max-w-xl flex-col gap-6">
       {owner ? (
-        <div className="m3-card m3-card-outlined flex flex-col gap-3 p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-row items-end gap-2">
             <div className="min-w-0 flex-1">
               <TextField
                 label="Email"
@@ -141,47 +141,36 @@ export default function TeamPanel({
               type="button"
               onClick={sendInvite}
               disabled={pending || full || !email.trim()}
-              className="m3-btn m3-btn-filled h-9 shrink-0 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+              className="m3-btn m3-btn-filled m3-btn-field shrink-0 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {pending ? "Sending..." : "Send invite"}
             </button>
           </div>
-          <p className="text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
-            {team.seats
-              ? `${team.seats.used} of ${team.seats.limit} team seats used across your workspaces, including you. `
-              : team.teammatesNeedOwnPlan
-                ? "Each teammate needs their own Omentir plan to work here. "
-                : ""}
-            Teammates can use the LinkedIn accounts connected to your workspaces and read their
-            messages. They can&apos;t see billing, connect AI assistants, or delete the workspace.
-          </p>
-          {lastInvite ? (
-            <div className="rounded-md bg-[var(--md-sys-color-surface-container)] p-3 text-[13px] leading-5">
-              <p className="text-[var(--md-sys-color-on-surface)]">
-                {lastInvite.emailed
-                  ? `We emailed the invite to ${lastInvite.email}. You can also send them this link:`
-                  : `The email to ${lastInvite.email} did not go out. Send them this link yourself:`}
-              </p>
-              <div className="mt-2 flex items-center gap-2">
-                <code className="min-w-0 flex-1 truncate text-[12px] text-[var(--md-sys-color-on-surface-variant)]">
-                  {lastInvite.link}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => copy(lastInvite.link)}
-                  className="m3-btn m3-btn-outlined h-8 shrink-0 px-2.5 text-xs"
-                >
-                  Copy link
-                </button>
-              </div>
-            </div>
+          {team.seats ? (
+            <p className="text-[13px] text-[var(--md-sys-color-on-surface-variant)]">
+              {team.seats.used} of {team.seats.limit} seats used, you included.
+            </p>
+          ) : team.teammatesNeedOwnPlan ? (
+            <p className="text-[13px] text-[var(--md-sys-color-on-surface-variant)]">
+              Each teammate needs their own Omentir plan.
+            </p>
+          ) : null}
+          {/* A sent invite gets a toast. Only a failed email needs the link here. */}
+          {lastInvite && !lastInvite.emailed ? (
+            <p className="text-[13px] text-[var(--md-sys-color-on-surface)]">
+              The email to {lastInvite.email} didn&apos;t go out.{" "}
+              <button
+                type="button"
+                onClick={() => copy(lastInvite.link)}
+                className="font-medium text-[var(--md-sys-color-primary)] underline-offset-2 hover:underline"
+              >
+                Copy the invite link
+              </button>{" "}
+              and send it yourself.
+            </p>
           ) : null}
         </div>
-      ) : (
-        <p className="text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
-          You were invited to this workspace. Its owner decides who is in it.
-        </p>
-      )}
+      ) : null}
 
       <ul className="divide-y divide-[var(--md-sys-color-outline-variant)]">
         <Row
@@ -251,7 +240,7 @@ export default function TeamPanel({
               <Row
                 key={invite.id}
                 title={invite.email}
-                detail={`Invited, link works until ${shortDate(invite.expiresAt)}`}
+                detail={`Invited, expires ${shortDate(invite.expiresAt)}`}
               >
                 <button
                   type="button"
