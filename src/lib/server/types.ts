@@ -75,6 +75,36 @@ export type Workspace = {
   settings: WorkspaceSettings;
 };
 
+// Someone the owner invited into one workspace. Signs in with their own
+// Omentir login; the document id is `${workspaceId}__${userId}`.
+export type WorkspaceMember = {
+  id: string;
+  workspaceId: string;
+  ownerId: string;
+  userId: string;
+  // The verified address the invite was accepted with, lowercased.
+  email: string;
+  inviteId: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// The document id is the invite token. It is not a secret on its own: only a
+// login with a verified address matching `email` can accept it.
+export type WorkspaceInvite = {
+  id: string;
+  workspaceId: string;
+  ownerId: string;
+  email: string;
+  invitedByUserId: string;
+  status: "pending" | "accepted" | "revoked";
+  expiresAt: string;
+  acceptedByUserId?: string;
+  acceptedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type AgentApiKey = {
   id: string;
   workspaceId: string;
@@ -173,6 +203,9 @@ export type LinkedInAccount = {
   displayName: string;
   avatarUrl?: string;
   status: "connected" | "disconnected" | "error";
+  // Clerk user who connected it. A teammate's LinkedIn is disconnected when
+  // they leave or are removed, so the owner cannot keep sending as them.
+  connectedByUserId?: string;
   createdAt: string;
   updatedAt: string;
 };

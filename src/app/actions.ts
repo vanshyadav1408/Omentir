@@ -65,7 +65,24 @@ import {
   resolveBookingLink,
   shouldSyncCampaignBookingLink,
 } from "@/lib/scheduling-link";
-import { sendNewSignupNotification } from "@/lib/server/email";
+import {
+  emailWasSkipped,
+  sendNewSignupNotification,
+  sendWorkspaceInviteEmail,
+} from "@/lib/server/email";
+import { getAppBaseUrl } from "@/lib/server/runtime-config";
+import {
+  acceptWorkspaceInvite,
+  createWorkspaceInvite,
+  disconnectLinkedInConnectedBy,
+  listWorkspaceTeam,
+  openSharedWorkspace,
+  removeAllMembershipsForUser,
+  removeWorkspaceMember,
+  revokeWorkspaceInvite,
+} from "@/lib/server/workspace-team";
+import { workspaceDisplayName } from "@/lib/workspace-ownership";
+import { teammatesNeedOwnPlan } from "@/lib/workspace-team";
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import {
   ONBOARDING_SURVEY_SENT_EVENT,
@@ -97,7 +114,9 @@ import {
 } from "@/lib/steal-customers-targeting";
 import {
   resolveActiveWorkspace,
+  resolveActiveWorkspaceAccess,
   setActiveWorkspaceCookie,
+  type WorkspaceAccess,
 } from "@/lib/server/active-workspace";
 import { resolveWebsiteFavicon } from "@/lib/server/website-favicon";
 import { withActionErrors } from "@/lib/server/action-errors";
@@ -110,9 +129,29 @@ import {
 import { findReplyLead, type ReplyLead } from "@/lib/overview-summary";
 
 async function requireWorkspace() {
+  return (await requireWorkspaceAccess()).workspace;
+}
+
+async function requireWorkspaceAccess() {
   const { userId } = await auth();
   if (!userId) throw new Error("Unauthorized");
-  const workspace = await resolveActiveWorkspace(userId);
+  const access = await resolveActiveWorkspaceAccess(userId);
+  const workspace = await backfillNotificationEmail(access);
+  return { ...access, workspace, userId };
+}
+
+// API keys, app connections, billing and the team list are the owner's alone.
+async function requireOwnedWorkspace() {
+  const access = await requireWorkspaceAccess();
+  if (access.role !== "owner") {
+    throw new Error("Only the workspace owner can do this.");
+  }
+  return access.workspace;
+}
+
+async function backfillNotificationEmail({ workspace, role }: WorkspaceAccess) {
+  // A teammate's address would take the owner's lead emails.
+  if (role !== "owner") return workspace;
   // currentUser() is a Clerk API round trip and the email write is a Firestore
   // write, both on the critical path of every single action. The address only
   // needs capturing once, so skip both once the workspace has one. A workspace
@@ -192,10 +231,24 @@ function revalidateWorkspacePages() {
 async function switchWorkspaceActionImpl(workspaceId: string) {
   const { userId } = await auth();
   if (!userId) throw new Error("Unauthorized");
-  const workspace = await findOwnedWorkspace(userId, workspaceId.trim());
-  if (!workspace) throw new Error("Workspace not found.");
-  await setActiveWorkspaceCookie(workspace.id);
+  const id = workspaceId.trim();
+  const workspace = await findOwnedWorkspace(userId, id);
+  if (!workspace) {
+    const shared = await openSharedWorkspace(userId, id, await ensureWorkspace(userId));
+    if (!shared.ok) throw new Error(sharedWorkspaceRefusal(shared.reason));
+  }
+  await setActiveWorkspaceCookie(id);
   revalidateWorkspacePages();
+}
+
+function sharedWorkspaceRefusal(reason: "not_member" | "owner_plan_inactive" | "needs_own_plan") {
+  if (reason === "needs_own_plan") {
+    return "You need your own Omentir plan to open this workspace. Pick one under View plans.";
+  }
+  if (reason === "owner_plan_inactive") {
+    return "This workspace is paused because its owner's plan is not active.";
+  }
+  return "Workspace not found.";
 }
 
 export async function switchWorkspaceAction(...args: Parameters<typeof switchWorkspaceActionImpl>) {
@@ -238,6 +291,12 @@ async function deleteWorkspaceActionImpl(workspaceId: string) {
   const id = workspaceId.trim();
   if (!id) throw new Error("Workspace not found.");
   const current = await resolveActiveWorkspace(userId);
+  if (!(await findOwnedWorkspace(userId, id))) throw new Error("Workspace not found.");
+  // Teammates go first, so LinkedIn they connected leaves with them instead
+  // of moving to the owner's original workspace.
+  for (const member of (await listWorkspaceTeam(id)).members) {
+    await removeWorkspaceMember(id, member.userId);
+  }
   await deleteOwnedWorkspace(userId, id);
   if (current.id === id) {
     const remaining = await listWorkspacesForOwner(userId);
@@ -250,6 +309,104 @@ async function deleteWorkspaceActionImpl(workspaceId: string) {
 
 export async function deleteWorkspaceAction(...args: Parameters<typeof deleteWorkspaceActionImpl>) {
   return withActionErrors(() => deleteWorkspaceActionImpl(...args));
+}
+
+// Team: people the owner invites into one workspace. Each signs in with their
+// own login. Only the owner invites or removes; a teammate can leave.
+async function inviteTeammateActionImpl(email: string) {
+  const access = await requireWorkspaceAccess();
+  if (access.role !== "owner") throw new Error("Only the workspace owner can invite people.");
+  requireActiveSubscription(access.workspace);
+  const user = await currentUser();
+  const invite = await createWorkspaceInvite({
+    workspace: access.workspace,
+    invitedByUserId: access.userId,
+    email,
+    inviterEmails: (user?.emailAddresses ?? []).map((item) => item.emailAddress),
+  });
+  const link = `${getAppBaseUrl()}/invite/${invite.id}`;
+  let emailed = false;
+  try {
+    const result = await sendWorkspaceInviteEmail({
+      to: invite.email,
+      inviterName: user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress || "",
+      workspaceName: workspaceDisplayName(access.workspace),
+      link,
+      expiresAt: invite.expiresAt,
+      needsOwnPlan: teammatesNeedOwnPlan(access.workspace.billing),
+      idempotencyKey: `workspace-invite-${invite.id}-${invite.updatedAt}`,
+    });
+    emailed = !emailWasSkipped(result);
+  } catch (error) {
+    // The invite exists either way; the owner can still copy the link.
+    console.error(
+      "[team] invite email failed:",
+      error instanceof Error ? error.message : error,
+    );
+  }
+  revalidatePath("/workspace");
+  return { email: invite.email, link, emailed };
+}
+
+export async function inviteTeammateAction(...args: Parameters<typeof inviteTeammateActionImpl>) {
+  return withActionErrors(() => inviteTeammateActionImpl(...args));
+}
+
+async function revokeTeammateInviteActionImpl(inviteId: string) {
+  const workspace = await requireOwnedWorkspace();
+  await revokeWorkspaceInvite(workspace.id, inviteId.trim());
+  revalidatePath("/workspace");
+}
+
+export async function revokeTeammateInviteAction(...args: Parameters<typeof revokeTeammateInviteActionImpl>) {
+  return withActionErrors(() => revokeTeammateInviteActionImpl(...args));
+}
+
+async function removeTeammateActionImpl(memberUserId: string) {
+  const workspace = await requireOwnedWorkspace();
+  await removeWorkspaceMember(workspace.id, memberUserId.trim());
+  revalidatePath("/workspace");
+}
+
+export async function removeTeammateAction(...args: Parameters<typeof removeTeammateActionImpl>) {
+  return withActionErrors(() => removeTeammateActionImpl(...args));
+}
+
+async function leaveWorkspaceActionImpl() {
+  const access = await requireWorkspaceAccess();
+  if (access.role !== "member") throw new Error("You own this workspace, so you cannot leave it.");
+  await removeWorkspaceMember(access.workspace.id, access.userId);
+  await setActiveWorkspaceCookie(access.userId);
+  revalidateWorkspacePages();
+  redirect("/overview");
+}
+
+export async function leaveWorkspaceAction() {
+  return withActionErrors(() => leaveWorkspaceActionImpl());
+}
+
+// Form action on /invite/[token]. Every outcome is a redirect to a page that
+// explains it.
+export async function acceptWorkspaceInviteAction(formData: FormData) {
+  const token = String(formData.get("token") || "").trim();
+  const invitePath = `/invite/${encodeURIComponent(token)}`;
+  const { userId } = await auth();
+  if (!userId) redirect(`/login?next=${encodeURIComponent(invitePath)}`);
+  const user = await currentUser();
+  // Only an address Clerk has verified proves who is signed in.
+  const verifiedEmails = (user?.emailAddresses ?? [])
+    .filter(
+      (item) =>
+        (item as { verification?: { status?: string } | null }).verification?.status === "verified",
+    )
+    .map((item) => item.emailAddress);
+  const result = await acceptWorkspaceInvite({ token, userId, verifiedEmails });
+  if (!result.ok) redirect(`${invitePath}?error=${result.reason}`);
+  await setActiveWorkspaceCookie(result.workspaceId);
+  revalidateWorkspacePages();
+  const shared = await openSharedWorkspace(userId, result.workspaceId, await ensureWorkspace(userId));
+  // A teammate on a monthly-plan team pays for a plan of their own first.
+  redirect(!shared.ok && shared.reason === "needs_own_plan" ? "/upgrade?team=1" : "/overview");
 }
 
 // Form action on /appsumo/redeem. Every outcome is a redirect back to a page
@@ -829,7 +986,7 @@ export async function continueWithProductProfileAction(...args: Parameters<typeo
 }
 
 async function saveSettingsActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, role } = await requireWorkspaceAccess();
   const schema = z.object({
     dailyInviteLimit: z.coerce.number().int().min(1).max(100),
     dailyMessageLimit: z.coerce.number().int().min(1).max(200),
@@ -854,6 +1011,11 @@ async function saveSettingsActionImpl(formData: FormData) {
   });
 
   const timezone = String(formData.get("timezone") || "").trim();
+  // The daily digest goes to the owner's address, so it stays the owner's call.
+  if (role !== "owner") {
+    parsed.dailyDigestEmailEnabled = workspace.settings.dailyDigestEmailEnabled === true;
+    parsed.dailyDigestHour = workspace.settings.dailyDigestHour ?? parsed.dailyDigestHour;
+  }
 
   await Promise.all([
     updateWorkspaceSettings(workspace.id, parsed),
@@ -1067,7 +1229,7 @@ export async function stopLeadOutreachAction(...args: Parameters<typeof stopLead
 }
 
 async function createAgentApiKeyActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const workspace = await requireOwnedWorkspace();
   requireActiveSubscription(workspace);
   // createAgentApiKey also enforces planHasApiAccess; this keeps the action
   // surface honest if that gate ever moves.
@@ -1082,7 +1244,7 @@ export async function createAgentApiKeyAction(...args: Parameters<typeof createA
 }
 
 async function revokeAgentApiKeyActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const workspace = await requireOwnedWorkspace();
   const keyId = String(formData.get("keyId") || "").trim();
   if (!keyId) throw new Error("Agent token id is required.");
   await revokeAgentApiKey(workspace.id, keyId);
@@ -1118,8 +1280,12 @@ export async function disconnectLinkedInAccountAction(...args: Parameters<typeof
 // Settings > Data controls. Removes this login's LinkedIn accounts and stored
 // sessions; the Omentir login, workspaces, leads and messages stay.
 async function deleteLinkedInDataActionImpl() {
-  const workspace = await requireWorkspace();
-  await deleteOwnerLinkedInData(workspace.id);
+  const { userId } = await requireWorkspaceAccess();
+  // This login's own workspaces, then LinkedIn it connected in teammates'
+  // workspaces. Never the active workspace: in a shared one that would be the
+  // owner's LinkedIn.
+  await deleteOwnerLinkedInData(userId);
+  await disconnectLinkedInConnectedBy(userId);
   revalidatePath("/settings");
   revalidatePath("/connect");
   revalidatePath("/overview");
@@ -1142,6 +1308,7 @@ async function deleteOmentirAccountActionImpl() {
     );
   }
   await deleteOwnerLinkedInData(userId);
+  await removeAllMembershipsForUser(userId);
   await deleteOwnerWorkspaces(userId);
   const clerk = await clerkClient();
   await clerk.users.deleteUser(userId);

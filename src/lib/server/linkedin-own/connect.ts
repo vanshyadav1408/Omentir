@@ -17,6 +17,8 @@ export class LinkedInConnectError extends Error {}
 // would provide). Nothing is saved unless every check passes.
 export async function connectOwnLinkedInAccount(input: {
   workspaceId: string;
+  // The Omentir login doing the connect: the owner or a teammate.
+  connectedByUserId?: string;
   cookieHeader: string;
   userAgent: string;
   timezone?: string;
@@ -76,6 +78,7 @@ export async function connectOwnLinkedInAccount(input: {
       ...(me.profile_picture_url ? { avatarUrl: me.profile_picture_url } : {}),
       status: "connected",
       ownSession: { ...probe, accountId, memberId: me.provider_id },
+      ...(input.connectedByUserId ? { connectedByUserId: input.connectedByUserId } : {}),
     });
     // Old Unipile ids have nothing left to delete; clear their markers.
     for (const retiredId of account.retiredUnipileAccountIds || []) {

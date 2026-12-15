@@ -525,6 +525,74 @@ export async function sendInvitePauseNotification(input: {
 }
 
 // -----------------------------------------------------------------------------
+// Team invite: sent to the person the owner typed in, not to the owner
+// -----------------------------------------------------------------------------
+
+export async function sendWorkspaceInviteEmail(input: {
+  to: string;
+  inviterName: string;
+  workspaceName: string;
+  link: string;
+  expiresAt: string;
+  // A teammate on a monthly-plan team pays for a plan of their own.
+  needsOwnPlan: boolean;
+  idempotencyKey?: string;
+}) {
+  const resend = getResend();
+  if (!resend) return { skipped: true };
+
+  const inviter = input.inviterName.trim() || "Someone";
+  const headline = `Join ${input.workspaceName} on Omentir`;
+  const intro = `${inviter} invited you to the ${input.workspaceName} workspace. You'll see its agents, leads and LinkedIn messages, and you can work on them too.`;
+  const until = new Date(input.expiresAt).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const signIn = `Open the link while signed in to Omentir as ${input.to}, or create an account with that address. The link works until ${until}.`;
+  const plan = "You'll need your own Omentir plan to work in this workspace. You can pick one after you join.";
+  const footer = `You got this because ${inviter} entered your address in Omentir. If you don't know them, ignore this email.`;
+
+  const text = [
+    headline,
+    "",
+    intro,
+    "",
+    signIn,
+    ...(input.needsOwnPlan ? ["", plan] : []),
+    "",
+    `Accept the invite: ${input.link}`,
+    "",
+    footer,
+  ].join("\n");
+  const html = emailShell({
+    title: headline,
+    preheader: intro,
+    footerHtml: escapeHtml(footer),
+    bodyHtml: `
+          ${headlineHtml(headline)}
+          ${introHtml(intro)}
+          ${paragraphHtml(signIn, "20px 0 0")}
+          ${input.needsOwnPlan ? paragraphHtml(plan) : ""}
+          ${textLinkHtml(input.link, "Accept the invite")}`,
+  });
+
+  return ensureResendAccepted(
+    await resend.emails.send(
+      {
+        from: transactionalFrom(),
+        to: input.to,
+        subject: `${inviter} invited you to ${input.workspaceName} on Omentir`,
+        html,
+        text,
+        tags: [{ name: "kind", value: "workspace_invite" }],
+      },
+      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
+    ),
+  );
+}
+
+// -----------------------------------------------------------------------------
 // 3. Interested lead: who they are and what they said
 // -----------------------------------------------------------------------------
 

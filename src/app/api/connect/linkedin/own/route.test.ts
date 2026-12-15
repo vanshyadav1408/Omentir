@@ -59,7 +59,7 @@ test("the signed-in user connects only to their resolved workspace and receives 
   const response = await POST(request({ ...input, workspaceId: "someone-else" }));
   expect(response.status).toBe(200);
   expect(connections).toEqual([{
-    workspaceId: "owned-workspace", cookieHeader: 'li_at=test-session-secret; JSESSIONID="ajax:123"',
+    workspaceId: "owned-workspace", connectedByUserId: "user-1", cookieHeader: 'li_at=test-session-secret; JSESSIONID="ajax:123"',
     userAgent: input.userAgent, timezone: input.timezone,
     proxySessionId: expect.stringMatching(/^[a-f0-9]{16}$/), proxyPort: 8002, proxyCountry: "DE",
   }]);

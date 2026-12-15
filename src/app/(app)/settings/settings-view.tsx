@@ -47,6 +47,10 @@ type SettingsViewProps = {
   subscriptionStillRenews: boolean;
   localMode?: boolean;
   notificationsEnabled?: boolean;
+  // Set for a teammate in a workspace someone else owns: the person's own
+  // plan, which the Subscription tab shows instead of the workspace's.
+  accountBilling?: Workspace["billing"];
+  teammate?: boolean;
 };
 
 const TABS = [
@@ -431,6 +435,8 @@ export default function SettingsView({
   subscriptionStillRenews,
   localMode = false,
   notificationsEnabled = true,
+  accountBilling,
+  teammate = false,
 }: SettingsViewProps) {
   const [tab, setTab] = useState<Tab>("Profile");
   const [pending, startTransition] = useTransition();
@@ -475,9 +481,12 @@ export default function SettingsView({
     normalizeDailyDigestHour(workspace.settings.dailyDigestHour),
   );
   const [notifEmail, setNotifEmail] = useState(workspace.notificationEmail || user.email);
-  const plan = workspace.billing?.plan || "solo";
+  // The signed-in person's own plan. For a teammate that is not the plan of
+  // the workspace they are in.
+  const ownBilling = teammate ? accountBilling : workspace.billing;
+  const plan = ownBilling?.plan || "solo";
   // Set for an AppSumo license, which is the lifetime plan sold in tiers.
-  const appSumoTier = appSumoTierOf(workspace.billing);
+  const appSumoTier = appSumoTierOf(ownBilling);
   const planName = appSumoTier
     ? "AppSumo Lifetime"
     : plan === "startup"
@@ -498,17 +507,22 @@ export default function SettingsView({
           ? "Custom"
           : "$49/month";
   // Same ceilings as plan-limits enforcement. Local/self-hosted is unlimited.
-  const extraLinkedInSeats = extraLinkedInSeatsCount(workspace.billing?.extraLinkedInSeats);
+  const extraLinkedInSeats = extraLinkedInSeatsCount(ownBilling?.extraLinkedInSeats);
   const includedLinkedInAccounts = billedLinkedInAccountLimit(plan, 0, appSumoTier);
+  // Connected accounts belong to the workspace, so its owner's plan caps them.
   const linkedInAccountCap = localMode
     ? Number.POSITIVE_INFINITY
-    : billedLinkedInAccountLimit(plan, extraLinkedInSeats, appSumoTier);
+    : billedLinkedInAccountLimit(
+        workspace.billing?.plan || "solo",
+        extraLinkedInSeatsCount(workspace.billing?.extraLinkedInSeats),
+        appSumoTierOf(workspace.billing),
+      );
   const linkedInLimit = formatPlanLimit(linkedInAccountCap);
   const linkedInLimitLabel =
     linkedInLimit === "unlimited" ? "unlimited" : linkedInLimit;
   const linkedInIsUnlimited = !Number.isFinite(linkedInAccountCap);
   const subscriptionActive =
-    workspace.billing?.status === "active" || workspace.billing?.status === "bypassed";
+    ownBilling?.status === "active" || ownBilling?.status === "bypassed";
   const [notifFlags, setNotifFlags] = useState({ campaign: true, product: true });
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -553,7 +567,7 @@ export default function SettingsView({
     }
   }
 
-  const billing = billingPill(workspace.billing?.status);
+  const billing = billingPill(ownBilling?.status);
   const userInitials = user.name
     .split(" ")
     .map((part) => part[0])
@@ -608,7 +622,9 @@ export default function SettingsView({
           {TABS.filter(
             (label) =>
               (workspace.id !== "local" || label !== "Subscription") &&
-              (!localMode || label !== "Notifications"),
+              (!localMode || label !== "Notifications") &&
+              // Lead emails go to the owner's address: the owner's setting.
+              (!teammate || label !== "Notifications"),
           ).map((label) => {
             const active = tab === label;
             return (
@@ -1020,7 +1036,7 @@ export default function SettingsView({
                   </>
                 ) : null}
 
-                {localMode || linkedInIsUnlimited ? null : (
+                {localMode || linkedInIsUnlimited || teammate ? null : (
                   <div className="mt-8">
                     <LinkedInSeatsCard
                       totalAccounts={
@@ -1074,7 +1090,7 @@ export default function SettingsView({
                         <>
                           Renews on{" "}
                           {formatZonedDate(
-                            workspace.billing?.currentPeriodEnd,
+                            ownBilling?.currentPeriodEnd,
                             timeZone,
                             { month: "long", day: "numeric", year: "numeric" },
                             "Jun 2, 2025",
@@ -1086,7 +1102,7 @@ export default function SettingsView({
                   {/* Only Whop writes a period end, so one on an AppSumo
                       license means this account had a monthly plan. Its
                       Manage button now opens AppSumo, so link Whop here. */}
-                  {appSumoTier && workspace.billing?.currentPeriodEnd ? (
+                  {appSumoTier && ownBilling?.currentPeriodEnd ? (
                     <p className="text-[13px] font-medium text-zinc-700">
                       If you still have a monthly Omentir plan, the license does not cancel it.{" "}
                       <a
@@ -1104,7 +1120,7 @@ export default function SettingsView({
                     <SubscriptionCard
                       name="Extra Seats"
                       price={extraSeatMonthlyPriceLabel(
-                        workspace.billing?.extraSeatMonthlyUsd,
+                        ownBilling?.extraSeatMonthlyUsd,
                         extraLinkedInSeats,
                       )}
                       status={billing}
@@ -1137,7 +1153,7 @@ export default function SettingsView({
                     [
                       [
                         "Billing email",
-                        workspace.billing?.payerEmail || user.email,
+                        ownBilling?.payerEmail || user.email,
                       ],
                       ["Status", billing.label],
                     ] as const

@@ -17,12 +17,15 @@ export type AppSumoTierLimits = {
   // a campaign, so the two numbers rise together.
   agents: number;
   campaigns: number;
+  // People who can sign in to the owner's workspaces, the owner included.
+  // The listing sells these as team seats. Teammates on a license pay nothing.
+  teamMembers: number;
 };
 
 const TIER_LIMITS: Record<AppSumoTier, AppSumoTierLimits> = {
-  1: { linkedInAccounts: 1, workspaces: 1, agents: 50, campaigns: 50 },
-  2: { linkedInAccounts: 3, workspaces: 3, agents: 100, campaigns: 100 },
-  3: { linkedInAccounts: 10, workspaces: 10, agents: 200, campaigns: 200 },
+  1: { linkedInAccounts: 1, workspaces: 1, agents: 50, campaigns: 50, teamMembers: 1 },
+  2: { linkedInAccounts: 3, workspaces: 3, agents: 100, campaigns: 100, teamMembers: 3 },
+  3: { linkedInAccounts: 10, workspaces: 10, agents: 200, campaigns: 200, teamMembers: 10 },
 };
 
 // The names the listing gives the tiers, shown wherever a buyer sees theirs.

@@ -5,7 +5,7 @@ import { isLocalMode } from "@/lib/runtime-mode";
 import { getAppBaseUrl } from "@/lib/server/runtime-config";
 import { attributionFromCookieHeader, attributionMetadata, attributionProperties } from "@/lib/referral-attribution";
 import { capturePostHogEvent } from "@/lib/posthog-server";
-import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
+import { resolveOwnedActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { commercialPlanLimits } from "@/lib/plan-limits";
 import { extraLinkedInSeatsCount, extraSeatBuyerEmails, parseExtraLinkedInSeatCount } from "@/lib/linkedin-seat-pricing";
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(settingsUrl);
     }
 
-    const workspace = await resolveActiveWorkspace(userId);
+    const workspace = await resolveOwnedActiveWorkspace(userId);
     if (!hasActiveSubscription(workspace)) {
       return NextResponse.redirect(new URL("/upgrade", appUrl));
     }

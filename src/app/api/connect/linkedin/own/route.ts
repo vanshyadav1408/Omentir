@@ -49,6 +49,7 @@ export async function POST(request: NextRequest) {
     if (!proxy) throw new LinkedInConnectError(NO_FREE_PROXY_MESSAGE);
     const account = await connectOwnLinkedInAccount({
       workspaceId: workspace.id,
+      connectedByUserId: userId,
       cookieHeader: `li_at=${liAt}; JSESSIONID=${jsessionId}`,
       userAgent,
       timezone,

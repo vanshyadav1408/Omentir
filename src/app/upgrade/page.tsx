@@ -1,5 +1,6 @@
 import { auth } from "@/lib/server/auth";
 import { redirect } from "next/navigation";
+import { listMembershipsForUser } from "@/lib/server/workspace-team";
 import { getWorkspace } from "@/lib/server/data";
 import { createPageMetadata } from "@/app/seo";
 import { hasActiveSubscription } from "@/lib/server/subscription";
@@ -26,7 +27,10 @@ export default async function UpgradePage() {
   // missing or expired subscriptions stay on this page so View plans and the
   // other billing gates can subscribe or change plans without leaving setup.
   if (!hasActiveSubscription(workspace) && !workspace.onboarding) {
-    redirect("/onboarding");
+    // A teammate who joined someone else's workspace picks a plan here and
+    // goes straight to that workspace. Setting up their own one can wait.
+    const memberships = await listMembershipsForUser(userId);
+    if (!memberships.length) redirect("/onboarding");
   }
 
   const plan = workspace.billing?.plan;

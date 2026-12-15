@@ -17,10 +17,11 @@ import {
 } from "@/lib/scheduling-link";
 import { isNextNavigationError, useToast, userFacingError } from "@/app/toast";
 import { WorkspaceAvatar } from "@/app/workspace-switcher";
+import TeamPanel, { type TeamPanelActions, type TeamPanelData } from "@/app/(app)/workspace/team-panel";
 
 type SaveProductResult = { ok: true } | { ok: false; error: string };
 
-const TABS = ["Company", "Product", "Sales", "Outreach", "Delete Workspace"] as const;
+const TABS = ["Company", "Product", "Sales", "Outreach", "Team", "Delete Workspace"] as const;
 type Tab = (typeof TABS)[number];
 
 function SectionHeader({
@@ -54,6 +55,8 @@ type ProductViewProps = {
   saveAction: (formData: FormData) => Promise<void | SaveProductResult | ActionFailure>;
   analyzeAction: (formData: FormData) => Promise<{ analyzed: boolean } | ActionFailure>;
   deleteAction: (workspaceId: string) => Promise<void | ActionFailure>;
+  team?: TeamPanelData;
+  teamActions?: TeamPanelActions;
 };
 
 const INDUSTRY_OPTIONS = [
@@ -231,6 +234,8 @@ export default function ProductView({
   saveAction,
   analyzeAction,
   deleteAction,
+  team,
+  teamActions,
 }: ProductViewProps) {
   const router = useRouter();
   const { showError, showSuccess } = useToast();
@@ -404,7 +409,12 @@ export default function ProductView({
       {/* Tabs */}
       <div className="app-x shrink-0">
         <div className="flex items-center gap-6 overflow-x-auto border-b border-zinc-200 pt-4 md:pt-0">
-          {TABS.map((label) => {
+          {TABS.filter(
+            (label) =>
+              (label !== "Team" || (team && teamActions)) &&
+              // Only the owner can delete a workspace.
+              (label !== "Delete Workspace" || team?.role !== "member"),
+          ).map((label) => {
             const active = tab === label;
             return (
               <button
@@ -638,7 +648,19 @@ export default function ProductView({
               />
             </div>
 
-            <div data-tab="Delete Workspace" hidden={tab !== "Delete Workspace"}>
+            {team && teamActions ? (
+              <div data-tab="Team" hidden={tab !== "Team"}>
+                <SectionHeader
+                  title="Team"
+                  description="Invite people to work in this workspace. Each one signs in with their own Omentir login."
+                  className="mb-5"
+                />
+
+                <TeamPanel team={team} actions={teamActions} />
+              </div>
+            ) : null}
+
+            <div data-tab="Delete Workspace" hidden={tab !== "Delete Workspace" || team?.role === "member"}>
               <SectionHeader
                 title="Delete workspace"
                 description="Delete this workspace and everything in it."

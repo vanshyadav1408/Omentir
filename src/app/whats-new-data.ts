@@ -16,6 +16,19 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    date: "2026-12-15",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "Workspace has a Team tab. Invite people by email to one workspace. They sign in with their own Omentir login and work on its agents, leads and messages.",
+          "AppSumo Solo, Team and Agency include 1, 3 and 10 team seats, you included. On a monthly plan you can invite as many people as you like, and each one needs their own Omentir plan.",
+          "Teammates can't see your billing, connect AI assistants or delete the workspace. If you remove someone, any LinkedIn account they connected is disconnected.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-13",
     sections: [
       {

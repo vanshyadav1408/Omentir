@@ -8,7 +8,7 @@ import {
   updateWorkspaceNotificationEmail,
   upsertProductProfile,
 } from "@/lib/server/data";
-import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
+import { resolveActiveWorkspaceAccess } from "@/lib/server/active-workspace";
 import { resolveWebsiteFavicon } from "@/lib/server/website-favicon";
 import { analyzeWebsiteOrSearch } from "@/lib/server/gemini";
 import { rateLimitRequestShared } from "@/lib/request-rate-limit";
@@ -17,7 +17,9 @@ import { readJsonBody, RequestBodyTooLargeError } from "@/lib/server/request-bod
 export const dynamic = "force-dynamic";
 
 async function getSignedInWorkspaceId(userId: string) {
-  const workspace = await resolveActiveWorkspace(userId);
+  const { workspace, role } = await resolveActiveWorkspaceAccess(userId);
+  // A teammate's address would take the owner's lead emails.
+  if (role !== "owner") return workspace.id;
   const user = await currentUser();
   const email =
     user?.primaryEmailAddress?.emailAddress || user?.emailAddresses[0]?.emailAddress || "";

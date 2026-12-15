@@ -2,7 +2,8 @@ import { auth } from "@/lib/server/auth";
 import { redirect } from "next/navigation";
 import ApiKeysView from "./api-keys-view";
 import { createAgentApiKeyAction, revokeAgentApiKeyAction } from "@/app/actions";
-import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
+import { resolveActiveWorkspaceAccess } from "@/lib/server/active-workspace";
+import CompleteSetupPrompt from "@/app/(app)/complete-setup-prompt";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { planHasApiAccess } from "@/lib/plan-limits";
 import { createPageMetadata } from "@/app/seo";
@@ -21,7 +22,16 @@ export default async function ApiKeysPage() {
     throw new Error("Unauthorized");
   }
 
-  const workspace = await resolveActiveWorkspace(userId);
+  const { workspace, role } = await resolveActiveWorkspaceAccess(userId);
+  // A token can reach every workspace of its owner, so teammates get none.
+  if (role !== "owner") {
+    return (
+      <CompleteSetupPrompt
+        icon="model_training"
+        message="Only the workspace owner can connect AI assistants to this workspace."
+      />
+    );
+  }
   if (!hasActiveSubscription(workspace)) {
     redirect("/upgrade");
   }

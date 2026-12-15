@@ -2,7 +2,7 @@ import { auth, currentUser } from "@/lib/server/auth";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { saveProductProfileAction } from "@/app/actions";
-import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
+import { resolveActiveWorkspaceAccess } from "@/lib/server/active-workspace";
 import {
   syncWorkspaceBillingIfInactive,
   syncWorkspaceLinkedInSeatsFromWhop,
@@ -40,18 +40,24 @@ export default async function HomePage({
   const params = await searchParams;
   const linkedinParam = Array.isArray(params.linkedin) ? params.linkedin[0] : params.linkedin;
 
-  const loadedWorkspace = await resolveActiveWorkspace(userId);
+  const { workspace: loadedWorkspace, role } = await resolveActiveWorkspaceAccess(userId);
+  // Billing syncs match Whop purchases to the signed-in person's email, so
+  // they only ever run on a workspace that person owns.
+  const ownsWorkspace = role === "owner";
   // Independent reads. Activating an unpaid workspace from Whop has to happen
   // before render (it decides the paywall); the LinkedIn seat sync does not,
   // since Overview shows no seat count, so it runs after the response with the
   // user read here (request APIs are unavailable inside after()).
   const [setup, workspace, user] = await Promise.all([
     getWorkspaceSetup(loadedWorkspace.id),
-    syncWorkspaceBillingIfInactive(loadedWorkspace),
+    ownsWorkspace ? syncWorkspaceBillingIfInactive(loadedWorkspace) : loadedWorkspace,
     currentUser(),
   ]);
   after(() =>
-    syncWorkspaceLinkedInSeatsFromWhop(workspace, user).catch((error) => {
+    (ownsWorkspace
+      ? syncWorkspaceLinkedInSeatsFromWhop(workspace, user)
+      : Promise.resolve(workspace)
+    ).catch((error) => {
       console.error(
         "[overview] LinkedIn seat sync failed:",
         error instanceof Error ? error.message : error,

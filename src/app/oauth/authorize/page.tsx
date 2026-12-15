@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/server/auth";
-import { listOwnedWorkspaces, resolveActiveWorkspace } from "@/lib/server/active-workspace";
+import { listOwnedWorkspaces, resolveOwnedActiveWorkspace } from "@/lib/server/active-workspace";
 import { workspaceDisplayName } from "@/lib/workspace-ownership";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { planHasApiAccess } from "@/lib/plan-limits";
@@ -78,7 +78,8 @@ export default async function OAuthAuthorizePage({
   }
 
   const [workspace, workspaces] = await Promise.all([
-    resolveActiveWorkspace(userId),
+    // App connections only ever go to a workspace this person owns.
+    resolveOwnedActiveWorkspace(userId),
     listOwnedWorkspaces(userId),
   ]);
   const denyUrl = redirectWithError(redirectUri, "access_denied", "You declined the request.", state);

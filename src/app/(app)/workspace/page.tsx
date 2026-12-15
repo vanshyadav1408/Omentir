@@ -2,10 +2,16 @@ import { auth } from "@/lib/server/auth";
 import {
   analyzeWebsiteAction,
   deleteWorkspaceAction,
+  inviteTeammateAction,
+  leaveWorkspaceAction,
+  removeTeammateAction,
+  revokeTeammateInviteAction,
   saveProductProfileAction,
 } from "@/app/actions";
 import { getProductProfile } from "@/lib/server/data";
-import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
+import { resolveActiveWorkspaceAccess } from "@/lib/server/active-workspace";
+import { listWorkspaceTeam, ownerTeamSeats } from "@/lib/server/workspace-team";
+import { teammatesNeedOwnPlan } from "@/lib/workspace-team";
 import ProductView from "@/app/(app)/my-product/product-view";
 import { createPageMetadata } from "@/app/seo";
 
@@ -22,8 +28,12 @@ export default async function WorkspacePage() {
     await auth.protect();
     throw new Error("Unauthorized");
   }
-  const workspace = await resolveActiveWorkspace(userId);
-  const profile = await getProductProfile(workspace.id);
+  const { workspace, role } = await resolveActiveWorkspaceAccess(userId);
+  const [profile, team, seats] = await Promise.all([
+    getProductProfile(workspace.id),
+    listWorkspaceTeam(workspace.id),
+    role === "owner" ? ownerTeamSeats(workspace) : null,
+  ]);
 
   return (
     <ProductView
@@ -34,6 +44,34 @@ export default async function WorkspacePage() {
       saveAction={saveProductProfileAction}
       analyzeAction={analyzeWebsiteAction}
       deleteAction={deleteWorkspaceAction}
+      team={{
+        role,
+        // Usually the owner's address: it is where their lead emails go.
+        ownerEmail: workspace.notificationEmail,
+        members: team.members.map((member) => ({
+          userId: member.userId,
+          email: member.email,
+          createdAt: member.createdAt,
+        })),
+        // The invite id is its link; only the owner may see it.
+        invites:
+          role === "owner"
+            ? team.invites.map((invite) => ({
+                id: invite.id,
+                email: invite.email,
+                expiresAt: invite.expiresAt,
+              }))
+            : [],
+        seats: seats && Number.isFinite(seats.limit) ? seats : undefined,
+        teammatesNeedOwnPlan: teammatesNeedOwnPlan(workspace.billing),
+        currentUserId: userId,
+      }}
+      teamActions={{
+        invite: inviteTeammateAction,
+        revokeInvite: revokeTeammateInviteAction,
+        remove: removeTeammateAction,
+        leave: leaveWorkspaceAction,
+      }}
     />
   );
 }

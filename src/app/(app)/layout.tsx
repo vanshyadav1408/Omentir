@@ -6,7 +6,10 @@ import { noIndexRobots } from "@/app/seo";
 import AppDataPrefetch from "@/app/(app)/app-data-prefetch";
 import { SidebarCacheScope } from "@/app/use-sidebar-resource";
 import { WorkspaceTimeZoneProvider } from "@/app/workspace-time-zone";
-import { resolveActiveWorkspace, listOwnedWorkspaces } from "@/lib/server/active-workspace";
+import {
+  listSwitchableWorkspaces,
+  resolveActiveWorkspaceAccess,
+} from "@/lib/server/active-workspace";
 import { entitlementsFor } from "@/lib/server/entitlements";
 import { backfillWorkspaceFavicons } from "@/lib/server/workspace-favicons";
 import { isLocalMode } from "@/lib/runtime-mode";
@@ -30,26 +33,37 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // plan; plans without API access land on the page with the keys section
   // locked behind an upgrade prompt.
   let timeZone: string | undefined;
-  let workspaces: Array<{ id: string; name: string; faviconUrl?: string }> = [];
+  let workspaces: Array<{ id: string; name: string; faviconUrl?: string; shared?: boolean }> = [];
   let activeWorkspaceId = "";
   let canCreateWorkspace = false;
   if (userId) {
     try {
-      const [workspace, owned] = await Promise.all([
-        resolveActiveWorkspace(userId),
-        listOwnedWorkspaces(userId),
+      const [access, { owned, shared }] = await Promise.all([
+        resolveActiveWorkspaceAccess(userId),
+        listSwitchableWorkspaces(userId),
       ]);
+      const { workspace } = access;
       timeZone = workspace.timezone;
       activeWorkspaceId = workspace.id;
-      const entitlements = entitlementsFor(workspace);
+      // New workspaces are the signed-in person's own, so their own plan
+      // decides, not the plan of a workspace they were invited into.
+      const entitlements = entitlementsFor(access.role === "owner" ? workspace : access.primary);
       // An AppSumo license caps workspaces by tier; hide the create button at the cap.
       canCreateWorkspace =
         entitlements.subscriptionActive && owned.length < entitlements.limits.workspaces;
-      workspaces = owned.map((item) => ({
-        id: item.id,
-        name: workspaceDisplayName(item),
-        faviconUrl: item.faviconUrl,
-      }));
+      workspaces = [
+        ...owned.map((item) => ({
+          id: item.id,
+          name: workspaceDisplayName(item),
+          faviconUrl: item.faviconUrl,
+        })),
+        ...shared.map((item) => ({
+          id: item.id,
+          name: workspaceDisplayName(item),
+          faviconUrl: item.faviconUrl,
+          shared: true,
+        })),
+      ];
       const missingFavicons = owned.filter((item) => !item.faviconUrl);
       if (missingFavicons.length) {
         after(() => backfillWorkspaceFavicons(missingFavicons, 8));

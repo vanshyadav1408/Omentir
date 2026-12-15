@@ -7,7 +7,7 @@ import {
   saveSettingsAction,
   uploadProfileImageAction,
 } from "@/app/actions";
-import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
+import { resolveActiveWorkspaceAccess } from "@/lib/server/active-workspace";
 import { syncHostedWorkspaceBilling } from "@/lib/server/billing-sync";
 import { createPageMetadata } from "@/app/seo";
 import { isLocalMode } from "@/lib/runtime-mode";
@@ -48,9 +48,13 @@ export default async function SettingsPage() {
     throw new Error("Unauthorized");
   }
 
-  const [loadedWorkspace, user] = await Promise.all([resolveActiveWorkspace(userId), currentUser()]);
-  const workspace = await syncHostedWorkspaceBilling(loadedWorkspace);
-  const ownerWorkspace = await ownerWorkspaceForBilling(workspace);
+  const [access, user] = await Promise.all([resolveActiveWorkspaceAccess(userId), currentUser()]);
+  const teammate = access.role === "member";
+  // Billing syncs match Whop purchases to the signed-in person's email, so a
+  // teammate's sync runs on their own workspace, never on the owner's.
+  const ownWorkspace = await syncHostedWorkspaceBilling(access.role === "owner" ? access.workspace : access.primary);
+  const workspace = teammate ? access.workspace : ownWorkspace;
+  const ownerWorkspace = await ownerWorkspaceForBilling(ownWorkspace);
   const profile = (sessionClaims || {}) as SessionClaimsProfile;
   const userName =
     user?.fullName ||
@@ -78,8 +82,10 @@ export default async function SettingsPage() {
       deleteLinkedInDataAction={deleteLinkedInDataAction}
       deleteAccountAction={deleteOmentirAccountAction}
       subscriptionStillRenews={
-        billingRenewsOnWhop(workspace.billing) || billingRenewsOnWhop(ownerWorkspace.billing)
+        billingRenewsOnWhop(ownWorkspace.billing) || billingRenewsOnWhop(ownerWorkspace.billing)
       }
+      teammate={teammate}
+      accountBilling={ownWorkspace.billing}
       localMode={isLocalMode()}
       notificationsEnabled={
         !isLocalMode() || Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL)

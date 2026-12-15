@@ -83,6 +83,7 @@ export async function POST(request: NextRequest) {
 
     const account = await connectOwnLinkedInAccount({
       workspaceId: workspace.id,
+      connectedByUserId: guard.userId,
       cookieHeader: serializeCookies(outcome.cookies),
       userAgent,
       ...proxy,

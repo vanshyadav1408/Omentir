@@ -98,6 +98,7 @@ export async function POST(request: NextRequest) {
     await deletePendingLogin(loginId);
     const account = await connectOwnLinkedInAccount({
       workspaceId: pending.workspaceId,
+      connectedByUserId: guard.userId,
       cookieHeader: serializeCookies(outcome.cookies),
       userAgent: pending.userAgent,
       ...proxyIdentityOf(pending),

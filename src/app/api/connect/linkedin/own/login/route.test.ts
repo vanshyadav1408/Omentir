@@ -109,6 +109,7 @@ test("a direct sign-in connects through the same proxy session and returns no se
   expect(logins[0]).toMatchObject({ proxyPort: 8001, proxyCountry: "IN" });
   expect(connections).toEqual([{
     workspaceId: "owned-workspace",
+    connectedByUserId: "user-1",
     cookieHeader: 'li_at=AQED; JSESSIONID="ajax:1"',
     userAgent: input.userAgent,
     proxySessionId: logins[0].proxySessionId,

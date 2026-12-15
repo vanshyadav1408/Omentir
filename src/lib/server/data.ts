@@ -469,6 +469,8 @@ const WORKSPACE_SCOPED_COLLECTIONS = [
   "notificationLocks",
   "oauthCodes",
   "exclusions",
+  "workspaceInvites",
+  "workspaceMembers",
 ] as const;
 
 async function deleteDocsForWorkspace(collectionName: string, workspaceId: string) {
@@ -1160,6 +1162,8 @@ export async function saveLinkedInAccount(
   input: Pick<LinkedInAccount, "accountId" | "displayName" | "status"> & {
     avatarUrl?: string;
     ownSession?: OwnSession;
+    // Set on a fresh connect. Profile refreshes leave the stored value alone.
+    connectedByUserId?: string;
   },
 ) {
   const workspace = await workspaceForLinkedInAccountCap(workspaceId);
@@ -1193,6 +1197,7 @@ export async function saveLinkedInAccount(
     accountId: input.accountId,
     displayName: input.displayName,
     ...(input.avatarUrl ? { avatarUrl: input.avatarUrl } : {}),
+    ...(input.connectedByUserId ? { connectedByUserId: input.connectedByUserId } : {}),
     status: input.status,
     createdAt: existingAccount?.createdAt || timestamp,
     updatedAt: timestamp,

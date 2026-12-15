@@ -25,6 +25,8 @@ export type WorkspaceSwitcherItem = {
   id: string;
   name: string;
   faviconUrl?: string;
+  // Someone else's workspace this person was invited into.
+  shared?: boolean;
 };
 
 export function WorkspaceAvatar({
@@ -302,6 +304,11 @@ export default function WorkspaceSwitcher({
                   <span className="m3-menu-item__leading">
                     <WorkspaceAvatar name={name} faviconUrl={workspace.faviconUrl} />
                     <span className="m3-menu-item__label truncate">{name}</span>
+                    {workspace.shared ? (
+                      <span className="shrink-0 text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                        Shared
+                      </span>
+                    ) : null}
                   </span>
                   {selected ? (
                     <span className="m3-menu-item__check material-symbols-outlined" aria-hidden="true">

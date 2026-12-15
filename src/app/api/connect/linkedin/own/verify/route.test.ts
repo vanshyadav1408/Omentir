@@ -89,7 +89,7 @@ test("the right code connects with the stored session details and clears the pen
   expect(submissions[0]).toMatchObject({ code: "123456", challenge, proxySessionId: "0123456789abcdef", userAgent: "Mozilla/5.0 test" });
   expect(deleted).toEqual([LOGIN_ID]);
   expect(connections).toEqual([{
-    workspaceId: "owned-workspace", cookieHeader: 'li_at=AQED; JSESSIONID="ajax:1"', userAgent: "Mozilla/5.0 test",
+    workspaceId: "owned-workspace", connectedByUserId: "user-1", cookieHeader: 'li_at=AQED; JSESSIONID="ajax:1"', userAgent: "Mozilla/5.0 test",
     proxySessionId: "0123456789abcdef", timezone: "Asia/Kolkata",
   }]);
 });
