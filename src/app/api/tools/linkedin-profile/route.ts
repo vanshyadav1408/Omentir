@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { analyzePublicLinkedInProfile } from "@/lib/server/gemini";
+import { analyzePublicLinkedInProfile } from "@/lib/server/ai";
 import { fetchPublicLinkedInProfileDraft } from "@/lib/server/exa-linkedin-profile";
 import { ExaSearchError } from "@/lib/server/exa-people-search";
 import { rateLimitRequestShared, requestSource } from "@/lib/request-rate-limit";

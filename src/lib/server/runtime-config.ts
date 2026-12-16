@@ -125,6 +125,8 @@ export function validateRuntimeConfig(env: NodeJS.ProcessEnv = process.env) {
   if (serviceAccount.project_id !== env.FIREBASE_PROJECT_ID) {
     throw new Error("[config] FIREBASE_PROJECT_ID must match the service account project_id.");
   }
+  requiredSecret(env, "ANTHROPIC_API_KEY");
+  // Web search runs on Gemini: an API key, or Vertex through the service account.
   if (env.GEMINI_API_KEY?.trim()) {
     rejectPlaceholder(env.GEMINI_API_KEY, "GEMINI_API_KEY");
   } else {

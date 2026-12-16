@@ -132,7 +132,7 @@ Additional login hardening that matters for operators:
 2. Deploy the required indexes with `firebase deploy --only firestore:indexes`, or create the indexes from Firestore error links. The source is `firestore.indexes.json`.
    - Also deploy `firebase deploy --only firestore:rules`. Omentir reaches Firestore only through the server-side Admin SDK, so the shipped `firestore.rules` denies all direct browser/client access. Keep it deployed — it stops anyone from reading or writing your data with a leaked project ID or web API key.
 3. For production, get a sticky residential proxy that accepts a per-session username (`LINKEDIN_PROXY_URL`). `bun run dev` on your own machine works without one. There is no LinkedIn API vendor to sign up for. LinkedIn can restrict automated accounts.
-4. Create a Gemini API key. For Vertex instead, set `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, and `GOOGLE_APPLICATION_CREDENTIALS_JSON`, enable Vertex AI, and grant the service account Vertex AI User. Set `GEMINI_MODEL` either way; there is no default in code.
+4. Create an Anthropic API key at `platform.claude.com` and set `CLAUDE_MODEL` (for example `claude-haiku-5-5`). Claude writes messages, scores, and classifies. Web search runs on Gemini: create a Gemini API key, or for Vertex set `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, and `GOOGLE_APPLICATION_CREDENTIALS_JSON`, enable Vertex AI, and grant the service account Vertex AI User. Set `GEMINI_MODEL` either way. Neither model has a default in code.
 5. Create a Typesafe API key at `console.typesafe.ai/keys`. Typesafe's Jev model decides whether a discovered lead qualifies. Without the key every discovered lead is skipped.
 
 ### 2. Configure
@@ -157,9 +157,11 @@ Copy `.env.example` to `.env`. Required local settings are validated at server s
 | `LINKEDIN_PROXY_MONTHLY_BUDGET_USD` | shared | no | Most Omentir may spend on bought static IPs per month. Without it nothing is bought |
 | `LINKEDIN_PROXY_SPARES` | shared | no | Free static IPs kept ready for new accounts (default 2) |
 | `LINKEDIN_BROWSER_PATH` | shared | no | Path to a Chrome or Chromium binary for LinkedIn sign-in. Only needed outside Docker when the browser is not in a usual install path |
-| `GEMINI_API_KEY` | local/simple | yes | Gemini Developer API path |
+| `ANTHROPIC_API_KEY` | shared | yes | Required for AI features; local mode refuses to start without it |
+| `CLAUDE_MODEL` | shared | no | Required for AI features. The model comes only from this setting |
+| `GEMINI_API_KEY` | local/simple | yes | Gemini Developer API path, for web search |
 | Vertex variables | shared/advanced | yes | Alternative to `GEMINI_API_KEY` |
-| `GEMINI_MODEL` | shared | no | Required for AI features. The model comes only from this setting |
+| `GEMINI_MODEL` | shared | no | Required for web search. The search model comes only from this setting |
 | `TYPESAFE_API_KEY` | shared | yes | Lead scoring. Without it every discovered lead is skipped |
 | `CRON_SECRET` | shared | yes | Required unless automation is disabled; used by the built-in scheduler and job routes |
 | `ENABLE_LIVE_AUTOMATION` | local | no | Live sends remain off unless exactly `true` |

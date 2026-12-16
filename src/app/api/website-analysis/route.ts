@@ -10,7 +10,7 @@ import {
 } from "@/lib/server/data";
 import { resolveActiveWorkspaceAccess } from "@/lib/server/active-workspace";
 import { resolveWebsiteFavicon } from "@/lib/server/website-favicon";
-import { analyzeWebsiteOrSearch } from "@/lib/server/gemini";
+import { analyzeWebsiteOrSearch } from "@/lib/server/ai";
 import { rateLimitRequestShared } from "@/lib/request-rate-limit";
 import { readJsonBody, RequestBodyTooLargeError } from "@/lib/server/request-body";
 

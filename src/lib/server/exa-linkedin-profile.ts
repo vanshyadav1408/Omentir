@@ -9,7 +9,7 @@ import {
   profileDraftHasContent,
   type LinkedInProfileDraft,
 } from "@/lib/linkedin-profile-tool";
-import { extractPublicLinkedInProfileFromSearch } from "./gemini";
+import { extractPublicLinkedInProfileFromSearch } from "./ai";
 import { ExaSearchError } from "./exa-people-search";
 
 const EXA_SEARCH_URL = "https://api.exa.ai/search";

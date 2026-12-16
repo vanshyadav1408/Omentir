@@ -9,6 +9,7 @@ const localEnv: NodeJS.ProcessEnv = {
   APP_BASE_URL: "http://localhost:3000",
   FIREBASE_PROJECT_ID: "test-project",
   FIREBASE_SERVICE_ACCOUNT_KEY: JSON.stringify({ project_id: "test-project", client_email: "test@example.com", private_key: "test" }),
+  ANTHROPIC_API_KEY: "anthropic-test-key",
   GEMINI_API_KEY: "gemini-test-key",
   AUTOMATION_DISABLED: "true",
   LINKEDIN_SESSION_KEY: Buffer.alloc(32, 7).toString("base64"),

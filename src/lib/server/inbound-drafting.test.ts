@@ -37,7 +37,7 @@ mock.module("./data", () => ({
   updateEnrollment: async () => undefined,
   updateLead,
 }));
-mock.module("./gemini", () => ({ classifyReplyIntent: async () => ({}), draftCampaignMessage: async () => "" }));
+mock.module("./ai", () => ({ classifyReplyIntent: async () => ({}), draftCampaignMessage: async () => "" }));
 mock.module("./email", () => ({
   emailWasSkipped: () => false,
   sendInterestedLeadNotification: async () => ({}),

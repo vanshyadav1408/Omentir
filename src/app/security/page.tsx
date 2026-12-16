@@ -235,14 +235,21 @@ const sections: LegalSection[] = [
     title: "AI and your data",
     paragraphs: [
       <>
-        Omentir uses Google&apos;s Gemini models through Vertex AI on Google
-        Cloud, not a consumer chat app. Google&apos;s Cloud terms say it does not
-        use customer data to train its models without permission. Omentir does
-        not train any models on your data.
+        Omentir uses two AI services, and neither is a consumer chat app.
+        Anthropic&apos;s Claude models, through Anthropic&apos;s business API,
+        write messages and read replies. Google&apos;s Gemini models, through
+        Vertex AI on Google Cloud, run the web searches. Anthropic&apos;s
+        commercial terms say it does not train its models on customer data sent
+        through the API. Google&apos;s Cloud terms say it does not use customer
+        data to train its models without permission. Omentir does not train any
+        models on your data.
       </>,
       <>
         The AI reads your website, product notes, lead profiles, and
-        conversation history so it can score leads and draft messages.
+        conversation history so it can score leads and draft messages. A web
+        search sends Google your product details, your agent&apos;s targeting,
+        and the website or profile address being looked up. It does not include
+        your conversations.
       </>,
     ],
   },
@@ -294,8 +301,13 @@ const sections: LegalSection[] = [
         and you pick your own IP provider.
       </>,
       <>
-        Google Cloud hosts the app server and database and runs the AI models.
-        It holds all workspace data.
+        Google Cloud hosts the app server and database, and its Gemini models
+        run the web searches. It holds all workspace data.
+      </>,
+      <>
+        Anthropic runs the AI models that write messages and read replies. It
+        receives the text each request needs, such as your product notes, lead
+        profiles, and conversations.
       </>,
       <>Clerk handles sign-in for Omentir accounts. It holds your name, email, and login sessions.</>,
       <>Whop runs checkout and billing. It holds your email and payment details.</>,

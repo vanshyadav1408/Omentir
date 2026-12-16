@@ -897,7 +897,7 @@ export default function AgentSetup({
   );
   // Conversational is the default for NEW agents and for resume-at-plan-limit
   // (no campaign yet). Existing campaigns keep their stored tone; campaigns
-  // with none stored keep professional, which is the voice Gemini already uses
+  // with none stored keep professional, which is the voice the model already uses
   // when messageTone is missing.
   const [messageTone, setMessageTone] = useState<AgentMessageTone>(outreachDefaults.messageTone);
   const [excludeFirstDegree, setExcludeFirstDegree] = useState(true);

@@ -103,7 +103,7 @@ const localServicePrefixes = [
   "/api/oauth/register",
   "/api/oauth/token",
   "/api/jobs/automation-tick",
-  "/api/jobs/gemini-diagnostics",
+  "/api/jobs/ai-diagnostics",
   "/api/webhooks/clerk",
   "/api/webhooks/whop",
   "/api/webhooks/sanity",

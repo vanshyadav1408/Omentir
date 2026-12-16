@@ -403,7 +403,7 @@ export type CampaignStep =
       type: "connect";
       includeNote: boolean;
       noteTemplate: string;
-      // AI outreach: Gemini writes a note for each lead at send time instead
+      // AI outreach: the model writes a note for each lead at send time instead
       // of rendering noteTemplate. Unset means a bare invite on AI steps.
       aiNote?: boolean;
     }

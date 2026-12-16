@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { runGeminiDiagnostics } from "@/lib/server/gemini";
+import { runAIDiagnostics } from "@/lib/server/ai";
 import { bearerOrHeaderSecretMatches } from "@/lib/local-session";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ function isAuthorized(request: NextRequest) {
  * uses, then times a plain call, a search-grounded call, and both lead-preview
  * passes. Secret-protected because it spends real model calls.
  *
- *   curl -H "x-cron-secret: $CRON_SECRET" https://<host>/api/jobs/gemini-diagnostics
+ *   curl -H "x-cron-secret: $CRON_SECRET" https://<host>/api/jobs/ai-diagnostics
  */
 export async function GET(request: NextRequest) {
   if (!isAuthorized(request)) {
@@ -30,11 +30,11 @@ export async function GET(request: NextRequest) {
 
   const startedAt = Date.now();
   try {
-    const diagnostics = await runGeminiDiagnostics();
+    const diagnostics = await runAIDiagnostics();
     return NextResponse.json({ ok: true, ms: Date.now() - startedAt, ...diagnostics });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Diagnostics failed.";
-    console.error("[gemini-diagnostics] failed:", message);
+    console.error("[ai-diagnostics] failed:", message);
     return NextResponse.json({ ok: false, ms: Date.now() - startedAt, error: message }, { status: 500 });
   }
 }

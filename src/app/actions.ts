@@ -90,7 +90,7 @@ import {
 } from "@/lib/posthog-onboarding";
 import { executeScheduledActionNow } from "@/lib/server/automation";
 import { getLeadOutreach, saveScheduledMessageEdit } from "@/lib/server/scheduled-actions";
-import { analyzeWebsiteOrSearch, draftAgentSetupWithGemini } from "@/lib/server/gemini";
+import { analyzeWebsiteOrSearch, draftAgentSetup } from "@/lib/server/ai";
 import { hasActiveSubscription, requireActiveSubscription } from "@/lib/server/subscription";
 import {
   APPSUMO_CLAIM_COOKIE,
@@ -1655,7 +1655,7 @@ async function draftAgentSetupActionImpl() {
   const workspace = await requireWorkspace();
   const profile = await getProductProfile(workspace.id);
 
-  return draftAgentSetupWithGemini(profile);
+  return draftAgentSetup(profile);
 }
 
 export async function draftAgentSetupAction(...args: Parameters<typeof draftAgentSetupActionImpl>) {

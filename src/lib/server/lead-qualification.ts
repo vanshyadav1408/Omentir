@@ -3,7 +3,7 @@ import "server-only";
 import { createHash } from "crypto";
 import { consumeDailyQuota } from "./data";
 import { claimWorkspaceLead } from "./workspace-lead-history";
-import { expandedTargetTitles, matchesTargetTitle } from "./gemini";
+import { expandedTargetTitles, matchesTargetTitle } from "./ai";
 import {
   buildLeadFitQuestions,
   leadFitFromAnswers,
@@ -12,7 +12,7 @@ import {
 } from "./lead-fit";
 import type { Agent, Lead, ProductProfile } from "./types";
 
-// Lead qualification runs on Typesafe's Jev decision model. Gemini only writes
+// Lead qualification runs on Typesafe's Jev decision model. Claude only writes
 // messages; it has no say in whether a lead is eligible.
 const TYPESAFE_URL = "https://api.typesafe.ai/v1/systemone";
 const JEV_MODEL = "jev-latest";

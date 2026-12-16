@@ -34,7 +34,7 @@ import {
   ownedWorkspacesVisibleInLocalMode,
   summarizeOwnedWorkspaces,
 } from "@/lib/agent-workspace-switch";
-import { analyzeWebsiteOrSearch, draftAgentSetupWithGemini } from "./gemini";
+import { analyzeWebsiteOrSearch, draftAgentSetup } from "./ai";
 import { parseLinkedInLeadCsv } from "@/lib/linkedin-csv";
 import { buildLeadsCsv } from "@/lib/leads-csv";
 import { normalizeLinkedInProfileUrl } from "./firebase";
@@ -152,7 +152,7 @@ async function requireOwnedInboxAccount(context: AgentApiContext, accountId?: st
 
 export async function draftAgentSetupResource(context: AgentApiContext) {
   const profile = await getProductProfile(context.workspace.id);
-  return { draft: await draftAgentSetupWithGemini(profile) };
+  return { draft: await draftAgentSetup(profile) };
 }
 
 export async function analyzeWebsiteResource(context: AgentApiContext, payload: unknown) {

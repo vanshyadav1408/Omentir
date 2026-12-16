@@ -27,7 +27,7 @@ beforeEach(() => {
 function request(generate: () => Promise<number>) {
   return {
     workspaceId: "workspace-a",
-    provider: "gemini-test",
+    provider: "ai-test",
     request: { title: "Engineer", rubric: "v1" },
     ttlMs: 60_000,
     generate,

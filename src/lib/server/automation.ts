@@ -78,7 +78,7 @@ import {
   draftConnectionNote,
   MAX_AI_SEQUENCE_MESSAGES,
   normalizeAgentSearch,
-} from "./gemini";
+} from "./ai";
 import {
   DAILY_LEAD_FILTER_LIMIT,
   LeadFilterCapReached,
@@ -1409,7 +1409,7 @@ async function runEnrollment(
       }
     }
     // Drafted only once this invite is certain to go out, so a lost claim or a
-    // cooldown park never spends a Gemini call. A failed draft (thin profile,
+    // cooldown park never spends a model call. A failed draft (thin profile,
     // every candidate rejected) sends a bare invite instead of holding the lead.
     if (step.aiNote) {
       try {
@@ -1601,7 +1601,7 @@ async function runEnrollment(
   if (written) {
     body = written.text;
   } else {
-    // Dedicated Gemini call per message per lead, with everything it needs:
+    // Dedicated model call per message per lead, with everything it needs:
     // which message of the sequence this is (each stage has its own intent),
     // the campaign's goal and tone, and the recent transcript already exchanged
     // with this person, so follow-ups build on the first message instead of

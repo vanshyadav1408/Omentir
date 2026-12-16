@@ -12,7 +12,7 @@ export const NEW_AGENT_MESSAGE_TONE: AgentMessageTone = "conversational";
 // narrower window on save.
 export const EXISTING_AGENT_SEND_WINDOW_FALLBACK: SendWindow = "always";
 
-// Gemini already treats a missing campaign tone as professional. Showing
+// The model already treats a missing campaign tone as professional. Showing
 // conversational on edit would change that voice if the form is saved.
 export const EXISTING_AGENT_MESSAGE_TONE_FALLBACK: AgentMessageTone = "professional";
 

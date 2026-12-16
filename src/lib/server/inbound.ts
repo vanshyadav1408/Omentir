@@ -32,7 +32,7 @@ import { findNextScheduledStepIndex } from "./campaign-sequence";
 import { sendWindowTimeZoneForLead } from "./lead-time-zone";
 import { nextAiReplyAt } from "./send-schedule";
 import { capturePostHogEvent } from "@/lib/posthog-server";
-import { classifyReplyIntent, draftCampaignMessage, type ReplyIntentClassification } from "./gemini";
+import { classifyReplyIntent, draftCampaignMessage, type ReplyIntentClassification } from "./ai";
 import { abVariantFor, writtenSequenceMessage } from "./outreach-rules";
 import { enrollmentSenderId } from "@/lib/sender-rotation";
 import { findMigratedMessage, MIGRATED_REPLY_WINDOW } from "./migrated-message-match";
@@ -257,7 +257,7 @@ async function planFirstAvailableSlot(input: {
 
 // Records an accepted connection request on one enrollment: store the
 // acceptance and start the configured post-acceptance wait before calling
-// Gemini - a drafting/provider failure must never lose the primary acceptance
+// the model - a drafting/provider failure must never lose the primary acceptance
 // signal or shift the user's timer.
 export async function applyConnectionAccepted(input: {
   workspaceId: string;
@@ -534,7 +534,7 @@ export type InboundPersistResult =
     };
 
 // Store the reply, flip outreach, arm or stop enrollments, and send the
-// handoff email before Gemini runs. Classification used to sit on this path
+// handoff email before the model runs. Classification used to sit on this path
 // and delayed /leads, Messages, and reply emails by tens of seconds, then
 // the webhook timed out and the 45-minute sync became the real pipeline.
 export async function persistInboundReply(

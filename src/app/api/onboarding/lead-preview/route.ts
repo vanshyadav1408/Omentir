@@ -1,7 +1,7 @@
 import { auth } from "@/lib/server/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
-import { findPreviewLeadsWithGemini } from "@/lib/server/gemini";
+import { findPreviewLeads } from "@/lib/server/ai";
 import { rateLimitRequestShared } from "@/lib/request-rate-limit";
 import { readJsonBody, RequestBodyTooLargeError } from "@/lib/server/request-body";
 
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
 
   // Step 2 is the only caller, so a workspace that has finished onboarding has
   // no legitimate reason to hit this. Without the check a completed user can
-  // keep replaying the endpoint and burning search-grounded Gemini calls.
+  // keep replaying the endpoint and burning web-search model calls.
   const workspace = await resolveActiveWorkspace(userId);
   if (workspace.onboarding) {
     return NextResponse.json({ error: "Onboarding is already complete." }, { status: 403 });
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
   const mode = body.mode === "fast" ? "fast" : body.mode === "search" ? "search" : "auto";
 
   try {
-    const { leads, source } = await findPreviewLeadsWithGemini(
+    const { leads, source } = await findPreviewLeads(
       {
         websiteUrl,
         productOverview,

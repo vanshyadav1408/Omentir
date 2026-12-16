@@ -25,7 +25,7 @@ import {
   findGroundedAgentCandidates,
   matchesTargetTitle,
   planPeopleSearch,
-} from "./gemini";
+} from "./ai";
 import {
   LeadFilterCapReached,
   scoreLeadForProduct,
@@ -98,7 +98,7 @@ const DEFAULT_MAX_ENRICHMENTS_PER_RUN = 500;
 const PEOPLE_ENGINE_RUN_MS = 15 * 60 * 1000;
 const STOP_BUFFER_MS = 15 * 1000;
 // Leave this much of the run for enrichment + scoring. Collecting 200
-// candidates and then timing out during the first dozen Gemini calls is how
+// candidates and then timing out during the first dozen model calls is how
 // agents logged "20 new leads" against a 75 target.
 const QUALIFY_RESERVE_MS = 8 * 60 * 1000;
 // Competitor/founder pages: pull enough recent posts that product launches and
@@ -1336,7 +1336,7 @@ export async function runPeopleEngineForAgent(input: {
   );
   // *2, not *3: the extra hundred candidates were never scored because
   // collection ate the 15-minute budget. A smaller pool that actually reaches
-  // Gemini is what fills the daily target.
+  // scoring is what fills the daily target.
   const candidatePoolTarget = Math.max(qualifiedLeadTarget * 2, 24);
   const locationSlot = input.locationSlot ?? 0;
 
