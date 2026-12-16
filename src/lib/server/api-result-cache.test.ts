@@ -64,7 +64,7 @@ describe("cachedApiResult", () => {
     expect(generate).toHaveBeenCalledTimes(2);
   });
 
-  test("empty discovery results are retried so a temporary lack of results cannot stall discovery", async () => {
+  test("a result the caller rejects is never stored: the next request asks the provider again", async () => {
     const generate = mock(async () => 0);
     const input = request(generate);
     await cachedApiResult(input);
