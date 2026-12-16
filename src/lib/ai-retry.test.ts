@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, test } from "bun:test";
-import { isRetryableSearchError, isTransientAIError } from "./ai-retry";
+import { isTransientAIError } from "./ai-retry";
 
 describe("isTransientAIError", () => {
   test("does not retry a timed-out call, so the people engine falls back instead of burning a second minute", () => {
@@ -23,19 +23,5 @@ describe("isTransientAIError", () => {
     expect(
       isTransientAIError(Anthropic.APIError.generate(401, undefined, "invalid x-api-key", new Headers())),
     ).toBe(false);
-  });
-});
-
-describe("isRetryableSearchError", () => {
-  test("does not retry a Vertex googleSearch deadline so the people engine can fall back instead of burning a second minute", () => {
-    expect(
-      isRetryableSearchError(
-        '{"error":{"code":504,"message":"Deadline expired before operation could complete.","status":"DEADLINE_EXCEEDED"}}',
-      ),
-    ).toBe(false);
-  });
-
-  test("retries quota so a brief 429 can still produce grounded candidates", () => {
-    expect(isRetryableSearchError("429 RESOURCE_EXHAUSTED")).toBe(true);
   });
 });

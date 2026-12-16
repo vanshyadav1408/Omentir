@@ -11,16 +11,3 @@ export function isTransientAIError(error: unknown) {
   if (error instanceof Anthropic.RateLimitError) return true;
   return error instanceof Anthropic.APIError && typeof error.status === "number" && error.status >= 500;
 }
-
-/**
- * Gemini search: Vertex googleSearch often dies with 504 DEADLINE_EXCEEDED.
- * Retrying that same heavy request spends another minute and fails the same
- * way. Rate limits are the only retry that can still produce grounded
- * candidates.
- */
-export function isRetryableSearchError(message: string) {
-  if (/504|DEADLINE_EXCEEDED|deadline expired|timeout|abort/i.test(message)) {
-    return false;
-  }
-  return /429|quota|rate|resource_exhausted|temporar/i.test(message);
-}

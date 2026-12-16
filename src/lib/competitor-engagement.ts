@@ -449,7 +449,6 @@ export function isLocationScopedPeopleSignal(signal: {
 }) {
   if (signal.signalType === "profile_search") return true;
   if (signal.signalType !== "keyword_search") return false;
-  if (signal.signalSource === "Grounded exact-agent web search") return false;
   if (signal.signalSource.endsWith("authored post")) return false;
   return true;
 }
@@ -488,7 +487,6 @@ export function discoverySignalPriority(signal: {
   signalSource: string;
 }) {
   if (signal.signalSource.startsWith("LinkedIn companies with ")) return 50;
-  if (signal.signalSource === "Grounded exact-agent web search") return 25;
   if (signal.signalType === "profile_search") return 20;
   if (isLocationScopedPeopleSignal(signal)) return 18;
   if (signal.signalSource.endsWith("authored post")) return 2;

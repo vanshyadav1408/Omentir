@@ -22,7 +22,6 @@ import { isAnonymousLinkedInProfile } from "./outreach-rules";
 import {
   balanceTitleSeniority,
   expandedTargetTitles,
-  findGroundedAgentCandidates,
   matchesTargetTitle,
   planPeopleSearch,
 } from "./ai";
@@ -965,19 +964,6 @@ async function collectFromRolePostAuthors(input: {
   return added;
 }
 
-function namesAlign(claimed: string | undefined, resolved: string | undefined) {
-  const tokens = (value: string | undefined) =>
-    String(value || "")
-      .toLowerCase()
-      .replace(/[^a-z\s]/g, " ")
-      .split(/\s+/)
-      .filter((part) => part.length > 1 && !["linkedin", "member"].includes(part));
-  const left = tokens(claimed);
-  const right = tokens(resolved);
-  if (!left.length || !right.length) return false;
-  return left.some((part) => right.includes(part));
-}
-
 async function collectFromCompanyFilteredSearch(input: {
   agent: Agent;
   account: LinkedInAccount;
@@ -1141,7 +1127,6 @@ function primarySignal(candidate: Candidate) {
   return candidate.signals.reduce<ObservedSignal | undefined>(
     (best, signal) => {
       const strength = (value: ObservedSignal) => {
-        if (value.signalSource.startsWith("Grounded ")) return 10;
         if (
           value.signalType === "post_comment" &&
           (value.signalSource.startsWith("competitor ") ||
@@ -1169,7 +1154,6 @@ function primarySignal(candidate: Candidate) {
 }
 
 function directSignalEvidence(signal: ObservedSignal) {
-  if (signal.signalSource.startsWith("Grounded ")) return signal.signalText;
   if (
     signal.signalType === "keyword_search" &&
     signal.signalSource.endsWith("authored post")
@@ -1513,7 +1497,7 @@ export async function runPeopleEngineForAgent(input: {
       message:
         `Agent ${input.agent.id}: people search returned 0 profiles across title/keyword sources` +
         `${targetLocations.length ? ` (locations: ${targetLocations.join(", ")})` : ""}. ` +
-        `Trying title-matched post authors, then grounded/company sources.`,
+        `Trying title-matched post authors, then company sources.`,
     }).catch((error) => {
       console.error("[people-engine] failed to log empty people search:", error);
     });
@@ -1581,29 +1565,6 @@ export async function runPeopleEngineForAgent(input: {
       } catch (error) {
         await logSourceError(input.agent, `steal keyword "${query}"`, error);
       }
-    }
-  }
-
-  // Provider people results can be plentiful but noisy. Grounded search is an
-  // independent exact-match source, so broad LinkedIn results must not suppress
-  // it. Its evidence is still checked by the same deterministic and model gates.
-  // Steal-customers agents stay on competitor post comments only.
-  if (!stealOnly && shouldKeepCollecting()) {
-    const groundedCandidates = await findGroundedAgentCandidates(
-      input.agent,
-      15,
-      input.profile,
-    );
-    for (const lead of groundedCandidates) {
-      addObservedSignal(candidates, {
-        lead,
-        signalType: "keyword_search",
-        signalSource: "Grounded exact-agent web search",
-        signalText: lead.evidence,
-        signalUrl: lead.evidenceUrl || lead.linkedInUrl,
-        signalObservedAt: nowIso(),
-        leadReason: "Matched every agent requirement in grounded web search",
-      });
     }
   }
 
@@ -1725,48 +1686,6 @@ export async function runPeopleEngineForAgent(input: {
       continue;
     }
 
-    const hasGroundedEvidence = candidate.signals.some(
-      (signal) => signal.signalSource.startsWith("Grounded "),
-    );
-    let preEnrichedGroundedIdentity = false;
-    if (hasGroundedEvidence && !candidate.lead.providerProfileId) {
-      if (enrichments >= enrichmentLimit) continue;
-      enrichments += 1;
-      const claimedName = candidate.lead.name;
-      try {
-        candidate.lead = await enrichLinkedInLead(input.account, candidate.lead);
-      } catch (error) {
-        console.error(
-          "[people-engine] grounded identity resolution failed:",
-          error instanceof Error ? error.message : error,
-        );
-        activityUnverifiable += 1;
-        continue;
-      }
-      if (!candidate.lead.providerProfileId || isAnonymousLinkedInProfile(candidate.lead)) {
-        anonymousDropped += 1;
-        continue;
-      }
-      if (claimedName && candidate.lead.name && !namesAlign(claimedName, candidate.lead.name)) {
-        anonymousDropped += 1;
-        continue;
-      }
-      if (
-        !stealOnly &&
-        matchTitles.length &&
-        candidate.lead.title &&
-        !matchesTargetTitle(candidate.lead.title, matchTitles, roleVocabulary)
-      ) {
-        titleFiltered += 1;
-        continue;
-      }
-      if (failsLocationGate(candidate.lead.location, targetLocations, candidate.signals)) {
-        outOfRegionCandidates += 1;
-        continue;
-      }
-      preEnrichedGroundedIdentity = true;
-    }
-
     // Recent engagement remains valuable evidence and is persisted when the
     // source supplies it. Cold people-search results must not be discarded
     // merely because the profile has no public post in the last 30 days:
@@ -1793,49 +1712,23 @@ export async function runPeopleEngineForAgent(input: {
     // Signals above are already persisted; bound the costly part (live profile
     // views) so a high-candidate run can't rack up account-risking view counts.
     let enrichedLead: Partial<Lead>;
-    if (preEnrichedGroundedIdentity) {
-      enrichedLead = candidate.lead;
-    } else {
-      if (enrichments >= enrichmentLimit) continue;
-      enrichments += 1;
-      try {
-        enrichedLead = await enrichLinkedInLead(input.account, candidate.lead);
-      } catch (error) {
-        // Provider blips on one profile must not fail the whole agent run.
-        console.error(
-          "[people-engine] enrich failed:",
-          error instanceof Error ? error.message : error,
-        );
-        continue;
-      }
+    if (enrichments >= enrichmentLimit) continue;
+    enrichments += 1;
+    try {
+      enrichedLead = await enrichLinkedInLead(input.account, candidate.lead);
+    } catch (error) {
+      // Provider blips on one profile must not fail the whole agent run.
+      console.error(
+        "[people-engine] enrich failed:",
+        error instanceof Error ? error.message : error,
+      );
+      continue;
     }
     if (activity) {
       enrichedLead = applyLinkedInActivity(enrichedLead, activity, []);
     }
 
-    // Grounded web search can verify role and employer context, but a model can
-    // still return a plausible-looking LinkedIn slug. Require LinkedIn to resolve
-    // that profile to a provider identity before the lead becomes contactable.
-    if (hasGroundedEvidence && !enrichedLead.providerProfileId) {
-      anonymousDropped += 1;
-      continue;
-    }
-
-    // Wrong-slug grounded hits often resolve to a different person. Drop when
-    // the live profile name does not overlap the claimed candidate name.
-    if (
-      hasGroundedEvidence &&
-      candidate.lead.name &&
-      enrichedLead.name &&
-      !namesAlign(candidate.lead.name, enrichedLead.name)
-    ) {
-      anonymousDropped += 1;
-      continue;
-    }
-
-    // After live enrichment, re-check the current role against the agent titles
-    // so a wrong slug that still returned some profile cannot pass on the
-    // model-claimed title alone.
+    // After live enrichment, re-check the current role against the agent titles.
     if (
       !stealOnly &&
       matchTitles.length &&
