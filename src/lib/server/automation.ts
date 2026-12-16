@@ -7,9 +7,8 @@ import {
   acquireTickLock,
   releaseTickLock,
   renewTickLock,
-  getActiveCampaigns,
-  getCampaignsForProviderSync,
   getAgent,
+  getCampaignsForProviderSync,
   getDueAgents,
   getDueEnrollments,
   getDueReplyEnrollments,
@@ -44,15 +43,22 @@ import {
   planActionSlots,
   type SchedulingContext,
   enrollNewLeadsInCampaign,
+  getEnrollmentSyncState,
+  saveEnrollmentSyncState,
   leadDocId,
+  listAgentsForWorkspaces,
   listAutomationRuns,
   listCampaigns,
+  listCampaignsForWorkspaces,
   listConnectionSentEnrollments,
   listExpiredInviteEnrollments,
   listLastActionTimes,
   listLeadEnrollments,
   listLeads,
+  listLeadsUpdatedSince,
   loadWorkspaceLeadRejections,
+  listSubscribedWorkspaces,
+  listWorkspaceIdsSharingLinkedIn,
   listWorkspaces,
   listAllLinkedInAccounts,
   clearInviteLimitSignals,
@@ -70,6 +76,13 @@ import {
   updateLead,
   upsertLead,
 } from "./data";
+import {
+  changedLeadsSince,
+  enrollmentRetryAt,
+  enrollmentWorkspaceKey,
+  isFullEnrollmentSyncDue,
+  leadsToCheckForCampaign,
+} from "./enrollment-sync";
 import { findNextScheduledStepIndex } from "./campaign-sequence";
 import { resolveBookingLink } from "@/lib/scheduling-link";
 import {
@@ -90,6 +103,7 @@ import {
   applyConnectionAccepted,
   draftUpcomingMessagePreview,
   findLeadForInboundEvent,
+  newInboundLeadCache,
   processInboundMessage,
   refreshLeadProfileForDrafting,
 } from "./inbound";
@@ -1869,26 +1883,84 @@ export async function executeScheduledActionNow(workspaceId: string, enrollmentI
 // Pulls leads discovered after a campaign was created into that campaign so
 // they get contacted too. New enrollments are queued for "now", so they're
 // picked up by getDueEnrollments in this same tick.
-async function syncNewEnrollments(mode: AutomationSafetyMode, outreachOff: Set<string>) {
+// `campaigns` is every campaign of the paying workspaces, whatever its status.
+// Only the active ones are synced; the rest still count toward the workspace
+// key, so resuming or deleting one triggers a full read of that workspace.
+async function syncNewEnrollments(
+  mode: AutomationSafetyMode,
+  outreachOff: Set<string>,
+  campaigns: Campaign[],
+) {
   let newlyEnrolled = 0;
-  const campaigns = await getActiveCampaigns();
+  const toSync: Campaign[] = [];
 
   for (const campaign of campaigns) {
+    if (campaign.status !== "active") continue;
+    // Outreach switched off in Settings: nobody new is queued, so the send
+    // times planned at enrollment are not all stale when it comes back on.
+    if (outreachOff.has(campaign.workspaceId)) continue;
+    if (mode.dryRun || isWorkspaceAutomationPaused(mode, campaign.workspaceId)) {
+      await safeLogAutomationRun({
+        workspaceId: campaign.workspaceId,
+        kind: "campaign",
+        status: "completed",
+        message: `${mode.dryRun ? "DRY RUN would sync" : "Skipped"} new enrollments for ${campaign.id}.`,
+      });
+      continue;
+    }
+    toSync.push(campaign);
+  }
+  // Nothing synced means nothing recorded: the cursor stays where it was, so
+  // leads that change in the meantime are still picked up afterwards.
+  if (!toSync.length) return newlyEnrolled;
+
+  const state = await getEnrollmentSyncState();
+  const startedAt = new Date().toISOString();
+  const fullSyncDue = isFullEnrollmentSyncDue(state);
+  const workspaceIds = [...new Set(toSync.map((campaign) => campaign.workspaceId))];
+  const [agents, changedLeads] = await Promise.all([
+    listAgentsForWorkspaces(workspaceIds),
+    fullSyncDue || !state.cursorAt ? [] : listLeadsUpdatedSince(changedLeadsSince(state.cursorAt)),
+  ]);
+  // Only workspaces synced in this run keep a key. One that sat out (outreach
+  // off, plan lapsed, no active campaign) loses it and is read in full when it
+  // comes back, which is what catches the leads found while it was away.
+  const workspaceKeys: Record<string, string> = {};
+  for (const workspaceId of workspaceIds) {
+    workspaceKeys[workspaceId] = enrollmentWorkspaceKey(
+      campaigns.filter((campaign) => campaign.workspaceId === workspaceId),
+      agents.filter((agent) => agent.workspaceId === workspaceId),
+      state.resyncRequestedAt?.[workspaceId],
+    );
+  }
+
+  // Campaigns waiting to be read in full after a failed sync. Rebuilt from the
+  // campaigns synced now, so one that was paused or deleted drops out.
+  const retryAt: Record<string, number> = {};
+  for (const campaign of toSync) {
+    const previousRetryAt = state.retryAt?.[campaign.id];
+    let readAll = false;
+    let failed = false;
     try {
-      // Outreach switched off in Settings: nobody new is queued, so the send
-      // times planned at enrollment are not all stale when it comes back on.
-      if (outreachOff.has(campaign.workspaceId)) continue;
-      if (mode.dryRun || isWorkspaceAutomationPaused(mode, campaign.workspaceId)) {
-        await safeLogAutomationRun({
-          workspaceId: campaign.workspaceId,
-          kind: "campaign",
-          status: "completed",
-          message: `${mode.dryRun ? "DRY RUN would sync" : "Skipped"} new enrollments for ${campaign.id}.`,
-        });
-        continue;
+      const leads = leadsToCheckForCampaign({
+        campaign,
+        fullSyncDue,
+        previousKey: state.workspaceKeys?.[campaign.workspaceId],
+        currentKey: workspaceKeys[campaign.workspaceId],
+        changedLeads,
+        retryAt: previousRetryAt,
+        now: Date.parse(startedAt),
+      });
+      readAll = leads === "all";
+      if (leads === "all" || leads.length > 0) {
+        newlyEnrolled += await enrollNewLeadsInCampaign(
+          campaign.workspaceId,
+          campaign,
+          leads === "all" ? undefined : leads,
+        );
       }
-      newlyEnrolled += await enrollNewLeadsInCampaign(campaign.workspaceId, campaign);
     } catch (error) {
+      failed = true;
       await safeLogAutomationRun({
         workspaceId: campaign.workspaceId,
         kind: "campaign",
@@ -1898,9 +1970,23 @@ async function syncNewEnrollments(mode: AutomationSafetyMode, outreachOff: Set<s
         }`,
       });
     }
+    const nextRetryAt = enrollmentRetryAt({
+      previous: previousRetryAt,
+      readAll,
+      failed,
+      now: Date.parse(startedAt),
+    });
+    if (nextRetryAt !== undefined) retryAt[campaign.id] = nextRetryAt;
   }
 
-  return { newlyEnrolled, campaigns };
+  await saveEnrollmentSyncState({
+    cursorAt: startedAt,
+    fullSyncAt: fullSyncDue ? Date.parse(startedAt) : state.fullSyncAt || Date.parse(startedAt),
+    workspaceKeys,
+    retryAt,
+  });
+
+  return newlyEnrolled;
 }
 
 async function previewEnrollment(
@@ -1975,14 +2061,19 @@ async function runCampaigns(mode: AutomationSafetyMode) {
   // Workspaces with outreach switched off in Settings. A failed read throws,
   // so a tick that cannot tell who is switched off sends nothing.
   const outreachOff = await listOutreachPausedWorkspaceIds();
+  // Outreach only runs on a paid plan, so only the paying workspaces'
+  // campaigns are read. Most campaigns belong to signups that never paid, and
+  // reading them on every run was most of the database bill. Stays null when
+  // they cannot be read.
+  let campaigns: Campaign[] | null = null;
   let newlyEnrolled = 0;
-  let activeCampaigns: Campaign[] = [];
   // Isolated so a failure to enroll new leads never blocks processing the
   // enrollments that are already due.
   try {
-    const syncResult = await syncNewEnrollments(mode, outreachOff);
-    newlyEnrolled = syncResult.newlyEnrolled;
-    activeCampaigns = syncResult.campaigns;
+    campaigns = await listCampaignsForWorkspaces(
+      (await listSubscribedWorkspaces()).map((workspace) => workspace.id),
+    );
+    newlyEnrolled = await syncNewEnrollments(mode, outreachOff, campaigns);
   } catch (error) {
     await safeLogAutomationRun({
       kind: "campaign",
@@ -1991,19 +2082,31 @@ async function runCampaigns(mode: AutomationSafetyMode) {
     });
   }
 
+  const activeCampaigns = (campaigns || []).filter((campaign) => campaign.status === "active");
   const workspaceIds = Array.from(new Set(activeCampaigns.map((campaign) => campaign.workspaceId)))
     .filter((workspaceId) => !outreachOff.has(workspaceId));
-  const [replyEnrollments, enrollments] = await Promise.all([
-    getDueReplyEnrollments(50, workspaceIds),
-    getDueEnrollments(50, workspaceIds),
-  ]);
+  // With no workspace ids the due queries look everywhere, at every signup's
+  // enrollments. That stays the fallback for a failed campaign read, as it
+  // always was. When the read worked and no paying workspace has an active
+  // campaign with outreach on, there is nothing to send and nothing is read.
+  const [replyEnrollments, enrollments] =
+    campaigns && !workspaceIds.length
+      ? [[], []]
+      : await Promise.all([
+          getDueReplyEnrollments(50, workspaceIds),
+          getDueEnrollments(50, workspaceIds),
+        ]);
   const seenEnrollmentIds = new Set<string>();
   const dueEnrollments = [...replyEnrollments, ...enrollments].filter((enrollment) => {
     if (seenEnrollmentIds.has(enrollment.id)) return false;
     seenEnrollmentIds.add(enrollment.id);
     return true;
   });
-  const campaignCache = new Map<string, Campaign>();
+  // Seeded with the campaigns already read above, so a due enrollment does not
+  // re-read its workspace's whole campaign list to find its own.
+  const campaignCache = new Map<string, Campaign>(
+    (campaigns || []).map((campaign) => [campaign.id, campaign]),
+  );
   const workspaceActiveCache = new Map<string, boolean>();
   const sourceAgentBlock = newSourceAgentBlockLookup();
   const exclusionCheck = newExclusionCheck();
@@ -2585,6 +2688,7 @@ async function syncInboundReplies(input: {
   }
 
   let stored = 0;
+  const leadCache = newInboundLeadCache();
   for (const message of messages) {
     // Without a stable provider id the dedupe cannot hold; skip rather than
     // risk double-processing the same reply on every sync pass.
@@ -2600,6 +2704,7 @@ async function syncInboundReplies(input: {
           : undefined),
       fullName: message.senderName,
       matchPendingAcceptance: true,
+      cache: leadCache,
     });
     if (!lead) continue;
     const leadWorkspaceId = lead.workspaceId;
@@ -2654,6 +2759,30 @@ async function syncInboundReplies(input: {
 // (~5 min) and accepted invites (~2 h) for every connected own session and
 // every campaign account. Runs on its own claim cycle so the per-account
 // claim reads stay off the every-tick hot path.
+// The active and paused campaigns whose workspace can reach a connected
+// LinkedIn account: the account sits on that workspace or on another one of
+// the same owner. Any other campaign resolves to no account below and was
+// always skipped there, after an account lookup of its own. Most campaigns
+// belong to signups that never connected LinkedIn, and reading every one of
+// them each cycle was a large part of the database bill. If the narrower read
+// cannot be made, every active and paused campaign is read as before.
+async function campaignsForProviderSync(connectedAccounts: LinkedInAccount[] | null) {
+  if (connectedAccounts) {
+    try {
+      const workspaceIds = new Set<string>();
+      for (const homeId of new Set(connectedAccounts.map((account) => account.workspaceId))) {
+        for (const id of await listWorkspaceIdsSharingLinkedIn(homeId)) workspaceIds.add(id);
+      }
+      return (await listCampaignsForWorkspaces([...workspaceIds])).filter(
+        (campaign) => campaign.status === "active" || campaign.status === "paused",
+      );
+    } catch (error) {
+      console.error("[automation] failed to narrow campaigns for provider sync:", error);
+    }
+  }
+  return getCampaignsForProviderSync();
+}
+
 async function runProviderSyncs(mode: AutomationSafetyMode) {
   const result = { sweptAccounts: 0, acceptedViaSweep: 0, syncedReplies: 0 };
   // Live provider reads plus real state transitions and emails - nothing here
@@ -2663,7 +2792,14 @@ async function runProviderSyncs(mode: AutomationSafetyMode) {
   if (!(await claimSystemTask("provider-sync-cycle", PROVIDER_SYNC_CYCLE_MS))) return result;
 
 
-  const campaigns = await getCampaignsForProviderSync();
+  // Read once and used twice below. Stays null when the read fails.
+  let connectedAccounts: LinkedInAccount[] | null = null;
+  try {
+    connectedAccounts = await listConnectedLinkedInAccountsEverywhere();
+  } catch (error) {
+    console.error("[automation] failed to read connected LinkedIn accounts for provider sync:", error);
+  }
+  const campaigns = await campaignsForProviderSync(connectedAccounts);
   const accounts = new Map<
     string,
     {
@@ -2676,16 +2812,25 @@ async function runProviderSyncs(mode: AutomationSafetyMode) {
       senderIds: Set<string>;
     }
   >();
+  // A workspace's campaigns mostly share one sender, so each sender is
+  // resolved once per cycle rather than once per campaign.
+  const resolvedSenders = new Map<string, ReturnType<typeof getLinkedInAccountForWorkspace>>();
   for (const campaign of campaigns) {
     if (isWorkspaceAutomationPaused(mode, campaign.workspaceId)) continue;
     const storedIds = campaignSenderIds(campaign);
     for (const storedId of storedIds.length ? storedIds : [""]) {
       try {
-        const account = await getLinkedInAccountForWorkspace(
-          campaign.workspaceId,
-          storedId || undefined,
-          { fallbackToDefault: true },
-        );
+        const senderKey = `${campaign.workspaceId}:${storedId}`;
+        let resolving = resolvedSenders.get(senderKey);
+        if (!resolving) {
+          resolving = getLinkedInAccountForWorkspace(
+            campaign.workspaceId,
+            storedId || undefined,
+            { fallbackToDefault: true },
+          );
+          resolvedSenders.set(senderKey, resolving);
+        }
+        const account = await resolving;
         if (!account) continue;
         const key = `${campaign.workspaceId}:${account.id}`;
         const entry =
@@ -2717,7 +2862,7 @@ async function runProviderSyncs(mode: AutomationSafetyMode) {
     // One LinkedIn account connected under several Omentir logins has a row
     // per login, and each login's leads are only found from its own row.
     const liveSessions = new Set(await listActiveOwnSessionAccountIds());
-    for (const account of await listConnectedLinkedInAccountsEverywhere()) {
+    for (const account of connectedAccounts ?? (await listConnectedLinkedInAccountsEverywhere())) {
       if (!liveSessions.has(account.accountId)) continue;
       if (isWorkspaceAutomationPaused(mode, account.workspaceId)) continue;
       const key = `${account.workspaceId}:${account.id}`;
@@ -2907,7 +3052,9 @@ async function collectDigestStats(workspaceId: string) {
 // the trailing 24 hours, only when the workspace has turned the summary on.
 async function sendDailyDigests(mode: AutomationSafetyMode) {
   let sent = 0;
-  const workspaces = await listWorkspaces();
+  // The summary is for paid plans only (shouldSendDailyDigest checks it too),
+  // so the workspaces without one are not read.
+  const workspaces = await listSubscribedWorkspaces();
 
   for (const workspace of workspaces) {
     let claimed = false;

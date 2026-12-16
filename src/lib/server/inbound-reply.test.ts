@@ -7,6 +7,15 @@ let conversation: Partial<Conversation> | null = null;
 let workspace: { id: string; billing: { status?: string }; notificationEmail?: string } = { id: "workspace", billing: {} };
 let campaigns: Partial<Campaign>[] = [];
 let enrollments: Partial<CampaignEnrollment>[] = [];
+let candidateLeads: Lead[] = [];
+// Set to read every enrollment regardless of state, as the lookup did before
+// it asked for the matchable states only.
+let ignoreStatusFilter = false;
+const listCampaignEnrollmentsWithStatus = mock(async (_workspaceId: string, statuses: string[]) =>
+  enrollments.filter(
+    (enrollment) => ignoreStatusFilter || statuses.includes(String(enrollment.status)),
+  ),
+);
 let outcomeClaimFree = false;
 // Stands in for the per-reply lock: the first claim for a reply wins.
 const ownerRequestClaims = new Set<string>();
@@ -30,12 +39,15 @@ mock.module("./data", () => ({
   createConversationMessage,
   findLeadForWorkspace: async () => null,
   getConversation: async () => conversation,
-  getLeadsByIds: async () => [],
+  getLeadsByIds: async (_workspaceId: string, ids: string[]) =>
+    candidateLeads.filter((candidate) => ids.includes(candidate.id)),
   getLinkedInAccountForWorkspace: async () => null,
   getProductProfile: async () => ({}),
   getWorkspace: async () => workspace,
-  listCampaignEnrollments: async () => enrollments,
+  listCampaignEnrollmentsWithStatus,
   listCampaigns: async () => campaigns,
+  listLeadEnrollments: async (_workspaceId: string, leadId: string) =>
+    enrollments.filter((enrollment) => enrollment.leadId === leadId),
   listWorkspaceIdsSharingLinkedIn: async () => ["workspace"],
   logAutomationRun: async () => undefined,
   planActionSlots: async () => [],
@@ -63,7 +75,7 @@ mock.module("./linkedin", () => ({
 mock.module("./lead-avatar-cache", () => ({ leadAvatarBytes: async () => null }));
 mock.module("@/lib/posthog-server", () => ({ capturePostHogEvent: () => undefined }));
 
-const { processInboundMessage } = await import("./inbound");
+const { findLeadForInboundEvent, newInboundLeadCache, processInboundMessage } = await import("./inbound");
 
 afterAll(() => {
   mock.restore();
@@ -79,6 +91,9 @@ beforeEach(() => {
   workspace = { id: "workspace", billing: {} };
   campaigns = [];
   enrollments = [];
+  candidateLeads = [];
+  ignoreStatusFilter = false;
+  listCampaignEnrollmentsWithStatus.mockClear();
   outcomeClaimFree = false;
   ownerRequestClaims.clear();
   createConversationMessage.mockClear();
@@ -241,4 +256,63 @@ test("a failed send frees that reply, so the next sync pass tries again instead 
   await processInboundMessage(YES_PLEASE);
   expect(releaseOwnerRequestNotification).toHaveBeenCalledWith("workspace", "lead", YES_PLEASE.providerMessageId);
   expect(ownerRequestClaims.has(YES_PLEASE.providerMessageId)).toBe(false);
+});
+
+// Reply sync runs every few minutes and looks up a lead for every message in
+// the inbox window. Loading the workspace's candidates again for each message
+// multiplied the database bill by the size of the inbox.
+test("one reply sync loads a workspace's candidate leads once, however many messages it handles", async () => {
+  enrollments = [{ id: "enrollment", leadId: "lead", campaignId: "campaign", status: "message_sent" }];
+  candidateLeads = [{ ...lead, providerProfileId: "ACoAAAna123" }];
+  const cache = newInboundLeadCache();
+
+  for (let message = 0; message < 3; message += 1) {
+    const found = await findLeadForInboundEvent({
+      workspaceId: "workspace", providerProfileId: "ACoAAAna123", cache,
+    });
+    expect(found?.id).toBe("lead");
+  }
+
+  expect(listCampaignEnrollmentsWithStatus).toHaveBeenCalledTimes(1);
+});
+
+// A single event (a webhook, a manual check) has no batch to share with, and
+// must see enrollments as they are now, not as an earlier lookup left them.
+test("a lookup without a cache reads the candidates fresh every time", async () => {
+  enrollments = [{ id: "enrollment", leadId: "lead", campaignId: "campaign", status: "message_sent" }];
+  candidateLeads = [{ ...lead, providerProfileId: "ACoAAAna123" }];
+
+  await findLeadForInboundEvent({ workspaceId: "workspace", providerProfileId: "ACoAAAna123" });
+  await findLeadForInboundEvent({ workspaceId: "workspace", providerProfileId: "ACoAAAna123" });
+
+  expect(listCampaignEnrollmentsWithStatus).toHaveBeenCalledTimes(2);
+});
+
+// The lookup reads only enrollments in states where a reply or an acceptance
+// can arrive, to skip the thousands still queued. If a state that can match is
+// ever left off that list, that lead's replies stop being recognised and the
+// sequence keeps messaging someone who already answered.
+test("reading only the matchable states finds every lead that reading all of them would", async () => {
+  const statuses: CampaignEnrollment["status"][] = [
+    "queued", "connection_sent", "connected", "message_sent", "reply_received", "replied", "stopped", "error",
+  ];
+  for (const status of statuses) {
+    const candidate = { ...lead, id: `lead-${status}`, name: status, providerProfileId: `ACoAAA${status}` };
+    enrollments = [{
+      id: `enrollment-${status}`, leadId: candidate.id, campaignId: "campaign", status,
+      connectionSentAt: "2026-11-01T10:00:00Z",
+    }];
+    candidateLeads = [candidate];
+    const lookup = () =>
+      findLeadForInboundEvent({
+        workspaceId: "workspace", providerProfileId: candidate.providerProfileId, matchPendingAcceptance: true,
+      });
+
+    ignoreStatusFilter = true;
+    const fromAllStates = await lookup();
+    ignoreStatusFilter = false;
+    const fromMatchableStates = await lookup();
+
+    expect({ status, found: fromMatchableStates?.id }).toEqual({ status, found: fromAllStates?.id });
+  }
 });

@@ -9,6 +9,7 @@ import {
   type ExclusionKeys,
   type ParsedExclusion,
 } from "@/lib/exclusions";
+import { ENROLLMENT_RESYNC_REQUESTS_ID } from "./enrollment-sync";
 import type { ExclusionEntry, Lead } from "./types";
 
 function exclusions() {
@@ -57,6 +58,18 @@ export async function removeExclusion(workspaceId: string, id: string) {
   const snap = await ref.get();
   if (!snap.exists || (snap.data() as ExclusionEntry).workspaceId !== workspaceId) return false;
   await ref.delete();
+  // Leads this entry was holding back may be enrolled now, and none of them
+  // changed. The tick only re-checks changed leads, so it is asked to read
+  // this workspace in full on its next run. Written after the delete: a run
+  // that read the request first would still have seen the entry. A failed
+  // request is not a failed removal, the periodic full read finds the leads.
+  await getDb()
+    .collection("automationLocks")
+    .doc(ENROLLMENT_RESYNC_REQUESTS_ID)
+    .set({ requestedAt: { [workspaceId]: nowIso() } }, { merge: true })
+    .catch((error) => {
+      console.error("[blacklist] enrollment resync request failed:", error instanceof Error ? error.message : error);
+    });
   return true;
 }
 

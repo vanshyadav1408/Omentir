@@ -16,8 +16,9 @@ import {
   getLinkedInAccountForWorkspace,
   getProductProfile,
   getWorkspace,
-  listCampaignEnrollments,
+  listCampaignEnrollmentsWithStatus,
   listCampaigns,
+  listLeadEnrollments,
   listWorkspaceIdsSharingLinkedIn,
   logAutomationRun,
   planActionSlots,
@@ -367,6 +368,46 @@ const INBOUND_IDENTITY_MATCH_STATUSES: CampaignEnrollment["status"][] = [
   "error",
 ];
 
+// Every status that either rule in inboundCandidateLeads can accept: the
+// identity-match statuses, plus the sent, stopped and failed invites that
+// enrollmentCanReceiveAcceptance still lets through. Only these are read, so a
+// status missing here is a lead whose reply can no longer be matched.
+export const INBOUND_CANDIDATE_STATUSES: CampaignEnrollment["status"][] = [
+  ...new Set<CampaignEnrollment["status"]>([
+    ...INBOUND_IDENTITY_MATCH_STATUSES,
+    "connection_sent",
+    "stopped",
+    "error",
+  ]),
+];
+
+// A reply sync looks up a lead for every message it read. The workspaces that
+// share the account and their candidate leads are the same for all of them, so
+// a caller working through a batch passes one cache and they are read once
+// instead of once per message.
+export type InboundLeadCache = {
+  sharing: Map<string, Promise<string[]>>;
+  candidates: Map<string, Promise<Lead[]>>;
+};
+
+export function newInboundLeadCache(): InboundLeadCache {
+  return { sharing: new Map(), candidates: new Map() };
+}
+
+function cached<T>(
+  cache: Map<string, Promise<T>> | undefined,
+  key: string,
+  load: () => Promise<T>,
+) {
+  if (!cache) return load();
+  let value = cache.get(key);
+  if (!value) {
+    value = load();
+    cache.set(key, value);
+  }
+  return value;
+}
+
 export async function findLeadForInboundEvent(input: {
   workspaceId: string;
   leadId?: string;
@@ -375,8 +416,11 @@ export async function findLeadForInboundEvent(input: {
   publicIdentifier?: string;
   fullName?: string;
   matchPendingAcceptance?: boolean;
+  cache?: InboundLeadCache;
 }) {
-  const ownedIds = await listWorkspaceIdsSharingLinkedIn(input.workspaceId);
+  const ownedIds = await cached(input.cache?.sharing, input.workspaceId, () =>
+    listWorkspaceIdsSharingLinkedIn(input.workspaceId),
+  );
   const workspaceIds = [
     input.workspaceId,
     ...ownedIds.filter((id) => id !== input.workspaceId),
@@ -388,16 +432,13 @@ export async function findLeadForInboundEvent(input: {
   return null;
 }
 
-async function findLeadForInboundEventInWorkspace(input: {
-  workspaceId: string;
-  leadId?: string;
-  linkedInUrl?: string;
-  providerProfileId?: string;
-  publicIdentifier?: string;
-  fullName?: string;
-  matchPendingAcceptance?: boolean;
-}) {
-  const enrollments = await listCampaignEnrollments(input.workspaceId);
+// The leads an inbound event may belong to: everyone in the workspace whose
+// outreach is at a stage where a reply or an acceptance can arrive.
+async function inboundCandidateLeads(workspaceId: string, matchPendingAcceptance: boolean) {
+  const enrollments = await listCampaignEnrollmentsWithStatus(
+    workspaceId,
+    INBOUND_CANDIDATE_STATUSES,
+  );
   const candidateIds = new Set<string>();
   for (const enrollment of enrollments) {
     if (
@@ -407,13 +448,30 @@ async function findLeadForInboundEventInWorkspace(input: {
       candidateIds.add(enrollment.leadId);
       continue;
     }
-    if (input.matchPendingAcceptance && enrollmentCanReceiveAcceptance(enrollment)) {
+    if (matchPendingAcceptance && enrollmentCanReceiveAcceptance(enrollment)) {
       candidateIds.add(enrollment.leadId);
     }
   }
+  return candidateIds.size ? getLeadsByIds(workspaceId, [...candidateIds]) : [];
+}
 
-  if (candidateIds.size) {
-    const leads = await getLeadsByIds(input.workspaceId, [...candidateIds]);
+async function findLeadForInboundEventInWorkspace(input: {
+  workspaceId: string;
+  leadId?: string;
+  linkedInUrl?: string;
+  providerProfileId?: string;
+  publicIdentifier?: string;
+  fullName?: string;
+  matchPendingAcceptance?: boolean;
+  cache?: InboundLeadCache;
+}) {
+  const leads = await cached(
+    input.cache?.candidates,
+    `${input.workspaceId}:${Boolean(input.matchPendingAcceptance)}`,
+    () => inboundCandidateLeads(input.workspaceId, Boolean(input.matchPendingAcceptance)),
+  );
+
+  if (leads.length) {
     const matched = pickLeadForProviderIdentity(leads, {
       providerProfileId: input.providerProfileId,
       linkedInUrl: input.linkedInUrl,
@@ -443,8 +501,10 @@ export async function applyAcceptanceIfFirstDegree(input: {
   const identifier = input.lead.providerProfileId || input.lead.linkedInUrl;
   if (!input.account || !identifier) return false;
 
+  // This lead's enrollments only. Loading the whole workspace's to keep one
+  // lead's cost thousands of reads for every message the owner sent.
   const [enrollments, campaigns] = await Promise.all([
-    listCampaignEnrollments(input.workspaceId),
+    listLeadEnrollments(input.workspaceId, input.lead.id),
     listCampaigns(input.workspaceId),
   ]);
   const pending = enrollments.filter(
@@ -543,8 +603,9 @@ export async function persistInboundReply(
   const { workspaceId, lead } = input;
   if (!input.body.trim()) return { skip: true, duplicate: true };
 
+  // Only this lead's enrollments are used below, so only they are read.
   const [enrollments, campaigns, existingConversation, workspace] = await Promise.all([
-    listCampaignEnrollments(workspaceId),
+    listLeadEnrollments(workspaceId, lead.id),
     listCampaigns(workspaceId),
     getConversation(workspaceId, lead.id),
     getWorkspace(workspaceId),

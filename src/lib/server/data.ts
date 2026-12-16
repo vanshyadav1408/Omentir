@@ -36,7 +36,13 @@ import {
   canonicalLinkedInAccountsByProvider,
   linkedInAccountIsOnOwnedWorkspace,
 } from "@/lib/linkedin-account-sharing";
-import { entitlementsFor } from "./entitlements";
+import { ACTIVE_BILLING_STATUSES, entitlementsFor } from "./entitlements";
+import { isLocalMode } from "@/lib/runtime-mode";
+import {
+  ENROLLMENT_RESYNC_REQUESTS_ID,
+  ENROLLMENT_SYNC_STATE_ID,
+  type EnrollmentSyncState,
+} from "./enrollment-sync";
 import { getExclusionKeys } from "./blacklist";
 import { isLeadExcluded } from "@/lib/exclusions";
 import { assignSenders, campaignSenderIds, rotatesSenders } from "@/lib/sender-rotation";
@@ -632,6 +638,20 @@ export async function listWorkspaces(limit?: number) {
   if (limit != null && limit > 0) query = query.limit(limit);
   const snap = await query.get();
   return snap.docs.map((doc) => doc.data());
+}
+
+// The tick only works for workspaces on a paid plan. Reading every workspace
+// to find them cost one read per signup on every run, and most signups never
+// pay; this reads the paying ones only. A self-hosted install has no billing,
+// so there every workspace counts.
+export async function listSubscribedWorkspaces() {
+  if (isLocalMode()) return listWorkspaces();
+  const snap = await collection<Workspace>("workspaces")
+    .where("billing.status", "in", ACTIVE_BILLING_STATUSES)
+    .get();
+  return snap.docs
+    .map((doc) => doc.data())
+    .filter((workspace) => entitlementsFor(workspace).subscriptionActive);
 }
 
 export async function listAgentApiKeys(workspaceId: string) {
@@ -1260,6 +1280,15 @@ export async function disconnectLinkedInAccount(workspaceId: string, linkedInAcc
 export async function listAgents(workspaceId: string) {
   const snap = await collection<Agent>("agents").where("workspaceId", "==", workspaceId).get();
   return snap.docs.map((doc) => doc.data());
+}
+
+export async function listAgentsForWorkspaces(workspaceIds: string[]) {
+  const snaps = await Promise.all(
+    chunkIds(workspaceIds).map((chunk) =>
+      collection<Agent>("agents").where("workspaceId", "in", chunk).get(),
+    ),
+  );
+  return snaps.flatMap((snap) => snap.docs.map((doc) => doc.data()));
 }
 
 // Page gates only need existence; reading one doc keeps them off the full scan.
@@ -1973,6 +2002,14 @@ export async function listLeads(workspaceId: string, groupId?: string, limit?: n
   return snap.docs.map((doc) => doc.data());
 }
 
+// Leads of every workspace saved at or after `since`. Every lead write stamps
+// updatedAt, so this is how the tick sees new and changed leads without
+// reading whole groups. One field, so the automatic index serves it.
+export async function listLeadsUpdatedSince(since: string) {
+  const snap = await collection<Lead>("leads").where("updatedAt", ">=", since).get();
+  return snap.docs.map((doc) => doc.data());
+}
+
 export async function listLeadPreviews(
   workspaceId: string,
   groupId?: string,
@@ -2440,14 +2477,6 @@ export async function getCampaign(workspaceId: string, campaignId: string) {
   return campaign && campaign.workspaceId === workspaceId ? campaign : null;
 }
 
-export async function getActiveCampaigns(limit?: number) {
-  let query: FirebaseFirestore.Query<Campaign> = collection<Campaign>("campaigns")
-    .where("status", "==", "active")
-  if (limit != null && limit > 0) query = query.limit(limit);
-  const snap = await query.get();
-  return snap.docs.map((doc) => doc.data());
-}
-
 // Provider sync (acceptances, replies) must keep dashboard state honest even
 // when a campaign is paused. Pausing stops new sends; it must not freeze
 // LinkedIn activity that already happened.
@@ -2457,6 +2486,18 @@ export async function getCampaignsForProviderSync(limit?: number) {
   if (limit != null && limit > 0) query = query.limit(limit);
   const snap = await query.get();
   return snap.docs.map((doc) => doc.data());
+}
+
+// Every campaign of the given workspaces, whatever its status. The tick reads
+// campaigns through this with the paying workspaces only: a status query over
+// all campaigns returned hundreds that belong to workspaces with no plan.
+export async function listCampaignsForWorkspaces(workspaceIds: string[]) {
+  const snaps = await Promise.all(
+    chunkIds(workspaceIds).map((chunk) =>
+      collection<Campaign>("campaigns").where("workspaceId", "in", chunk).get(),
+    ),
+  );
+  return snaps.flatMap((snap) => snap.docs.map((doc) => doc.data()));
 }
 
 // Reuses listAgents rather than a targetGroupId query: agents are plan-limited
@@ -2787,8 +2828,15 @@ export async function deleteCampaign(workspaceId: string, campaignId: string) {
 // is checked per-lead by document id, so it is exact regardless of how many
 // enrollments a campaign has, and it never re-writes - and thus never resets -
 // an in-progress enrollment.
-export async function enrollNewLeadsInCampaign(workspaceId: string, campaign: Campaign) {
-  const leads = await listLeads(workspaceId, campaign.groupId);
+// `candidates` narrows the check to leads the caller already holds (the tick
+// passes the ones that changed since its last run). Without it the whole group
+// is read. Every rule below applies the same either way.
+export async function enrollNewLeadsInCampaign(
+  workspaceId: string,
+  campaign: Campaign,
+  candidates?: Lead[],
+) {
+  const leads = candidates ?? (await listLeads(workspaceId, campaign.groupId));
   if (leads.length === 0) return 0;
 
   // Leads-only agents can share a group name with a campaign when older data
@@ -3100,6 +3148,20 @@ export async function listCampaignEnrollments(workspaceId: string) {
   return snap.docs.map((doc) => doc.data());
 }
 
+// A workspace's enrollments in the given states only. Most enrollments sit in
+// "queued" for weeks, so a caller that can only use a few states reads a
+// fraction of what listCampaignEnrollments does.
+export async function listCampaignEnrollmentsWithStatus(
+  workspaceId: string,
+  statuses: CampaignEnrollment["status"][],
+) {
+  const snap = await collection<CampaignEnrollment>("campaignEnrollments")
+    .where("workspaceId", "==", workspaceId)
+    .where("status", "in", statuses)
+    .get();
+  return snap.docs.map((doc) => doc.data());
+}
+
 // Enrollments of a known set of leads, for views scoped to one agent. Reading
 // the workspace-wide list and filtering it pulled 6k enrollments to keep a
 // handful. Chunked because Firestore caps `in` at 30 values; leadId alone uses
@@ -3251,7 +3313,14 @@ async function dueEnrollmentsForWorkspace(workspaceId: string, now: string, limi
     .where("status", "in", DUE_ENROLLMENT_STATUSES);
 
   try {
-    const snap = await base.orderBy("nextActionAt").limit(limit).get();
+    // Bounded at `now` so a workspace with nothing due costs one read. Without
+    // the bound this returned its `limit` soonest rows on every run, due or
+    // not, only for them to be dropped in memory.
+    const snap = await base
+      .where("nextActionAt", "<=", now)
+      .orderBy("nextActionAt")
+      .limit(limit)
+      .get();
     return dueEnrollmentsFromSnapshot(snap, now);
   } catch (error) {
     if (!isUnsupportedQueryError(error)) throw error;
@@ -4490,6 +4559,35 @@ export async function consumeAvatarViewBudget(
     console.error("[data] avatar view budget check failed:", error);
     return "throttled";
   }
+}
+
+// Where the tick's enrollment sync left off. See enrollment-sync.ts.
+export async function getEnrollmentSyncState(): Promise<EnrollmentSyncState> {
+  const locks = getDb().collection("automationLocks");
+  const [stateSnap, requestsSnap] = await getDb().getAll(
+    locks.doc(ENROLLMENT_SYNC_STATE_ID),
+    locks.doc(ENROLLMENT_RESYNC_REQUESTS_ID),
+  );
+  const data = stateSnap.data() || {};
+  const map = (value: unknown) => (value && typeof value === "object" ? value : {});
+  return {
+    cursorAt: typeof data.cursorAt === "string" ? data.cursorAt : undefined,
+    fullSyncAt: Number(data.fullSyncAt) || undefined,
+    workspaceKeys: map(data.workspaceKeys) as Record<string, string>,
+    retryAt: map(data.retryAt) as Record<string, number>,
+    resyncRequestedAt: map(requestsSnap.data()?.requestedAt) as Record<string, string>,
+  };
+}
+
+// Replaces the whole record: a workspace left out of workspaceKeys must lose
+// its key, so that it is read in full the next time it is synced.
+export async function saveEnrollmentSyncState(
+  state: Required<Omit<EnrollmentSyncState, "resyncRequestedAt">>,
+) {
+  await getDb()
+    .collection("automationLocks")
+    .doc(ENROLLMENT_SYNC_STATE_ID)
+    .set({ ...state, updatedAt: nowIso() });
 }
 
 // Interval claim for recurring background tasks (webhook registration, the
