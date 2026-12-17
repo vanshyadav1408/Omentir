@@ -29,6 +29,7 @@ const EXACT_PUBLIC_PATHS = new Set([
   "/terms-of-service",
   "/tools",
   "/use-cases",
+  "/zh",
 ]);
 
 const PUBLIC_PATH_PREFIXES = [
@@ -42,6 +43,7 @@ const PUBLIC_PATH_PREFIXES = [
   "/studio/",
   "/tools/",
   "/use-cases/",
+  "/zh/",
 ];
 
 const PUBLIC_MARKDOWN_ROOTS = new Set([

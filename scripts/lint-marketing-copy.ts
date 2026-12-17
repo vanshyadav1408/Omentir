@@ -34,6 +34,8 @@ const STRICT_ROOTS = [
 
 const STRICT_FILES = [
   "src/app/marketing-shell.tsx",
+  "src/app/home-page.tsx",
+  "src/app/site-messages.ts",
   "src/app/marketing-mobile-nav.tsx",
   "src/app/feature-menu.tsx",
   "src/app/hero-copy.tsx",

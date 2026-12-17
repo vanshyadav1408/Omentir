@@ -3,6 +3,8 @@ import HeroCta from "./hero-cta";
 import HomeReelLine from "./home-reel-line";
 import HomeScrollStops from "./home-scroll-stops";
 import { LogoGlyph } from "./logo-mark";
+import type { SiteLocale, Translate } from "./site-locale";
+import { siteT } from "./site-messages";
 
 /** The pinned scroll story at the top of the homepage: photo hero, four
  *  outbound chores, one statement, then the wordmark and what Omentir does.
@@ -18,7 +20,12 @@ const PROBLEMS: Array<[lead: string, rest: string]> = [
   ["A real reply, buried", "under everything else?"],
 ];
 
-const WHY = "You should be talking to buyers. Omentir does the part before that.".split(" ");
+/** The statement fades in one piece at a time: a word in English. Chinese has
+ *  no spaces, so it is cut by hand where a line may break. */
+const WHY: Record<SiteLocale, string[]> = {
+  en: "You should be talking to buyers. Omentir does the part before that.".split(" "),
+  zh: ["你的时间", "该花在", "和买家沟通上。", "在那之前的事，", "交给 Omentir。"],
+};
 
 const NOTES = ["leads found", "invites sent", "follow-ups sent", "call booked"];
 
@@ -31,7 +38,7 @@ function Stop({ p }: { p: number }) {
 /** A stock photo from public/home-mock as an avatar circle's background. */
 const face = (file: string): CSSProperties => ({ backgroundImage: `url(/home-mock/${file}.jpg)` });
 
-function SearchScene() {
+function SearchScene({ t }: { t: Translate }) {
   return (
     <div className="nx-prop">
       <div className="nx-card nx-win nx-win-b1" />
@@ -76,13 +83,13 @@ function SearchScene() {
         </div>
       </div>
       <p className="nx-hand" style={{ right: -6, top: -46 }}>
-        which of these would buy?
+        {t("which of these would buy?")}
       </p>
     </div>
   );
 }
 
-function OpenerScene() {
+function OpenerScene({ t }: { t: Translate }) {
   return (
     <div className="nx-prop">
       <div className="nx-card nx-chat">
@@ -95,13 +102,13 @@ function OpenerScene() {
         </p>
       </div>
       <p className="nx-hand" style={{ left: -14, top: -44 }}>
-        copy, paste, again
+        {t("copy, paste, again")}
       </p>
     </div>
   );
 }
 
-function FollowUpScene() {
+function FollowUpScene({ t }: { t: Translate }) {
   return (
     <div className="nx-prop">
       <div className="nx-card nx-list">
@@ -144,13 +151,13 @@ function FollowUpScene() {
         </p>
       </div>
       <p className="nx-hand" style={{ left: 8, top: -44 }}>
-        meant to do this Tuesday
+        {t("meant to do this Tuesday")}
       </p>
     </div>
   );
 }
 
-function InboxScene() {
+function InboxScene({ t }: { t: Translate }) {
   return (
     <div className="nx-prop nx-prop-phone">
       <div className="nx-phone">
@@ -193,13 +200,15 @@ function InboxScene() {
       </div>
       <i className="nx-ring" style={{ left: -8, top: 208, width: 252, height: 68 }} />
       <p className="nx-hand" style={{ left: 244, top: 190 }}>
-        almost missed this
+        {t("almost missed this")}
       </p>
     </div>
   );
 }
 
-export default function HomeStory() {
+export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
+  const t = siteT(locale);
+  const why = WHY[locale];
   return (
     <>
       <HomeScrollStops />
@@ -223,17 +232,17 @@ export default function HomeStory() {
             <div className="nx-grain" />
             <div className="nx-title nx-title-1" data-nx-p="">
               <h1>
-                <span>Omentir will find you customers</span> <span>or you pay nothing.</span>
+                <span>{t("Omentir will find you customers")}</span> <span>{t("or you pay nothing.")}</span>
               </h1>
               <div className="nx-hero-cta">
                 <HeroCta />
               </div>
             </div>
             <p className="nx-title nx-title-2" data-nx-p="">
-              Your next customer is already on LinkedIn.
+              {t("Your next customer is already on LinkedIn.")}
             </p>
             <a href="#nx-problems" className="nx-down" data-nx-p="">
-              Scroll
+              {t("Scroll")}
               <svg viewBox="0 0 14 14" aria-hidden="true">
                 <path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -258,7 +267,7 @@ export default function HomeStory() {
             <div className="nx-say">
               {PROBLEMS.map(([lead, rest]) => (
                 <h2 key={lead}>
-                  {lead} <em>{rest}</em>
+                  {t(lead)} <em>{t(rest)}</em>
                 </h2>
               ))}
               <div className="nx-ticks" aria-hidden="true">
@@ -271,16 +280,16 @@ export default function HomeStory() {
               <div className="nx-strip" data-nx-p="">
                 <HomeReelLine />
                 <div className="nx-scene">
-                  <SearchScene />
+                  <SearchScene t={t} />
                 </div>
                 <div className="nx-scene">
-                  <OpenerScene />
+                  <OpenerScene t={t} />
                 </div>
                 <div className="nx-scene">
-                  <FollowUpScene />
+                  <FollowUpScene t={t} />
                 </div>
                 <div className="nx-scene">
-                  <InboxScene />
+                  <InboxScene t={t} />
                 </div>
               </div>
             </div>
@@ -290,8 +299,8 @@ export default function HomeStory() {
 
       <section data-nx-act="" className="nx-act nx-why-act">
         <div className="nx-pin">
-          <p className="nx-why" style={{ "--n": WHY.length } as CSSProperties}>
-            {WHY.map((word, i) => (
+          <p className="nx-why" style={{ "--n": why.length } as CSSProperties}>
+            {why.map((word, i) => (
               <span key={i} data-nx-p="" style={{ "--i": i } as CSSProperties}>
                 {word}
               </span>
@@ -303,7 +312,7 @@ export default function HomeStory() {
       <section data-nx-act="" data-nx-steps={4} data-step="0" className="nx-act nx-brand">
         <div className="nx-pin">
           <div className="nx-frame nx-above">
-            <p className="nx-intro">So we built</p>
+            <p className="nx-intro">{t("So we built")}</p>
             <div className="nx-markwrap" aria-hidden="true">
               <span className="nx-mark">
                 Omentir
@@ -312,18 +321,24 @@ export default function HomeStory() {
             </div>
             <div className="nx-claim">
               {/* One idea per line, so it can be read at a glance. */}
-              <p>Omentir finds people who fit your buyer profile.</p>
+              <p>{t("Omentir finds people who fit your buyer profile.")}</p>
               {/* The non-breaking space keeps "your" with the rest of the
                   highlight when a phone wraps the line. */}
-              <p>
-                It connects from <mark>your&nbsp;own LinkedIn account</mark>.
-              </p>
-              <p>It follows up when they go quiet.</p>
-              <p>When someone wants to talk, you book the call.</p>
+              {locale === "zh" ? (
+                <p>
+                  它用<mark>你自己的 LinkedIn 账号</mark>发出邀请。
+                </p>
+              ) : (
+                <p>
+                  It connects from <mark>your&nbsp;own LinkedIn account</mark>.
+                </p>
+              )}
+              <p>{t("It follows up when they go quiet.")}</p>
+              <p>{t("When someone wants to talk, you book the call.")}</p>
             </div>
             {NOTES.map((note, i) => (
               <span key={note} className={`nx-note nx-note-${i + 1}`} aria-hidden="true">
-                {note}
+                {t(note)}
               </span>
             ))}
           </div>

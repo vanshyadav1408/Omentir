@@ -4,6 +4,8 @@ import CustomerLogoWall from "./customer-logo-wall";
 import HomeAgentDemo from "./home-agent-demo";
 import { IntegrationMark } from "./integrations/integration-logo";
 import { PROOF_STATS } from "./proof-data";
+import type { SiteLocale } from "./site-locale";
+import { siteT } from "./site-messages";
 
 /** Homepage sections below the scroll story, built as centered slides.
  *  Features and results are pinned acts: HomeScrollActs sets `data-step` and
@@ -207,7 +209,8 @@ function Ticks({ count }: { count: number }) {
   );
 }
 
-export default function HomeInfo() {
+export default function HomeInfo({ locale = "en" }: { locale?: SiteLocale }) {
+  const t = siteT(locale);
   return (
     <>
       <section
@@ -223,16 +226,21 @@ export default function HomeInfo() {
           <div className="nx-stage">
             <div className="nx-deck-say">
               <h2 id="nx-features-heading">
-                One place for your <em>whole LinkedIn pipeline</em>
+                {t("One place for your")} <em>{t("whole LinkedIn pipeline")}</em>
               </h2>
               <ol className="nx-swap">
                 {FEATURES.map((feature) => (
                   <li key={feature.href}>
-                    <h3>{feature.title}</h3>
-                    <p className="nx-deck-note">{feature.note}</p>
+                    <h3>{t(feature.title)}</h3>
+                    <p className="nx-deck-note">{t(feature.note)}</p>
                     <p className="nx-also">
                       <Link href={feature.href}>
-                        Learn more<span className="sr-only"> about {feature.title}</span> <Arrow />
+                        {t("Learn more")}
+                        <span className="sr-only">
+                          {" "}
+                          {t("about")} {t(feature.title)}
+                        </span>{" "}
+                        <Arrow />
                       </Link>
                     </p>
                   </li>
@@ -257,14 +265,14 @@ export default function HomeInfo() {
 
       <section id="how" aria-labelledby="nx-steps-heading" className="nx-slide">
         <h2 id="nx-steps-heading">
-          Four steps. <em>You only do the last one.</em>
+          {t("Four steps.")} <em>{t("You only do the last one.")}</em>
         </h2>
         <ol className="nx-flow" data-nx-reveal="">
           {STEPS.map(([who, title, note], i) => (
             <li key={title} style={{ "--i": i } as CSSProperties}>
-              <small>{who}</small>
-              <b>{i === STEPS.length - 1 ? <mark>{title}</mark> : title}</b>
-              <p>{note}</p>
+              <small>{t(who)}</small>
+              <b>{i === STEPS.length - 1 ? <mark>{t(title)}</mark> : t(title)}</b>
+              <p>{t(note)}</p>
             </li>
           ))}
         </ol>
@@ -274,19 +282,19 @@ export default function HomeInfo() {
           the MCP server. The page text carries the claim; the window shows it. */}
       <section id="agents" aria-labelledby="nx-agents-heading" className="nx-slide nx-agents">
         <h2 id="nx-agents-heading">
-          Run Omentir from Claude or ChatGPT <em>without opening the app</em>
+          {t("Run Omentir from Claude or ChatGPT")} <em>{t("without opening the app")}</em>
         </h2>
         <HomeAgentDemo />
         <p className="nx-also">
           <Link href="/features/agent-api-and-mcp">
-            Learn more about the Agent API and MCP <Arrow />
+            {t("Learn more about the Agent API and MCP")} <Arrow />
           </Link>
         </p>
       </section>
 
       <section aria-labelledby="nx-tools-heading" className="nx-slide">
         <h2 id="nx-tools-heading">
-          Connect Omentir to the tools <em>you already use</em>
+          {t("Connect Omentir to the tools")} <em>{t("you already use")}</em>
         </h2>
         <ul className="nx-wall" data-nx-reveal="">
           {TOOLS.map(([slug, label], i) => (
@@ -301,7 +309,7 @@ export default function HomeInfo() {
         </ul>
         <p className="nx-also">
           <Link href="/integrations">
-            View all integrations <Arrow />
+            {t("View all integrations")} <Arrow />
           </Link>
         </p>
       </section>
@@ -317,20 +325,20 @@ export default function HomeInfo() {
       >
         <div className="nx-pin">
           <h2 id="nx-results-heading">
-            Real customers. <em>Real numbers.</em>
+            {t("Real customers.")} <em>{t("Real numbers.")}</em>
           </h2>
           <ul className="nx-swap">
             {PROOF_STATS.map((stat) => (
               <li key={stat.label}>
                 <strong>{stat.value}</strong>
-                <b>{stat.label}</b>
+                <b>{t(stat.label)}</b>
               </li>
             ))}
           </ul>
           <Ticks count={PROOF_STATS.length} />
         </div>
       </section>
-      <CustomerLogoWall />
+      <CustomerLogoWall locale={locale} />
     </>
   );
 }

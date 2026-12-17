@@ -1,5 +1,7 @@
 import { RepliesIllustration } from "./landing-illustrations";
 import Reveal from "./scroll-reveal";
+import type { SiteLocale } from "./site-locale";
+import { siteT } from "./site-messages";
 
 const ASK_AI_QUESTION =
   "Can you explain how Omentir works, who it is best for, and whether it could help my business generate more sales conversations?";
@@ -162,7 +164,8 @@ export function AskAiSection() {
  * Pure CSS hover dropdown (no client JS): it shows on hover/focus-within, so
  * it appears instantly and SSRs like the rest of the marketing header.
  */
-export function AskAiMenu() {
+export function AskAiMenu({ locale = "en" }: { locale?: SiteLocale }) {
+  const t = siteT(locale);
   return (
     <div className="nav-menu group relative">
       <button
@@ -170,7 +173,7 @@ export function AskAiMenu() {
         aria-haspopup="true"
         className="nav-menu-trigger m3-state-layer flex cursor-pointer items-center gap-1 rounded-md px-3 py-2 transition-colors hover:text-[var(--md-sys-color-on-surface)]"
       >
-        Ask AI
+        {t("Ask AI")}
         <svg
           viewBox="0 0 24 24"
           width="16"
@@ -194,9 +197,9 @@ export function AskAiMenu() {
       <div className="invisible pointer-events-none absolute right-0 top-full z-[120] w-[min(26rem,calc(100vw-2rem))] lg:right-auto lg:left-1/2 lg:-translate-x-1/2 pt-3 opacity-0 transition-[opacity,visibility] duration-150 group-focus-within:visible group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:visible group-hover:pointer-events-auto group-hover:opacity-100">
         <div className="nav-menu-panel overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] shadow-[var(--md-sys-elevation-3)]">
           <div className="p-4">
-            <p className="nav-menu-title px-2">Ask an AI about Omentir</p>
+            <p className="nav-menu-title px-2">{t("Ask an AI about Omentir")}</p>
             <p className="nav-menu-note mt-1 px-2">
-              Opens a new chat with the question already typed in.
+              {t("Opens a new chat with the question already typed in.")}
             </p>
             <ul className="mt-3 grid grid-cols-2 gap-0.5">
               {ASK_AI_LINKS.map((bot) => (

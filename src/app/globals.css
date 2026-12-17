@@ -12260,6 +12260,18 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   will-change: opacity, filter;
 }
 
+/* Chinese pages (src/app/zh). The statement is cut into phrases, not words,
+   so its pieces sit flush. A heading breaks at punctuation or a space, and
+   splits a phrase only when it would overflow. */
+.nx-why:lang(zh) {
+  gap: 0;
+}
+
+:is(h1, h2, h3, .nx-title, .nx-claim p):lang(zh) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 /* Act 4: a pale sky frame. "So we built" alone, then it shrinks to a line
    above the wordmark as that fades in, so the two read as one sentence on
    one screen. The wordmark itself does not move. After that: what it does,

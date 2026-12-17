@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SITE_LOCALE_TAG, ZH_PATHS, englishPathOf, localePath } from "./site-locale";
 
 function isBlogLive(blog: { publishedDate: string }, now: Date = new Date()) {
   const published = new Date(`${blog.publishedDate} UTC`);
@@ -165,7 +166,18 @@ export function createPageMetadata({
       ]
     : [];
   const allKeywords = uniqueValues([...defaultKeywords, ...keywords, ...articleKeywords]);
-  const markdownPath = markdownAlternatePath(canonicalPath);
+  // A page that exists in both languages names both, so a search engine can
+  // serve the right one. The Chinese pages have no markdown twin.
+  const zhOf = englishPathOf(canonicalPath);
+  const enPath = zhOf ?? canonicalPath;
+  const languages: Record<string, string> = ZH_PATHS.has(enPath)
+    ? {
+        "en-US": `${siteUrl}${enPath}`,
+        [SITE_LOCALE_TAG.zh]: `${siteUrl}${localePath("zh", enPath)}`,
+        "x-default": `${siteUrl}${enPath}`,
+      }
+    : { "en-US": canonicalUrl };
+  const markdownPath = zhOf === null ? markdownAlternatePath(canonicalPath) : null;
 
   const openGraph = blog
     ? {
@@ -201,9 +213,7 @@ export function createPageMetadata({
     category: blog?.category,
     alternates: {
       canonical: canonicalUrl,
-      languages: {
-        "en-US": canonicalUrl,
-      },
+      languages,
       types: {
         "text/plain": [
           { url: `${siteUrl}/llms.txt`, title: "llms.txt" },

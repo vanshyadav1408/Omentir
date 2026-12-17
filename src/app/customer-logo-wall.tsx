@@ -1,5 +1,7 @@
 import Image from "next/image";
 import Reveal from "./scroll-reveal";
+import type { SiteLocale } from "./site-locale";
+import { siteT } from "./site-messages";
 
 /**
  * Customer logos for the landing "used by" strip.
@@ -135,13 +137,15 @@ function LogoLink({ customer, hidden }: { customer: (typeof CUSTOMERS)[number]; 
 
 export default function CustomerLogoWall({
   headingId = "customer-logo-wall-heading",
+  locale = "en",
 }: {
   headingId?: string;
+  locale?: SiteLocale;
 } = {}) {
   return (
     <section aria-labelledby={headingId} className="cal-logos w-full min-w-0 py-12 md:py-16">
       <p id={headingId} className="cal-logos-label omentir-primary-width">
-        Teams using Omentir
+        {siteT(locale)("Teams using Omentir")}
       </p>
 
       <Reveal className="cal-logos-viewport">

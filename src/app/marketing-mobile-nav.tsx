@@ -7,6 +7,9 @@ import { createPortal } from "react-dom";
 import { ASK_AI_LINKS, AskAiIcon } from "./ask-ai-menu";
 import FeatureIcon from "./feature-icon";
 import { FEATURE_NAV_ITEMS } from "./feature-nav";
+import LanguageSwitch from "./language-switch";
+import { SITE_LOCALE_TAG, localePath } from "./site-locale";
+import { useSiteLocale } from "./site-locale-context";
 
 const NAV_LINKS = [
   { href: "/integrations", label: "Integrations" },
@@ -30,6 +33,7 @@ function MobileMenuSheet({
   onClose: () => void;
 }) {
   const { isSignedIn } = useUser();
+  const { locale, t } = useSiteLocale();
   const [portalReady, setPortalReady] = useState(false);
   const [featuresOpen, setFeaturesOpen] = useState(false);
   const [askAiOpen, setAskAiOpen] = useState(false);
@@ -60,10 +64,12 @@ function MobileMenuSheet({
       className="app-compact fixed inset-0 z-[200] flex flex-col bg-[var(--md-sys-color-surface)]"
       role="dialog"
       aria-modal="true"
-      aria-label="Menu"
+      aria-label={t("Menu")}
+      // The sheet is portalled out of the page, so it names its language itself.
+      lang={locale === "en" ? undefined : SITE_LOCALE_TAG[locale]}
     >
       <div className="relative z-[210] flex h-[52px] shrink-0 items-center justify-end px-4">
-        <button type="button" aria-label="Close menu" onClick={onClose} className={CLOSE_BUTTON_CLASS}>
+        <button type="button" aria-label={t("Close menu")} onClick={onClose} className={CLOSE_BUTTON_CLASS}>
           <svg
             viewBox="0 0 24 24"
             width="22"
@@ -87,7 +93,7 @@ function MobileMenuSheet({
             onClick={() => setFeaturesOpen((value) => !value)}
             className="flex min-h-14 w-full cursor-pointer items-center justify-between rounded-2xl px-4 py-4 text-xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-state-hover)]"
           >
-            Features
+            {t("Features")}
             <svg
               viewBox="0 0 24 24"
               width="22"
@@ -115,7 +121,7 @@ function MobileMenuSheet({
                   <span className="grid h-6 w-6 shrink-0 place-items-center text-[var(--md-sys-color-on-surface)]">
                     <FeatureIcon icon={item.icon} />
                   </span>
-                  <span>{item.label}</span>
+                  <span>{t(item.label)}</span>
                 </Link>
               ))}
             </div>
@@ -124,11 +130,11 @@ function MobileMenuSheet({
           {NAV_LINKS.map((link) => (
             <Link
               key={`${link.href}-${link.label}`}
-              href={link.href}
+              href={localePath(locale, link.href)}
               onClick={onClose}
               className="flex min-h-14 w-full items-center rounded-2xl px-4 py-4 text-xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-state-hover)]"
             >
-              {link.label}
+              {t(link.label)}
             </Link>
           ))}
 
@@ -138,7 +144,7 @@ function MobileMenuSheet({
             onClick={() => setAskAiOpen((v) => !v)}
             className="flex min-h-14 w-full cursor-pointer items-center justify-between rounded-2xl px-4 py-4 text-xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-state-hover)]"
           >
-            Ask AI
+            {t("Ask AI")}
             <svg
               viewBox="0 0 24 24"
               width="22"
@@ -172,6 +178,11 @@ function MobileMenuSheet({
               ))}
             </div>
           ) : null}
+
+          <LanguageSwitch
+            onClick={onClose}
+            className="flex min-h-14 w-full items-center rounded-2xl px-4 py-4 text-xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition hover:bg-[var(--md-sys-state-hover)]"
+          />
         </nav>
 
         <div className="mt-auto flex w-full flex-col gap-3 pt-10">
@@ -181,7 +192,7 @@ function MobileMenuSheet({
               onClick={onClose}
               className="site-btn site-btn-primary"
             >
-              Overview
+              {t("Overview")}
             </Link>
           ) : (
             <>
@@ -190,14 +201,14 @@ function MobileMenuSheet({
                 onClick={onClose}
                 className="site-btn site-btn-secondary"
               >
-                Sign in
+                {t("Sign in")}
               </Link>
               <Link
                 href="/signup"
                 onClick={onClose}
                 className="site-btn site-btn-primary"
               >
-                Get started
+                {t("Get started")}
               </Link>
             </>
           )}
@@ -215,12 +226,13 @@ function MobileMenuSheet({
 export function MarketingMobileMenuButton() {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
+  const { t } = useSiteLocale();
 
   return (
     <div className="md:hidden">
       <button
         type="button"
-        aria-label="Open menu"
+        aria-label={t("Open menu")}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}

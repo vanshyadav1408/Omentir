@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSiteLocale } from "./site-locale-context";
 
 export function ArrowIcon() {
   return (
@@ -18,14 +19,15 @@ export function ArrowIcon() {
 }
 
 export default function HeroCtaControls({ isSignedIn }: { isSignedIn: boolean }) {
+  const { t } = useSiteLocale();
   if (isSignedIn) {
     return (
       <div className="mt-6 flex flex-wrap gap-3">
         <Link href="/overview" className="site-btn site-btn-primary">
-          Overview
+          {t("Overview")}
         </Link>
         <Link href="#features" className="site-btn site-btn-secondary">
-          See how it works
+          {t("See how it works")}
           <ArrowIcon />
         </Link>
       </div>
@@ -35,10 +37,10 @@ export default function HeroCtaControls({ isSignedIn }: { isSignedIn: boolean })
   return (
     <div className="hero-enter hero-enter-delay-1 mt-6 flex flex-wrap gap-3">
       <Link href="/signup" className="site-btn site-btn-primary">
-        Get started
+        {t("Get started")}
       </Link>
       <Link href="#features" className="site-btn site-btn-secondary">
-        See how it works
+        {t("See how it works")}
         <ArrowIcon />
       </Link>
     </div>

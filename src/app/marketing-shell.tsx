@@ -3,17 +3,27 @@ import { Suspense, type ReactNode } from "react";
 import { AskAiMenu } from "./ask-ai-menu";
 import FeatureMenu from "./feature-menu";
 import HeaderAuth from "./header-auth";
+import LanguageSwitch from "./language-switch";
 import LogoMark from "./logo-mark";
 import MarketingHeaderFrame from "./marketing-header-frame";
 import SiteSnow from "./site-snow";
 import MarketingFooter from "./marketing-footer";
 import { MarketingMobileMenuButton } from "./marketing-mobile-nav";
+import { localePath, type SiteLocale } from "./site-locale";
+import { siteT } from "./site-messages";
 
 export { MarketingFooter };
 
 /** `cal-site` marks a marketing page: while it is mounted, globals.css swaps
  *  the site palette for the marketing theme (see the Calendly-style block). */
-export function MarketingHeader({ transparentAtTop = false }: { transparentAtTop?: boolean }) {
+export function MarketingHeader({
+  transparentAtTop = false,
+  locale = "en",
+}: {
+  transparentAtTop?: boolean;
+  locale?: SiteLocale;
+}) {
+  const t = siteT(locale);
   return (
     <>
       <SiteSnow />
@@ -24,7 +34,7 @@ export function MarketingHeader({ transparentAtTop = false }: { transparentAtTop
           <header className="omentir-primary-width relative flex h-[52px] min-w-0 items-center gap-2 md:gap-4">
             <div className="flex min-w-0 shrink-0 items-center gap-2 md:gap-3">
               <Link
-                href="/"
+                href={localePath(locale, "/")}
                 className="flex min-w-0 shrink-0 select-none items-center gap-1.5 text-[18px] font-medium leading-none tracking-tight text-[var(--md-sys-color-on-surface)] md:gap-2 md:text-[20px]"
               >
                 <LogoMark className="h-5 w-5 md:h-6 md:w-6" />
@@ -33,11 +43,11 @@ export function MarketingHeader({ transparentAtTop = false }: { transparentAtTop
             </div>
 
             <nav className="hidden min-w-0 flex-1 items-center justify-center gap-1 text-sm font-normal text-[var(--md-sys-color-on-surface)] md:flex lg:absolute lg:left-1/2 lg:flex-none lg:-translate-x-1/2">
-              <FeatureMenu />
-              <Link href="/integrations" className="site-nav-link">Integrations</Link>
-              <Link href="/pricing" className="site-nav-link">Pricing</Link>
-              <AskAiMenu />
-              <Link href="/demo" className="site-nav-link">Book a demo</Link>
+              <FeatureMenu locale={locale} />
+              <Link href="/integrations" className="site-nav-link">{t("Integrations")}</Link>
+              <Link href={localePath(locale, "/pricing")} className="site-nav-link">{t("Pricing")}</Link>
+              <AskAiMenu locale={locale} />
+              <Link href="/demo" className="site-nav-link">{t("Book a demo")}</Link>
             </nav>
 
             {/* ml-auto keeps actions on the right: on mobile the nav is hidden, and on lg
@@ -45,9 +55,13 @@ export function MarketingHeader({ transparentAtTop = false }: { transparentAtTop
             <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 md:gap-2">
               {/* Desktop: auth CTAs */}
               <div className="hidden items-center gap-2 md:flex">
+                {/* The English header has no room for one more link beside the
+                    centered nav; English pages link to Chinese from the footer
+                    and the mobile menu. */}
+                {locale === "zh" ? <LanguageSwitch className="site-nav-link" /> : null}
                 {/* Session resolution is allowed to finish after the usable header
                     has streamed. Signed-out CTAs are the safe initial fallback. */}
-                <Suspense fallback={<HeaderAuthFallback />}>
+                <Suspense fallback={<HeaderAuthFallback locale={locale} />}>
                   <HeaderAuth />
                 </Suspense>
               </div>
@@ -61,14 +75,15 @@ export function MarketingHeader({ transparentAtTop = false }: { transparentAtTop
   );
 }
 
-function HeaderAuthFallback() {
+function HeaderAuthFallback({ locale }: { locale: SiteLocale }) {
+  const t = siteT(locale);
   return (
     <>
       <Link href="/login" className="site-nav-link">
-        Sign in
+        {t("Sign in")}
       </Link>
       <Link href="/signup" className="site-btn site-btn-sm site-btn-primary">
-        Get started
+        {t("Get started")}
       </Link>
     </>
   );

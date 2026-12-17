@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { hostedContactEmail, hostedGithubRepo } from "@/lib/hosted-identity";
+import LanguageSwitch from "./language-switch";
+import { localePath, type SiteLocale } from "./site-locale";
+import { siteT } from "./site-messages";
 
 const footerColumns: Array<[string, ...Array<[label: string, href: string]>]> = [
   [
@@ -112,15 +115,16 @@ const WORKS_WITH: Array<[label: string, slug: string]> = [
 /** Marketing footer: a flat pale band (dark band in dark mode) with a
  *  statement and wordmark on the left, grouped link columns on the right,
  *  then text-only integration and social links and the legal row. */
-export default function MarketingFooter() {
+export default function MarketingFooter({ locale = "en" }: { locale?: SiteLocale }) {
+  const t = siteT(locale);
   const year = new Date().getFullYear();
   return (
     <footer className="cal-footer-wrap">
       <div className="cal-footer">
         <div className="cal-footer-top">
           <div className="cal-footer-brand">
-            <p className="cal-footer-statement">More calls with the right people.</p>
-            <Link href="/" className="cal-footer-wordmark">
+            <p className="cal-footer-statement">{t("More calls with the right people.")}</p>
+            <Link href={localePath(locale, "/")} className="cal-footer-wordmark">
               Omentir
             </Link>
           </div>
@@ -129,11 +133,11 @@ export default function MarketingFooter() {
               <div key={i} className="cal-footer-column">
                 {groups.map(([heading, ...links]) => (
                   <div key={heading}>
-                    <h3 className="cal-footer-heading">{heading}</h3>
+                    <h3 className="cal-footer-heading">{t(heading)}</h3>
                     <ul className="cal-footer-links">
                       {links.map(([label, href]) => (
                         <li key={href}>
-                          <Link href={href}>{label}</Link>
+                          <Link href={localePath(locale, href)}>{t(label)}</Link>
                         </li>
                       ))}
                     </ul>
@@ -146,7 +150,7 @@ export default function MarketingFooter() {
 
         <div className="cal-footer-row">
           <p className="cal-footer-inline">
-            <span className="cal-footer-label">Works with</span>
+            <span className="cal-footer-label">{t("Works with")}</span>
             {WORKS_WITH.map(([label, slug]) => (
               <Link key={slug} href={`/integrations/${slug}`}>
                 {label}
@@ -154,27 +158,30 @@ export default function MarketingFooter() {
             ))}
           </p>
           <p className="cal-footer-inline">
-            <span className="cal-footer-label">Follow</span>
+            <span className="cal-footer-label">{t("Follow")}</span>
             {footerSocialLinks.map((item) => (
               <a
                 key={item.label}
                 href={item.href}
                 {...(item.href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}
               >
-                {item.label}
+                {t(item.label)}
               </a>
             ))}
           </p>
         </div>
 
         <div className="cal-footer-legal">
-          <nav aria-label="Legal" className="cal-footer-legal-links">
-            <Link href="/privacy-policy">Privacy Policy</Link>
-            <Link href="/terms-of-service">Terms of Service</Link>
-            <Link href="/minimum-booking-guarantee">Minimum Booking Guarantee</Link>
-            <Link href="/security">Security</Link>
+          <nav aria-label={t("Legal")} className="cal-footer-legal-links">
+            <Link href="/privacy-policy">{t("Privacy Policy")}</Link>
+            <Link href="/terms-of-service">{t("Terms of Service")}</Link>
+            <Link href="/minimum-booking-guarantee">{t("Minimum Booking Guarantee")}</Link>
+            <Link href="/security">{t("Security")}</Link>
+            <LanguageSwitch always />
           </nav>
-          <p>&copy; {year} Omentir. Open Source, MIT licensed.</p>
+          <p>
+            &copy; {year} {t("Omentir. Open Source, MIT licensed.")}
+          </p>
         </div>
       </div>
     </footer>

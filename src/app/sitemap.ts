@@ -25,6 +25,8 @@ const publicRoutes = [
   { path: "/use-cases", changeFrequency: "monthly", priority: 0.85 },
   { path: "/integrations", changeFrequency: "monthly", priority: 0.85 },
   { path: "/pricing", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-08-12" },
+  { path: "/zh", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-12-17" },
+  { path: "/zh/pricing", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-12-17" },
   { path: "/minimum-booking-guarantee", changeFrequency: "monthly", priority: 0.5, lastModified: "2026-10-07" },
   { path: "/security", changeFrequency: "monthly", priority: 0.5, lastModified: "2026-11-18" },
   { path: "/linkedin-account-safety", changeFrequency: "monthly", priority: 0.5, lastModified: "2026-11-18" },

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { pricingPlans as plans, type PricingPlan } from "@/app/pricing-plans";
+import { useSiteLocale } from "@/app/site-locale-context";
 
 function CheckIcon() {
   return (
@@ -81,49 +82,50 @@ function SitePricingCard({
   cta: string;
   current: boolean;
 }) {
+  const { t } = useSiteLocale();
   const monthly = plan.price.match(/^(\$\d+)\/(month)$/);
   const buttonClass = `cal-price-cta${plan.featured ? " is-primary" : ""}`;
 
   const card = (
     <article className="cal-price">
       <div className="cal-price-top">
-        <h2 className="cal-price-name">{plan.name}</h2>
+        <h2 className="cal-price-name">{t(plan.name)}</h2>
         <p className="cal-price-note">
           {planKeyFromHref(plan.href) === "solo"
-            ? "Get 3 bookings weekly or receive a full refund."
-            : "Get managed campaigns with bookings guarantees."}
+            ? t("Get 3 bookings weekly or receive a full refund.")
+            : t("Get managed campaigns with bookings guarantees.")}
         </p>
         <p className="cal-price-amount">
           {monthly ? (
             <>
               {monthly[1]}
-              <small>/{monthly[2]}</small>
+              <small>/{t(monthly[2])}</small>
             </>
           ) : (
-            plan.price
+            t(plan.price)
           )}
         </p>
         {current ? (
-          <span className="cal-price-cta is-current">Your current plan</span>
+          <span className="cal-price-cta is-current">{t("Your current plan")}</span>
         ) : plan.href.startsWith("http") ? (
           <a href={plan.href} target="_blank" rel="noopener noreferrer" className={buttonClass}>
-            {cta}
+            {t(cta)}
             <ArrowIcon />
           </a>
         ) : (
           <Link href={plan.href} className={buttonClass}>
-            {cta}
+            {t(cta)}
             <ArrowIcon />
           </Link>
         )}
       </div>
       <div className="cal-price-body">
-        {plan.includes ? <p className="cal-price-includes">{plan.includes}</p> : null}
+        {plan.includes ? <p className="cal-price-includes">{t(plan.includes)}</p> : null}
         <ul className="cal-price-features">
           {plan.features.map((feature) => (
             <li key={feature}>
               <CheckIcon />
-              <span>{feature}</span>
+              <span>{t(feature)}</span>
             </li>
           ))}
         </ul>
@@ -134,7 +136,7 @@ function SitePricingCard({
   if (!plan.featured) return card;
   return (
     <div className="cal-price-frame">
-      <p className="cal-price-flag">Best for solo founders</p>
+      <p className="cal-price-flag">{t("Best for solo founders")}</p>
       {card}
     </div>
   );
@@ -268,6 +270,7 @@ export default function PricingCards({
   subscribeCta?: string;
   site?: boolean;
 }) {
+  const { t } = useSiteLocale();
   return (
     <div className={className}>
       <div
@@ -285,9 +288,9 @@ export default function PricingCards({
           the Terms of Service: Whop checkout adds no tax today, so this does
           not say "plus tax". */}
       <p className="mx-auto mt-6 max-w-3xl text-center text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
-        Prices are in US dollars. Pro renews every month until you cancel. Cancel anytime in
-        Settings, under Subscription, before your renewal date to avoid the next charge.
-        Cancelling does not refund past payments.
+        {t(
+          "Prices are in US dollars. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.",
+        )}
       </p>
     </div>
   );
