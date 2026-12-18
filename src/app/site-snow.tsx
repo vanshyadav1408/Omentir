@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-// Seasonal: snowfall on every marketing page, with a gust of ice now and then.
+// Seasonal snowfall on every marketing page.
 // Delete this file, its CSS (.nx-snow in globals.css) and the <SiteSnow /> in
 // marketing-shell.tsx after the holidays.
 
@@ -18,9 +18,9 @@ const between = (seed: number, [min, max]: readonly [number, number]) =>
 // `gust` and `flurry` are the wind's top speed, in vmax a second, in the strong
 // gust and the light one.
 const LAYERS = [
-  { name: "far", count: 33, size: [1.8, 3], opacity: [0.3, 0.55], fall: [22, 32], sway: [3, 8], gust: 6.5, flurry: 3.5 },
-  { name: "mid", count: 18, size: [3.5, 6], opacity: [0.55, 0.9], fall: [13, 19], sway: [8, 18], gust: 8, flurry: 3.5 },
-  { name: "near", count: 9, size: [8, 14], opacity: [0.35, 0.6], fall: [7.5, 10.5], sway: [14, 30], gust: 10.5, flurry: 4.5 },
+  { name: "far", count: 50, size: [1.5, 2.8], opacity: [0.2, 0.4], fall: [22, 32], sway: [3, 8], gust: 6.5, flurry: 3.5 },
+  { name: "mid", count: 20, size: [3, 4.5], opacity: [0.3, 0.5], fall: [15, 21], sway: [8, 18], gust: 8, flurry: 3.5 },
+  { name: "near", count: 8, size: [5, 8], opacity: [0.2, 0.3], fall: [10, 14], sway: [14, 30], gust: 10.5, flurry: 4.5 },
 ] as const;
 
 // The wind (nx-snow-wind in globals.css) slides each depth one full tile,
@@ -50,18 +50,6 @@ const layers = LAYERS.map((layer, l) => ({
   }),
 }));
 
-// Ice needles that streak across only while a gust blows.
-const streaks = Array.from({ length: 18 }, (_, i) => {
-  const time = between(i + 5301, [0.7, 1.5]);
-  return {
-    top: `${between(i + 5001, [0, 100])}%`,
-    opacity: between(i + 5201, [0.3, 0.8]),
-    "--l": `${Math.round(between(i + 5101, [16, 64]))}px`,
-    "--t": `${time}s`,
-    "--d": `${-between(i + 5401, [0, time])}s`,
-  } as CSSProperties;
-});
-
 export default function SiteSnow() {
   return (
     <div className="nx-snow" aria-hidden="true">
@@ -72,12 +60,6 @@ export default function SiteSnow() {
           ))}
         </div>
       ))}
-      <div className="nx-snow-ice">
-        {streaks.map((style, i) => (
-          <i key={i} style={style} />
-        ))}
-      </div>
-      <div className="nx-snow-frost" />
     </div>
   );
 }
