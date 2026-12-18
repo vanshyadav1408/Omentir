@@ -365,7 +365,7 @@ export default function LinkedInProfileTool({ mode }: { mode: LinkedInProfileToo
             inputMode="url"
             disabled={busy}
             aria-invalid={error ? true : undefined}
-            className="site-input min-w-0 flex-1"
+            className="site-input min-w-0 sm:flex-1"
           />
           <button
             type="submit"

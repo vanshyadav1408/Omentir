@@ -22,9 +22,15 @@ const snapMs = (distance: number) => Math.min(600, 300 + distance * 0.25);
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
+/** Where the page is left alone. On a phone the story is not pinned
+ *  (globals.css, "Homepage on phones"), and on any touch screen moving the
+ *  page after the finger lifts fights the browser's own momentum scroll. */
+const NO_SETTLE = "(max-width: 820px), (pointer: coarse)";
+
 export default function HomeScrollStops() {
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const off = window.matchMedia(NO_SETTLE);
     let stops: number[] = [];
     const measure = () => {
       stops = [
@@ -85,6 +91,10 @@ export default function HomeScrollStops() {
     };
 
     const onScroll = () => {
+      if (off.matches) {
+        settled = null;
+        return;
+      }
       if (frame !== null) return;
       if (idle !== null) window.clearTimeout(idle);
       idle = window.setTimeout(snap, IDLE_MS);

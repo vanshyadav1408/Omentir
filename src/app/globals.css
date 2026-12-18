@@ -8134,10 +8134,11 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* Hero: no panel behind it, the title sits on the page. The top padding
-   clears the floating header. */
+   clears the floating header. On a phone the title lines up with the page
+   body below it, which sits 16px from the screen edge. */
 .cal-hero {
-  margin: 0 8px;
-  padding: 9.5rem 16px 16px;
+  margin: 0;
+  padding: 8.25rem 16px 16px;
 }
 
 @media (min-width: 768px) {
@@ -10393,6 +10394,25 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 @media (min-width: 768px) {
   .cal-footer-columns {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Phones: the footer shares the page's 16px gutter, and the long last
+   column (Alternatives) runs two links to a row under the other two instead
+   of one long list beside an empty half. */
+@media (max-width: 767.98px) {
+  .cal-footer {
+    width: calc(100% - 32px);
+    padding: 56px 0 88px;
+  }
+
+  .cal-footer-column:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .cal-footer-column:last-child .cal-footer-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
   }
 }
 
@@ -14457,6 +14477,230 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
   .nx-agent-tabs button > i {
     display: none;
+  }
+}
+
+/* ── Homepage on phones ──────────────────────────────────────────────────
+   Up to 820px the problem scenes, the feature deck and the numbers stop
+   pinning. A pinned screen there was mostly empty and took a full swipe per
+   step (33 screens in all), so each becomes a plain stacked section: a
+   heading, then its card. `display: contents` lifts the headings and the
+   cards out of their two columns and `order` pairs them up (`--k` is the
+   pair's number). The hero, the statement and the wordmark keep their pins,
+   on a shorter track. HomeScrollStops does not settle the page here.
+   Nothing on a phone animates `filter: blur`: it is repainted on every
+   frame and drops frames on mobile GPUs. Fades and slides only. */
+@media (max-width: 820px) {
+  .nx-hero {
+    height: 180svh;
+  }
+
+  .nx-brand {
+    height: 340svh;
+  }
+
+  .nx-title {
+    will-change: opacity, transform;
+  }
+
+  .nx-title-1,
+  .nx-intro,
+  .nx-markwrap,
+  .nx-claim,
+  [data-nx-reveal] > li {
+    filter: none;
+  }
+
+  .nx-why span {
+    filter: none;
+    will-change: opacity;
+  }
+
+  .nx-problems,
+  .nx-deck,
+  .nx-proof {
+    height: auto;
+    overflow: clip;
+  }
+
+  :is(.nx-problems, .nx-deck, .nx-proof) .nx-pin {
+    position: static;
+    height: auto;
+    overflow: visible;
+  }
+
+  :is(.nx-problems, .nx-deck) .nx-stage {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    padding-top: 96px;
+  }
+
+  :is(.nx-problems, .nx-deck) :is(.nx-say, .nx-deck-say, .nx-swap, .nx-swap > li, .nx-reel, .nx-strip) {
+    display: contents;
+  }
+
+  :is(.nx-problems, .nx-deck, .nx-proof) .nx-ticks,
+  .nx-strip > svg {
+    display: none;
+  }
+
+  :is(.nx-say h2, .nx-swap > li, .nx-scene):nth-of-type(1) { --k: 1; }
+  :is(.nx-say h2, .nx-swap > li, .nx-scene):nth-of-type(2) { --k: 2; }
+  :is(.nx-say h2, .nx-swap > li, .nx-scene):nth-of-type(3) { --k: 3; }
+  :is(.nx-say h2, .nx-swap > li, .nx-scene):nth-of-type(4) { --k: 4; }
+  :is(.nx-say h2, .nx-swap > li, .nx-scene):nth-of-type(5) { --k: 5; }
+  :is(.nx-say h2, .nx-swap > li, .nx-scene):nth-of-type(6) { --k: 6; }
+
+  /* Problems: question, then its scene. */
+  .nx-home .nx-say h2 {
+    position: static;
+    order: calc(var(--k) * 2 - 1);
+    opacity: 1;
+    filter: none;
+    transform: none;
+    transition: none;
+  }
+
+  .nx-problems .nx-scene {
+    order: calc(var(--k) * 2);
+    place-items: center;
+    height: auto;
+    /* Room above for the handwritten note, below before the next question. */
+    padding: 64px 0 120px;
+  }
+
+  /* The to-do card hangs below this scene's list. */
+  .nx-problems .nx-scene:nth-of-type(3) {
+    padding-bottom: 168px;
+  }
+
+  /* The phone mock is narrow enough to show at full size. */
+  .nx-prop.nx-prop-phone {
+    zoom: 1;
+  }
+
+  /* Features: title and note, the sample card, then the link. */
+  .nx-deck .nx-swap > li {
+    pointer-events: auto;
+  }
+
+  .nx-deck .nx-swap > li > * {
+    order: calc(var(--k) * 3 - 2);
+  }
+
+  .nx-deck .nx-scene {
+    order: calc(var(--k) * 3 - 1);
+    height: auto;
+    padding: 22px 0 0;
+  }
+
+  .nx-deck .nx-swap > li > .nx-also {
+    order: calc(var(--k) * 3);
+    margin-top: 14px;
+  }
+
+  .nx-home .nx-deck h3 {
+    margin-top: 72px;
+    font-size: 23px;
+  }
+
+  .nx-home .nx-deck .nx-swap > li:first-child h3 {
+    margin-top: 52px;
+  }
+
+  .nx-deck-note {
+    margin-top: 6px;
+    font-size: 16px;
+  }
+
+  /* Numbers: all three at once, one under the other. */
+  .nx-proof .nx-pin {
+    display: block;
+    padding: 96px 20px 0;
+  }
+
+  .nx-proof .nx-swap {
+    display: grid;
+    gap: 36px;
+    margin-top: 44px;
+  }
+
+  .nx-proof .nx-swap > li {
+    position: static;
+    opacity: 1;
+    filter: none;
+    pointer-events: auto;
+    transform: none;
+    transition: none;
+  }
+
+  .nx-proof strong {
+    font-size: clamp(60px, 19vw, 84px);
+  }
+
+  .nx-proof .nx-swap b {
+    margin-top: 10px;
+    background-size: 100% 42%;
+    font-size: 18px;
+    transition: none;
+  }
+
+  /* A slide is as tall as what is in it, not a full screen. */
+  .nx-slide {
+    min-height: 0;
+    padding: 88px 0 0;
+  }
+}
+
+/* Small phones: the headline keeps its two lines and the two buttons stay
+   on one row down to 360px. */
+@media (max-width: 480px) {
+  .nx-title {
+    padding: 0 12px;
+    font-size: clamp(32px, 9.6vw, 38px);
+  }
+}
+
+/* Scenes are drawn 430px wide; they grow with the phone. */
+@media (min-width: 380px) and (max-width: 820px) {
+  .nx-prop {
+    zoom: 0.8;
+  }
+}
+
+@media (min-width: 420px) and (max-width: 820px) {
+  .nx-prop {
+    zoom: 0.88;
+  }
+}
+
+@media (min-width: 480px) and (max-width: 820px) {
+  .nx-prop {
+    zoom: 1;
+  }
+}
+
+/* The stacked pieces rise in as they enter the screen, tied to the scroll
+   position by the browser (no script, off the main thread). A browser
+   without view timelines shows them in place. */
+@keyframes nx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (max-width: 820px) and (prefers-reduced-motion: no-preference) {
+    .nx-home .nx-say h2,
+    .nx-problems .nx-prop,
+    .nx-deck :is(h2, h3, .nx-deck-note, .nx-demo, .nx-also),
+    .nx-proof :is(h2, .nx-swap > li) {
+      animation: nx-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 24%;
+    }
   }
 }
 
