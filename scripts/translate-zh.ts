@@ -211,6 +211,15 @@ function acceptable(english: string, zh: string) {
   return Boolean(zh) && slotsOf(zh) === slotsOf(english);
 }
 
+/** Whether a correction still holds the whole item. A reviewer that returns
+ *  only the sentence it changed would delete the rest of the paragraph, so a
+ *  much shorter correction is refused, unless it has as much Chinese as
+ *  before: then it only replaced English words that had been left in. */
+function whole(before: string, after: string) {
+  const chinese = (text: string) => text.match(/[\u3400-\u9fff]/g)?.length ?? 0;
+  return after.length >= before.length * 0.75 || chinese(after) >= chinese(before);
+}
+
 async function reviewBatch(pairs: Array<[string, string]>, context: string) {
   const items = pairs.map(([en, zh], id) => {
     const lost = lostFacts(en, zh);
@@ -236,11 +245,9 @@ async function reviewBatch(pairs: Array<[string, string]>, context: string) {
     const zh = tidy(problem.zh);
     if (zh === pair[1]) continue;
     // A correction is held to the same tests as a translation. It may not
-    // lose a fact the first translation had, and it may not be much shorter:
-    // a reviewer that returns only the sentence it changed would otherwise
-    // delete the rest of the paragraph.
-    const whole = zh.length >= pair[1].length * 0.75;
-    if (whole && acceptable(pair[0], zh) && lostFacts(pair[0], zh).length <= lostFacts(pair[0], pair[1]).length) {
+    // lose a fact the first translation had, and it may not drop part of
+    // the item.
+    if (whole(pair[1], zh) && acceptable(pair[0], zh) && lostFacts(pair[0], zh).length <= lostFacts(pair[0], pair[1]).length) {
       fixes.set(pair[0], { zh, issue: problem.issue });
     } else reviewUsage.unresolved += 1;
   }
@@ -656,8 +663,7 @@ async function reviewApply(dir: string) {
       const pair = index.pairs[fix.id];
       const zh = tidy(String(fix.zh ?? ""));
       if (!pair || zh === pair.zh) continue;
-      const whole = zh.length >= pair.zh.length * 0.75;
-      if (!whole || !acceptable(pair.en, zh) || lostFacts(pair.en, zh).length > lostFacts(pair.en, pair.zh).length) {
+      if (!whole(pair.zh, zh) || !acceptable(pair.en, zh) || lostFacts(pair.en, zh).length > lostFacts(pair.en, pair.zh).length) {
         refused += 1;
         continue;
       }
