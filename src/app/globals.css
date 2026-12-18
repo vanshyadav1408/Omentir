@@ -14713,23 +14713,269 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   pointer-events: none;
 }
 
-.nx-snow i {
+/* One depth of snow, one tile (100vmax) wide. The wind slides it a full tile
+   to the right every 80 seconds: slowly while calm, fast in a strong gust 10
+   seconds in and a light one at 48. Every flake is painted twice, a tile
+   apart, so the loop has no seam and the wind never blows the snow back. */
+.nx-snow-wind {
   position: absolute;
-  top: -10px;
-  border-radius: 50%;
-  background: #fff;
-  animation-name: nx-snow-fall;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  will-change: transform;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 100vmax;
+  animation: nx-snow-wind 80s linear infinite;
+}
+
+/* The flake's box falls. The two paintings of it sway and rock inside. */
+.nx-snow-wind i {
+  position: absolute;
+  top: 0;
+  width: var(--s);
+  height: calc(var(--s) * var(--a, 0.74));
+  animation: nx-snow-fall var(--t) linear var(--d) infinite;
+}
+
+.nx-snow-wind i::before,
+.nx-snow-wind i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--br, 64% 36% 71% 29% / 38% 66% 34% 62%);
+  background: var(--bg, #fff);
+  box-shadow: var(--glow, 0 0 calc(var(--s) * 0.5) rgba(255, 255, 255, 0.5));
+  animation: nx-snow-flutter var(--f, 6.7s) ease-in-out var(--d) infinite;
+}
+
+.nx-snow-wind i::after {
+  left: -100vmax;
+  right: 100vmax;
+}
+
+/* Real flakes are uneven clumps, not discs. Each takes one of a few outlines:
+   a lopsided pebble, or a huddle of soft lobes. Mixed moduli keep neighbours
+   different. */
+.nx-snow-wind i:nth-child(3n) {
+  --a: 1.3;
+  --br: 63% 37% 54% 46% / 39% 62% 38% 61%;
+  --tilt: 70deg;
+  --f: 5.3s;
+}
+
+.nx-snow-wind i:nth-child(4n + 2) {
+  --a: 0.9;
+  --br: 0;
+  --glow: none;
+  --bg: radial-gradient(44% 46% at 32% 36%, #fff 0 58%, transparent 100%),
+    radial-gradient(38% 42% at 70% 40%, #fff 0 55%, transparent 100%),
+    radial-gradient(42% 40% at 50% 72%, #fff 0 56%, transparent 100%);
+  --tilt: 125deg;
+  --f: 8.2s;
+}
+
+.nx-snow-wind i:nth-child(5n) {
+  --a: 0.62;
+  --br: 0;
+  --glow: none;
+  --bg: radial-gradient(26% 52% at 20% 58%, #fff 0 56%, transparent 100%),
+    radial-gradient(30% 60% at 44% 40%, #fff 0 52%, transparent 100%),
+    radial-gradient(26% 50% at 66% 62%, #fff 0 56%, transparent 100%),
+    radial-gradient(22% 44% at 84% 38%, #fff 0 54%, transparent 100%);
+  --f: 7.1s;
+}
+
+.nx-snow-wind i:nth-child(7n + 3) {
+  --a: 1.12;
+  --br: 0;
+  --glow: none;
+  --bg: radial-gradient(30% 28% at 46% 22%, #fff 0 56%, transparent 100%),
+    radial-gradient(34% 32% at 26% 50%, #fff 0 54%, transparent 100%),
+    radial-gradient(36% 34% at 66% 46%, #fff 0 56%, transparent 100%),
+    radial-gradient(28% 30% at 40% 78%, #fff 0 54%, transparent 100%),
+    radial-gradient(24% 24% at 74% 76%, #fff 0 56%, transparent 100%);
+  --tilt: 160deg;
+}
+
+/* Snow close to the eye is out of focus. The blur is fixed, never animated. */
+.nx-snow-near i::before,
+.nx-snow-near i::after {
+  filter: blur(calc(var(--s) * 0.14));
 }
 
 @keyframes nx-snow-fall {
   from {
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, -6vh, 0);
   }
   to {
-    transform: translate3d(var(--drift, 0), 105vh, 0);
+    transform: translate3d(0, 106vh, 0);
+  }
+}
+
+/* An uneven side-to-side wobble, tipping over as it swings, like a falling leaf. */
+@keyframes nx-snow-flutter {
+  0%,
+  100% {
+    transform: translateX(calc(var(--sway) * -1)) rotate(calc(var(--tilt, 95deg) * -1)) scaleX(1);
+  }
+  24% {
+    transform: translateX(calc(var(--sway) * 0.55)) rotate(calc(var(--tilt, 95deg) * 0.4)) scaleX(0.78);
+  }
+  49% {
+    transform: translateX(calc(var(--sway) * -0.3)) rotate(calc(var(--tilt, 95deg) * -0.6)) scaleX(1);
+  }
+  73% {
+    transform: translateX(var(--sway)) rotate(var(--tilt, 95deg)) scaleX(0.7);
+  }
+}
+
+/* Distance covered = calm speed x seconds, plus how far each gust has pushed.
+   The gust numbers are seconds of top speed: it builds over 1.5s, holds, then
+   dies away. site-snow.tsx sets the three speeds so the total is one tile. */
+@keyframes nx-snow-wind {
+  0% {
+    transform: translateX(0);
+  }
+  12.5% {
+    transform: translateX(calc(var(--calm) * 10));
+  }
+  13.125% {
+    transform: translateX(calc(var(--calm) * 10.5 + var(--gust) * 0.083));
+  }
+  13.75% {
+    transform: translateX(calc(var(--calm) * 11 + var(--gust) * 0.333));
+  }
+  14.375% {
+    transform: translateX(calc(var(--calm) * 11.5 + var(--gust) * 0.75));
+  }
+  18.125% {
+    transform: translateX(calc(var(--calm) * 14.5 + var(--gust) * 3.75));
+  }
+  19.375% {
+    transform: translateX(calc(var(--calm) * 15.5 + var(--gust) * 4.607));
+  }
+  20.625% {
+    transform: translateX(calc(var(--calm) * 16.5 + var(--gust) * 5.179));
+  }
+  22.5% {
+    transform: translateX(calc(var(--calm) * 18 + var(--gust) * 5.5));
+  }
+  60% {
+    transform: translateX(calc(var(--calm) * 48 + var(--gust) * 5.5));
+  }
+  60.625% {
+    transform: translateX(calc(var(--calm) * 48.5 + var(--gust) * 5.5 + var(--flurry) * 0.083));
+  }
+  61.25% {
+    transform: translateX(calc(var(--calm) * 49 + var(--gust) * 5.5 + var(--flurry) * 0.333));
+  }
+  61.875% {
+    transform: translateX(calc(var(--calm) * 49.5 + var(--gust) * 5.5 + var(--flurry) * 0.75));
+  }
+  63.75% {
+    transform: translateX(calc(var(--calm) * 51 + var(--gust) * 5.5 + var(--flurry) * 2.25));
+  }
+  65% {
+    transform: translateX(calc(var(--calm) * 52 + var(--gust) * 5.5 + var(--flurry) * 3.083));
+  }
+  66.25% {
+    transform: translateX(calc(var(--calm) * 53 + var(--gust) * 5.5 + var(--flurry) * 3.583));
+  }
+  67.5% {
+    transform: translateX(calc(var(--calm) * 54 + var(--gust) * 5.5 + var(--flurry) * 3.75));
+  }
+  100% {
+    transform: translateX(100vmax);
+  }
+}
+
+/* Ice needles. They race across all the time on a tilted sheet that is only
+   visible while a gust blows, so nothing but its opacity has to change. */
+.nx-snow-ice {
+  position: absolute;
+  inset: -40vmax -20vmax;
+  transform: rotate(13deg);
+  opacity: 0;
+  animation: nx-snow-ice 80s linear infinite;
+}
+
+.nx-snow-ice i {
+  position: absolute;
+  left: 0;
+  width: var(--l);
+  height: 1px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, rgba(232, 244, 255, 0.95));
+  animation: nx-snow-streak var(--t) linear var(--d) infinite;
+}
+
+@keyframes nx-snow-streak {
+  from {
+    transform: translate3d(-10vmax, 0, 0);
+  }
+  to {
+    transform: translate3d(150vmax, 0, 0);
+  }
+}
+
+@keyframes nx-snow-ice {
+  0%,
+  13%,
+  22%,
+  60.5%,
+  67%,
+  100% {
+    opacity: 0;
+  }
+  14.5%,
+  18.75% {
+    opacity: 1;
+  }
+  62%,
+  64% {
+    opacity: 0.5;
+  }
+}
+
+/* Frost creeps in from the corners during the strong gust, then melts. The
+   texture is noise lit from one side, so it glints like rime on glass, over a
+   pale haze. Only opacity and scale change. */
+.nx-snow-frost {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='turbulence' baseFrequency='.03' numOctaves='4' seed='5' stitchTiles='stitch'/%3E%3CfeSpecularLighting surfaceScale='-12' specularConstant='1.3' specularExponent='24' lighting-color='%23e4f3ff'%3E%3CfeDistantLight azimuth='225' elevation='48'/%3E%3C/feSpecularLighting%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E"),
+    radial-gradient(farthest-corner at 50% 50%, transparent 62%, rgba(200, 226, 255, 0.34) 100%);
+  -webkit-mask-image: radial-gradient(farthest-corner at 50% 50%, transparent 64%, #000 100%);
+  mask-image: radial-gradient(farthest-corner at 50% 50%, transparent 64%, #000 100%);
+  animation: nx-snow-frost 80s linear infinite;
+}
+
+@keyframes nx-snow-frost {
+  0%,
+  13.75%,
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  18.75%,
+  22.5% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  36% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+/* A phone shows under half of the tile, and the full count crowds the text
+   there. About 22 flakes are on screen at a time. */
+@media (max-width: 640px) {
+  .nx-snow-far i:nth-child(n + 27),
+  .nx-snow-mid i:nth-child(n + 15),
+  .nx-snow-near i:nth-child(n + 8),
+  .nx-snow-ice i:nth-child(n + 10) {
+    display: none;
   }
 }
 
