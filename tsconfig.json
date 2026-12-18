@@ -13,6 +13,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
+    "jsxImportSource": "@/lib/i18n-jsx",
     "incremental": true,
     "plugins": [
       {

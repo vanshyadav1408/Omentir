@@ -192,3 +192,11 @@ export const legalListQuery = groq`*[_type == "legalPage"] {
   updatedDate,
   sections[]{ title, body }
 }`;
+
+// A page's text in another language: a lookup from each English piece to its
+// translation, stored as JSON (see src/lib/cms/translation-units.ts). `head`
+// holds the title and summary fields, which is all a list of pages needs.
+// `family` is "" for everything but an SEO page.
+export const pageTranslationHeadsQuery = groq`*[_type == "pageTranslation" && locale == $locale && sourceType == $sourceType && family == $family]{ slug, head }`;
+
+export const pageTranslationQuery = groq`*[_type == "pageTranslation" && locale == $locale && sourceType == $sourceType && family == $family && slug == $slug][0]{ head, body }`;

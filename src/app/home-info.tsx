@@ -54,12 +54,15 @@ function Head({ label, fact }: { label: string; fact: ReactNode }) {
 const atHour = (hour: number) => `${(hour / 24) * 100}%`;
 
 
-const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNode }> = [
+// `demo` is a function, not a ready element: an element built here would be
+// created once when this file loads, before any page is asked for, so it
+// could not be put in the page's language (src/app/site-zh-render.ts).
+const FEATURES: Array<{ title: string; note: string; href: string; demo: () => ReactNode }> = [
   {
     title: "Lead groups and scoring",
     note: "See why each lead fits",
     href: "/features/lead-groups-and-scoring",
-    demo: (
+    demo: () => (
       <>
         <Head label="High-intent SaaS leaders" fact="Best fit first" />
         <Rows
@@ -76,7 +79,7 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     title: "Campaigns and send windows",
     note: "Sent in each lead's time zone",
     href: "/features/campaigns-and-send-windows",
-    demo: (
+    demo: () => (
       <>
         <Head label="Send window" fact="Lead's local time" />
         <div className="nx-demo-week">
@@ -102,7 +105,7 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     title: "LinkedIn account safety",
     note: "Daily caps you set",
     href: "/features/linkedin-account-safety",
-    demo: (
+    demo: () => (
       <>
         <Head label="Today" fact={<span className="nx-demo-ok">Account health good</span>} />
         <Rows
@@ -118,7 +121,7 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     title: "Reply drafts",
     note: "A draft for every reply",
     href: "/features/reply-drafts",
-    demo: (
+    demo: () => (
       <>
         <p className="nx-demo-in">How does pricing work for a team of three?</p>
         <div className="nx-demo-draft">
@@ -135,7 +138,7 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     title: "Agent API and MCP",
     note: "Run it from Claude, ChatGPT or Cursor",
     href: "/features/agent-api-and-mcp",
-    demo: (
+    demo: () => (
       <>
         <Head label="In Claude" fact="Omentir MCP" />
         <p className="nx-demo-me">Any new LinkedIn replies today?</p>
@@ -152,7 +155,7 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: ReactNo
     title: "Open source self-hosting",
     note: "MIT licensed, on your server",
     href: "/features/open-source-self-hosting",
-    demo: (
+    demo: () => (
       <>
         <Head label="Self-host" fact="MIT license" />
         <pre className="nx-demo-term">
@@ -254,7 +257,7 @@ export default function HomeInfo({ locale = "en" }: { locale?: SiteLocale }) {
               <div className="nx-strip" data-nx-p="">
                 {FEATURES.map((feature) => (
                   <div key={feature.href} className="nx-scene">
-                    <div className="nx-card nx-demo">{feature.demo}</div>
+                    <div className="nx-card nx-demo">{feature.demo()}</div>
                   </div>
                 ))}
               </div>

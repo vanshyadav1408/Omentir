@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { CalPageHero, MarketingFooter, MarketingHeader } from "./marketing-shell";
+import { getRequestLocale } from "./site-locale-request";
 
 // One layout for every legal and trust page: cream hero with the "Last
 // updated" line and a switcher between the documents, then a plain reading
@@ -52,6 +53,10 @@ export function LegalShell({
       </CalPageHero>
 
       <article className="site-legal-body cal-read">
+        {/* A translated legal text is a courtesy copy. It says which one counts. */}
+        {getRequestLocale() === "zh" ? (
+          <p className="cal-page-meta">本页是英文版的中文翻译，仅供参考。两个版本内容不一致时，以英文版为准。</p>
+        ) : null}
         {lede ? <p>{lede}</p> : null}
         {sections.map((section, index) => (
           <section key={section.title} className="mt-8">

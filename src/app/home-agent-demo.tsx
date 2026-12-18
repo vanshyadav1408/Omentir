@@ -1,7 +1,9 @@
+/** @jsxImportSource @/lib/i18n-jsx/client */
 "use client";
 
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { IntegrationMark } from "./integrations/integration-logo";
+import { useSiteLocale } from "./site-locale-context";
 
 /** The self-playing chat on the homepage: someone asks their AI assistant
  *  for something, the assistant calls an Omentir MCP tool, the result comes
@@ -161,18 +163,20 @@ type Phase = "type" | "sent" | "call" | "done" | "out";
 type Frame = { scene: number; turn: number; phase: Phase; typed: number; run: number };
 
 const start = (scene: number, run: number): Frame => ({ scene, turn: 0, phase: "type", typed: 0, run });
-const finished = (scene: number): Frame => {
-  const turn = SCENES[scene].turns.length - 1;
-  return { scene, turn, phase: "done", typed: SCENES[scene].turns[turn].ask.length, run: 0 };
+const finished = (scenes: Scene[], scene: number): Frame => {
+  const turn = scenes[scene].turns.length - 1;
+  return { scene, turn, phase: "done", typed: scenes[scene].turns[turn].ask.length, run: 0 };
 };
 
 /** The wait after a key (ms): longer after a space or the end of a sentence,
- *  so the typing has a rhythm. */
-const keyDelay = (key: string) => (key === " " ? 46 : ".,?".includes(key) ? 160 : 22);
+ *  so the typing has a rhythm. A Chinese character is a whole word's worth of
+ *  typing, so it takes longer than a letter. */
+const keyDelay = (key: string) =>
+  key === " " ? 46 : ".,?，。？".includes(key) ? 160 : key >= "\u3400" && key <= "\u9fff" ? 80 : 22;
 
 /** The frame after this one, and how long to wait for it (ms). */
-function advance(frame: Frame): [next: Frame, delay: number] {
-  const { turns } = SCENES[frame.scene];
+function advance(scenes: Scene[], frame: Frame): [next: Frame, delay: number] {
+  const { turns } = scenes[frame.scene];
   switch (frame.phase) {
     case "type": {
       const { ask } = turns[frame.turn];
@@ -192,28 +196,51 @@ function advance(frame: Frame): [next: Frame, delay: number] {
         ? [{ ...frame, turn: frame.turn + 1, phase: "type", typed: 0 }, 2400]
         : [{ ...frame, phase: "out" }, 3600];
     case "out":
-      return [start((frame.scene + 1) % SCENES.length, frame.run + 1), 360];
+      return [start((frame.scene + 1) % scenes.length, frame.run + 1), 360];
   }
 }
 
 /** How long each scene runs from first frame to last (ms): the time the
  *  line under its tab takes to fill. */
-const SCENE_MS = SCENES.map((_, scene) => {
-  let total = 0;
-  for (let frame = start(scene, 0); ; ) {
-    const [next, delay] = advance(frame);
-    total += delay;
-    if (frame.phase === "out") return total;
-    frame = next;
-  }
-});
+const sceneTimes = (scenes: Scene[]) =>
+  scenes.map((_, scene) => {
+    let total = 0;
+    for (let frame = start(scene, 0); ; ) {
+      const [next, delay] = advance(scenes, frame);
+      total += delay;
+      if (frame.phase === "out") return total;
+      frame = next;
+    }
+  });
+
+/** The pieces an answer comes in. English arrives a word at a time. Chinese
+ *  has no spaces to split on, so it arrives two characters at a time, with a
+ *  run of Latin letters or digits ("Omentir", "15") kept whole. The split is
+ *  a fixed rule so the server and the browser cut the sentence the same way. */
+const answerPieces = (say: string, spaced: boolean) =>
+  spaced ? say.split(" ") : (say.match(/[\u3400-\u9fff]{1,2}[，。、：？！]*|[^\u3400-\u9fff]+/g) ?? [say]);
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export default function HomeAgentDemo() {
   const ref = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const [frame, setFrame] = useState<Frame>(finished(0));
+  // The asks are typed a character at a time and the answers arrive in
+  // pieces, so both are needed in the page's language before they are cut.
+  // The rest of a scene is plain text and is translated where it is shown.
+  const { locale, t } = useSiteLocale();
+  const scenes = useMemo(
+    () =>
+      locale === "en"
+        ? SCENES
+        : SCENES.map((scene) => ({
+            ...scene,
+            turns: scene.turns.map((turn) => ({ ...turn, ask: t(turn.ask), say: t(turn.say) })),
+          })),
+    [locale, t],
+  );
+  const sceneMs = useMemo(() => sceneTimes(scenes), [scenes]);
+  const [frame, setFrame] = useState<Frame>(() => finished(scenes, 0));
   const [playing, setPlaying] = useState(false);
 
   // Play only while the window is on screen. Each time it comes into view
@@ -240,10 +267,10 @@ export default function HomeAgentDemo() {
 
   useEffect(() => {
     if (!playing) return;
-    const [next, delay] = advance(frame);
+    const [next, delay] = advance(scenes, frame);
     const timer = window.setTimeout(() => setFrame(next), delay);
     return () => window.clearTimeout(timer);
-  }, [frame, playing]);
+  }, [frame, playing, scenes]);
 
   // Scroll the chat: keep the exchange on show at the bottom of the window.
   // While a follow-up is typed the view stays on the answer before it, and
@@ -274,7 +301,7 @@ export default function HomeAgentDemo() {
     return () => observer.disconnect();
   }, [frame.scene, shown]);
 
-  const open = SCENES[frame.scene];
+  const open = scenes[frame.scene];
   const ask = open.turns[frame.turn].ask;
   const typing = frame.phase === "type";
 
@@ -282,15 +309,15 @@ export default function HomeAgentDemo() {
     <div className="nx-agent-wrap">
       <div ref={ref} className="nx-card nx-agent" data-app={open.slug} data-playing={playing ? "" : undefined}>
         <div className="nx-agent-tabs">
-          {SCENES.map((scene, i) => (
+          {scenes.map((scene, i) => (
             <button
               key={scene.slug}
               type="button"
               aria-pressed={i === frame.scene}
-              onClick={() => setFrame((now) => (reducedMotion() ? finished(i) : start(i, now.run + 1)))}
+              onClick={() => setFrame((now) => (reducedMotion() ? finished(scenes, i) : start(i, now.run + 1)))}
             >
               {i === frame.scene && frame.run > 0 ? (
-                <i key={frame.run} style={{ animationDuration: `${SCENE_MS[i]}ms` }} />
+                <i key={frame.run} style={{ animationDuration: `${sceneMs[i]}ms` }} />
               ) : null}
               {/* The name labels the tab, so the logo is decoration. */}
               <span className="nx-agent-mark" aria-hidden="true">
@@ -301,7 +328,7 @@ export default function HomeAgentDemo() {
           ))}
         </div>
         <div ref={body} className="nx-agent-body">
-          {SCENES.map((scene, i) => {
+          {scenes.map((scene, i) => {
             const on = i === frame.scene;
             const state = !on ? undefined : frame.phase === "out" ? "out" : typing && frame.turn === 0 ? "new" : "chat";
             return (
@@ -323,7 +350,7 @@ export default function HomeAgentDemo() {
                     // Exchanges already played stay finished; later ones wait
                     // hidden, in place.
                     const phase = !on || t > frame.turn ? undefined : t < frame.turn || frame.phase === "out" ? "done" : frame.phase;
-                    const words = turn.say.split(" ");
+                    const words = answerPieces(turn.say, locale === "en");
                     return (
                       <div key={turn.tool} className="nx-agent-step" data-phase={phase}>
                         <p className="nx-demo-me nx-agent-ask">{turn.ask}</p>
@@ -340,7 +367,8 @@ export default function HomeAgentDemo() {
                               <p>
                                 {words.map((word, n) => (
                                   <span key={n} style={{ "--w": n } as CSSProperties}>
-                                    {word}{" "}
+                                    {word}
+                                    {locale === "en" ? " " : null}
                                   </span>
                                 ))}
                               </p>

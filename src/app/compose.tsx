@@ -1,3 +1,4 @@
+/** @jsxImportSource @/lib/i18n-jsx/client */
 "use client";
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";

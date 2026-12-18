@@ -1,3 +1,4 @@
+/** @jsxImportSource @/lib/i18n-jsx/client */
 "use client";
 
 import { PromptCopyBox, PromptCopyButton } from "./grok-bot-setup-block";

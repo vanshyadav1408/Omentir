@@ -7,6 +7,7 @@ import { isAuthPagePostToRedirect } from "./lib/auth-form-post";
 import { isClerkSessionKeyMismatch } from "./lib/clerk-errors";
 import { captureAiPageFetch } from "./lib/ai-page-fetch";
 import { isPublicMarketingPath, markdownRewritePath } from "./lib/public-marketing-path";
+import { SITE_LANGUAGE_COOKIE, chinesePathFor } from "./app/site-locale";
 import {
   SANITY_STUDIO_HOST,
   hostnameFromHostHeader,
@@ -208,7 +209,27 @@ export default function proxy(request: NextRequest, event: NextFetchEvent) {
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
   }
-  if (isPublicMarketingPath(request.nextUrl.pathname)) return NextResponse.next();
+  if (isPublicMarketingPath(request.nextUrl.pathname)) {
+    // A visitor in mainland China or Taiwan gets the Chinese page, unless
+    // they picked English with the language link. The country comes from
+    // Cloudflare, so a request that did not pass through it is left alone.
+    const chinesePath =
+      request.method === "GET"
+        ? chinesePathFor(
+            request.nextUrl.pathname,
+            request.headers.get("cf-ipcountry"),
+            request.cookies.get(SITE_LANGUAGE_COOKIE)?.value,
+          )
+        : null;
+    if (chinesePath) {
+      const destination = request.nextUrl.clone();
+      destination.pathname = chinesePath;
+      // The answer depends on who asks, so nothing between here and the
+      // visitor may keep it for the next one.
+      return NextResponse.redirect(destination, { status: 307, headers: { "cache-control": "private, no-store" } });
+    }
+    return NextResponse.next();
+  }
 
   return hostedMiddleware(request, event);
 }

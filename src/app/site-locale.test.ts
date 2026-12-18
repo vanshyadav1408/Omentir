@@ -3,37 +3,79 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pricingPlans } from "./pricing-plans";
 import { createPageMetadata, defaultTitle, siteUrl } from "./seo";
-import { ZH_PATHS, englishPathOf, localePath, otherLocalePath } from "./site-locale";
+import { chinesePathFor, englishPathOf, hasZh, localePath, otherLocalePath, zhInSearch } from "./site-locale";
+import CLIENT_ZH from "./site-messages.client.zh.json";
+import AUTO_ZH from "./site-messages.zh.json";
+import { ZH_ROUTES, matchZhRoute } from "./zh/routes";
 import { ZH, siteT } from "./site-messages";
 
 const APP_DIR = import.meta.dir;
 
+/** Every `page.tsx` under src/app as a route ("blogs/[slug]"). */
+function pageRoutes(dir: string, route = ""): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isDirectory()) {
+      // A folder in brackets groups routes without being part of the address.
+      const segment = /^\(.*\)$/.test(entry.name) ? "" : entry.name;
+      return pageRoutes(join(dir, entry.name), [route, segment].filter(Boolean).join("/"));
+    }
+    return entry.name === "page.tsx" ? [route] : [];
+  });
+}
+
 describe("links between the English and Chinese pages", () => {
-  // A /zh link to a page that was never translated is a 404 for the visitor.
-  test("only a translated page gets a /zh address", () => {
+  // The app, sign-in and files are English only. A /zh link to one of them
+  // would bounce the visitor through a redirect, or 404.
+  test("public pages get a /zh address and the app does not", () => {
     expect(localePath("zh", "/")).toBe("/zh");
     expect(localePath("zh", "/pricing")).toBe("/zh/pricing");
     expect(localePath("zh", "/#features")).toBe("/zh#features");
-    expect(localePath("zh", "/features")).toBe("/features");
-    expect(localePath("zh", "/checkout?plan=solo")).toBe("/checkout?plan=solo");
-    expect(localePath("zh", "#features")).toBe("#features");
+    expect(localePath("zh", "/features")).toBe("/zh/features");
+    expect(localePath("zh", "/blogs/some-post?ref=x")).toBe("/zh/blogs/some-post?ref=x");
+    expect(localePath("zh", "/some-guide")).toBe("/zh/some-guide");
+    for (const english of ["/login", "/signup", "/overview", "/checkout?plan=solo", "/llms.txt", "/agents.md", "/zh/pricing", "#features", "https://example.com/pricing"]) {
+      expect(localePath("zh", english)).toBe(english);
+    }
     expect(localePath("en", "/pricing")).toBe("/pricing");
   });
 
-  test("every page listed as translated has a page under /zh", () => {
-    for (const path of ZH_PATHS) {
-      const file = join(APP_DIR, "zh", path, "page.tsx");
-      expect(existsSync(file), `${path} is in ZH_PATHS but ${file} is missing`).toBe(true);
+  // /zh/<anything> renders through one route and a list of pages
+  // (zh/routes.ts). A public page missing from that list would quietly send
+  // its Chinese visitors to English, so a new page has to be added to it.
+  test("every public page is served under /zh", () => {
+    const own = new Set(["", "pricing"]);
+    const missing = pageRoutes(APP_DIR)
+      .filter((route) => !route.startsWith("zh") && !own.has(route))
+      .filter((route) => hasZh(`/${route.replace(/\[[^\]]+\]/g, "x")}`))
+      .filter((route) => !(route in ZH_ROUTES));
+    expect(missing).toEqual([]);
+    for (const route of own) {
+      expect(existsSync(join(APP_DIR, "zh", route, "page.tsx")), `zh/${route}/page.tsx`).toBe(true);
     }
+  });
+
+  test("every /zh route points at a page that exists", () => {
+    const gone = Object.keys(ZH_ROUTES).filter((route) => !existsSync(join(APP_DIR, route, "page.tsx")));
+    expect(gone).toEqual([]);
+  });
+
+  test("a /zh address resolves to its page and its slug", () => {
+    expect(matchZhRoute(["about"])?.route).toBe("about");
+    expect(matchZhRoute(["blogs", "cold-messages"])).toMatchObject({ route: "blogs/[slug]", params: { slug: "cold-messages" } });
+    // One segment with no page of its own is a CMS guide.
+    expect(matchZhRoute(["cold-message-guide"])).toMatchObject({ route: "[slug]", params: { slug: "cold-message-guide" } });
+    expect(matchZhRoute(["blogs", "a", "b"])).toBeNull();
   });
 
   test("the language link lands on the same page, or the Chinese homepage", () => {
     expect(otherLocalePath("/")).toBe("/zh");
     expect(otherLocalePath("/pricing")).toBe("/zh/pricing");
+    expect(otherLocalePath("/blogs/some-post")).toBe("/zh/blogs/some-post");
     expect(otherLocalePath("/zh")).toBe("/");
     expect(otherLocalePath("/zh/pricing")).toBe("/pricing");
+    expect(otherLocalePath("/zh/blogs/some-post")).toBe("/blogs/some-post");
     // English only: there is no Chinese twin to open.
-    expect(otherLocalePath("/blogs/some-post")).toBe("/zh");
+    expect(otherLocalePath("/login")).toBe("/zh");
     expect(englishPathOf("/zhongwen")).toBeNull();
   });
 
@@ -49,9 +91,47 @@ describe("links between the English and Chinese pages", () => {
     expect(en.alternates?.languages).toEqual(pair);
     expect(zh.alternates?.languages).toEqual(pair);
     expect(zh.alternates?.canonical).toBe(`${siteUrl}/zh/pricing`);
-    // An English-only page must not claim a Chinese version.
+  });
+
+  // The machine-translated pages are for visitors. Until someone decides to
+  // offer them to search engines, an English page must not point a crawler at
+  // one, or the site would be asking Google to index about a thousand
+  // machine-translated pages at once.
+  test("a machine-translated page is not advertised to search engines", () => {
+    expect(zhInSearch("/")).toBe(true);
+    expect(zhInSearch("/pricing")).toBe(true);
+    expect(zhInSearch("/blogs/some-post")).toBe(false);
+    expect(zhInSearch("/login")).toBe(false);
     const about = createPageMetadata({ title: "t", description: "d", path: "/about" });
     expect(about.alternates?.languages).toEqual({ "en-US": `${siteUrl}/about` });
+  });
+});
+
+describe("Chinese for visitors in China and Taiwan", () => {
+  test("a first visit from either country goes to the Chinese page", () => {
+    expect(chinesePathFor("/", "CN", undefined)).toBe("/zh");
+    expect(chinesePathFor("/pricing", "TW", undefined)).toBe("/zh/pricing");
+    expect(chinesePathFor("/blogs/some-post", "cn", null)).toBe("/zh/blogs/some-post");
+  });
+
+  test("other countries, and requests with no country, get the page they asked for", () => {
+    for (const country of ["US", "IN", "HK", "JP", "", null, undefined]) {
+      expect(chinesePathFor("/pricing", country, undefined)).toBeNull();
+    }
+  });
+
+  // Without this a visitor in China who clicks "English" is sent straight
+  // back to Chinese on every page, with no way out.
+  test("a visitor who picked English stays on English", () => {
+    expect(chinesePathFor("/pricing", "CN", "en")).toBeNull();
+    expect(chinesePathFor("/pricing", "CN", "zh")).toBe("/zh/pricing");
+  });
+
+  // Signing in must work from anywhere, and a Chinese page must not loop.
+  test("the app, sign-in and the Chinese pages themselves are never redirected", () => {
+    for (const path of ["/login", "/signup", "/overview", "/api/health", "/zh", "/zh/pricing", "/llms.txt"]) {
+      expect(chinesePathFor(path, "CN", undefined)).toBeNull();
+    }
   });
 });
 
@@ -95,8 +175,16 @@ describe("Chinese copy", () => {
   });
 
   test("the Chinese text follows the site rule against dashes", () => {
-    const dashed = Object.values(ZH).filter((text) => /[—–]/.test(text));
-    expect(dashed).toEqual([]);
+    const all = [...Object.values(ZH), ...Object.values(AUTO_ZH), ...Object.values(CLIENT_ZH)];
+    expect(all.filter((text) => /[—–]/.test(text))).toEqual([]);
+  });
+
+  // A "{0}" in a line stands for a link or a number on the page. A generated
+  // translation that lost one would drop that element.
+  test("generated text keeps every slot of its English line", () => {
+    const slots = (text: string) => (text.match(/\{\d+\}/g) ?? []).sort().join();
+    const broken = Object.entries({ ...AUTO_ZH, ...CLIENT_ZH }).filter(([english, zh]) => slots(english) !== slots(zh));
+    expect(broken).toEqual([]);
   });
 
   test("English pages are not translated", () => {

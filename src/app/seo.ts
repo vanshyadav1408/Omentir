@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SITE_LOCALE_TAG, ZH_PATHS, englishPathOf, localePath } from "./site-locale";
+import { SITE_LOCALE_TAG, englishPathOf, localePath, zhInSearch } from "./site-locale";
 
 function isBlogLive(blog: { publishedDate: string }, now: Date = new Date()) {
   const published = new Date(`${blog.publishedDate} UTC`);
@@ -170,7 +170,7 @@ export function createPageMetadata({
   // serve the right one. The Chinese pages have no markdown twin.
   const zhOf = englishPathOf(canonicalPath);
   const enPath = zhOf ?? canonicalPath;
-  const languages: Record<string, string> = ZH_PATHS.has(enPath)
+  const languages: Record<string, string> = zhInSearch(enPath)
     ? {
         "en-US": `${siteUrl}${enPath}`,
         [SITE_LOCALE_TAG.zh]: `${siteUrl}${localePath("zh", enPath)}`,

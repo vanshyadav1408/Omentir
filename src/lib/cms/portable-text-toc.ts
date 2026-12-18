@@ -15,10 +15,11 @@ function textFromUnknown(node: unknown): string {
 }
 
 export function headingId(children: unknown) {
-  return textFromUnknown(children)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+  const text = textFromUnknown(children).toLowerCase();
+  // An English heading keeps the ASCII id it has always had. A translated one
+  // has little or no ASCII to build an id from, so its own letters are kept.
+  const separators = /[\u3400-\u9fff]/.test(text) ? /[^\p{L}\p{N}]+/gu : /[^a-z0-9]+/g;
+  return text.replace(separators, "-").replace(/^-|-$/g, "");
 }
 
 export function blockHeadingLabel(block: PortableTextBlock): string {

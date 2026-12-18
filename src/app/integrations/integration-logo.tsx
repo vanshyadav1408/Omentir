@@ -1,3 +1,4 @@
+/** @jsxImportSource @/lib/i18n-jsx/client */
 const INTEGRATION_LOGOS: Record<
   string,
   { src: string; name: string; preserveColor?: boolean }

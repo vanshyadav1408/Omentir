@@ -10,6 +10,8 @@ import {
   helpListQuery,
   legalBySlugQuery,
   legalListQuery,
+  pageTranslationHeadsQuery,
+  pageTranslationQuery,
   seoPageBySlugQuery,
   seoPagesByFamilyQuery,
 } from "@/sanity/lib/queries";
@@ -24,6 +26,7 @@ import {
   mapSeoPage,
   withHelpRelated,
 } from "./mappers";
+import { parseTranslationMap, type TranslationMap } from "./translation-units";
 import type { CmsBlogPost, CmsGuidePage, CmsLegalPage, CmsSeoPage } from "./types";
 
 function cached<T>(
@@ -124,5 +127,45 @@ export async function fetchLegalPages(): Promise<CmsLegalPage[]> {
   return cached(["cms-legal-list"], ["cms", "cms:legal"], async () => {
     const rows = await groqFetch<unknown[]>(legalListQuery);
     return (rows ?? []).map(mapLegalPage).filter((page): page is CmsLegalPage => Boolean(page));
+  });
+}
+
+export type TranslatedType = "seoPage" | "blogPost" | "guide" | "helpArticle" | "legalPage";
+
+/** Title and summary translations for every page of one kind, by slug. */
+export async function fetchTranslationHeads(
+  locale: string,
+  sourceType: TranslatedType,
+  family = ""
+): Promise<Record<string, TranslationMap>> {
+  return cached(["cms-i18n-heads", locale, sourceType, family], ["cms", "cms:i18n"], async () => {
+    const rows = await groqFetch<Array<{ slug?: string; head?: string }>>(pageTranslationHeadsQuery, {
+      locale,
+      sourceType,
+      family,
+    });
+    const heads: Record<string, TranslationMap> = {};
+    for (const row of rows ?? []) {
+      if (row.slug) heads[row.slug] = parseTranslationMap(row.head);
+    }
+    return heads;
+  });
+}
+
+/** The whole translation of one page. Empty when it has none yet. */
+export async function fetchTranslation(
+  locale: string,
+  sourceType: TranslatedType,
+  slug: string,
+  family = ""
+): Promise<TranslationMap> {
+  return cached(["cms-i18n", locale, sourceType, family, slug], ["cms", "cms:i18n"], async () => {
+    const row = await groqFetch<{ head?: string; body?: string } | null>(pageTranslationQuery, {
+      locale,
+      sourceType,
+      family,
+      slug,
+    });
+    return parseTranslationMap(row?.head, row?.body);
   });
 }

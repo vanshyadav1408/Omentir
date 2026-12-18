@@ -1,3 +1,4 @@
+/** @jsxImportSource @/lib/i18n-jsx/client */
 import Link from "next/link";
 
 export type BlogCardData = {

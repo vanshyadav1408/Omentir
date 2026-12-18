@@ -55,8 +55,9 @@ export function LegalPageView({ page }: { page: CmsLegalPage }) {
         updated={page.updatedDate || undefined}
         lede={page.lede || page.description || undefined}
         // CMS titles carry their own "1. " prefix; the shell numbers sections.
+        // A translated title may use a Chinese full stop or comma after it.
         sections={page.sections.map((section) => ({
-          title: section.title.replace(/^\d+\.\s*/, ""),
+          title: section.title.replace(/^\d+[.．、。]\s*/, ""),
           paragraphs: [renderInline(section.body)],
         }))}
       />
