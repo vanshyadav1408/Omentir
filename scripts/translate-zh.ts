@@ -32,6 +32,14 @@
  * that many pages picked at random), --dry-run (change nothing).
  * REVIEW_MODEL names a different model for the check.
  *
+ * The check can also be done outside this script (by a person, or by an AI
+ * session that reads files), which costs no API calls:
+ *   --review-export=<folder> writes the stored CMS translations there as
+ *     chunk-NNN.jsonl files beside rules.md, the reviewer's instructions.
+ *   --review-apply=<folder> reads the chunk-NNN.fixes.json files a reviewer
+ *     left there and stores each correction that passes the same tests.
+ *     --reviewer=<name> is recorded on the pages it changes.
+ *
  * The model comes from TRANSLATE_MODEL, else CLAUDE_MODEL. There is no default
  * in code, as elsewhere in this project.
  */
@@ -74,6 +82,8 @@ const DRY_RUN = process.argv.includes("--dry-run");
 const FORCE = process.argv.includes("--force");
 const REVIEW = process.argv.includes("--review");
 const REVIEW_LOG = path.join(process.cwd(), "node_modules", ".cache", "omentir-zh-review.jsonl");
+const REVIEW_EXPORT = flag("review-export");
+const REVIEW_APPLY = flag("review-apply");
 const ONLY = flag("only");
 const CONCURRENCY = Number(flag("concurrency") ?? 6);
 
@@ -554,6 +564,154 @@ async function reviewUi() {
   }
 }
 
+// ------------------------------------------- a check done outside the script
+
+type ExportIndex = {
+  pairs: Array<{ en: string; zh: string; docs: string[] }>;
+  docs: Record<string, { where: string; title: string }>;
+};
+
+/** Writes the stored CMS translations to files for a reviewer to read: the
+ *  instructions, numbered chunks of English beside Chinese, and an index that
+ *  says which pages each pair belongs to. A pair that many pages share is
+ *  listed once. */
+async function reviewExport(dir: string) {
+  const sources = await loadSources();
+  const stored = await sanity.fetch<Array<{ _id: string; head?: string; body?: string; reviewModel?: string }>>(
+    `*[_type == "pageTranslation" && locale == $locale]{ _id, head, body, reviewModel }`,
+    { locale: LOCALE }
+  );
+  const existing = new Map(stored.map((doc) => [doc._id, doc]));
+  const done = flag("skip-reviewed-by");
+  const index: ExportIndex = { pairs: [], docs: {} };
+  const seen = new Map<string, number>();
+  const chunks: string[][] = [[]];
+  // About 30,000 tokens a chunk: a token is near four Latin letters or one
+  // Chinese character.
+  const BUDGET = 30000;
+  let size = 0;
+  for (const source of sources) {
+    const doc = existing.get(translationId(source));
+    if (!doc || (done && doc.reviewModel === done)) continue;
+    const where = `${source.sourceType}/${source.family ? `${source.family}/` : ""}${source.slug}`;
+    index.docs[doc._id] = { where, title: source.title };
+    const lines: string[] = [];
+    let cost = 0;
+    for (const [en, zh] of Object.entries(parseTranslationMap(doc.head, doc.body) as Record<string, string>)) {
+      if (en === zh && !/\s/.test(en.trim())) continue;
+      const key = `${en}\u0000${zh}`;
+      const known = seen.get(key);
+      if (known !== undefined) {
+        index.pairs[known]!.docs.push(doc._id);
+        continue;
+      }
+      const id = index.pairs.push({ en, zh, docs: [doc._id] }) - 1;
+      seen.set(key, id);
+      const lost = lostFacts(en, zh);
+      lines.push(JSON.stringify(lost.length ? { id, en, zh, check: `missing from the Chinese: ${lost.join(", ")}` } : { id, en, zh }));
+      cost += en.length / 4 + zh.length;
+    }
+    if (lines.length === 0) continue;
+    if (size > 0 && size + cost > BUDGET) {
+      chunks.push([]);
+      size = 0;
+    }
+    chunks.at(-1)!.push(JSON.stringify({ page: where, kind: KIND[source.sourceType] ?? "a page", title: source.title }), ...lines);
+    size += cost;
+  }
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "rules.md"), `${REVIEW_SYSTEM}\n`);
+  writeFileSync(path.join(dir, "index.json"), JSON.stringify(index));
+  chunks.forEach((lines, number) => {
+    if (lines.length) writeFileSync(path.join(dir, `chunk-${String(number + 1).padStart(3, "0")}.jsonl`), `${lines.join("\n")}\n`);
+  });
+  console.log(
+    `Review export: ${index.pairs.length.toLocaleString()} pairs from ${Object.keys(index.docs).length} pages in ${chunks.filter((lines) => lines.length).length} chunks, in ${dir}`
+  );
+}
+
+/** Stores the corrections a reviewer left beside the exported chunks. Each
+ *  one passes the same tests as a correction from the model, and is only
+ *  applied where the stored Chinese is still the text the reviewer read. */
+async function reviewApply(dir: string) {
+  const index = JSON.parse(readFileSync(path.join(dir, "index.json"), "utf8")) as ExportIndex;
+  const names = readdirSync(dir);
+  const chunks = names.filter((name) => /^chunk-\d+\.jsonl$/.test(name));
+  const byDoc = new Map<string, Array<{ en: string; before: string; zh: string; issue: string }>>();
+  let reviewed = 0;
+  let refused = 0;
+  for (const chunk of chunks) {
+    const file = path.join(dir, chunk.replace(".jsonl", ".fixes.json"));
+    if (!existsSync(file)) continue;
+    let fixes: Array<{ id: number; issue?: string; zh?: string }>;
+    try {
+      fixes = JSON.parse(readFileSync(file, "utf8"));
+      if (!Array.isArray(fixes)) throw new Error("not a list");
+    } catch (error) {
+      console.warn(`  ${path.basename(file)} cannot be read (${(error as Error).message}). Its chunk counts as not reviewed.`);
+      continue;
+    }
+    reviewed += 1;
+    for (const fix of fixes) {
+      const pair = index.pairs[fix.id];
+      const zh = tidy(String(fix.zh ?? ""));
+      if (!pair || zh === pair.zh) continue;
+      const whole = zh.length >= pair.zh.length * 0.75;
+      if (!whole || !acceptable(pair.en, zh) || lostFacts(pair.en, zh).length > lostFacts(pair.en, pair.zh).length) {
+        refused += 1;
+        continue;
+      }
+      for (const id of pair.docs) {
+        byDoc.set(id, [...(byDoc.get(id) ?? []), { en: pair.en, before: pair.zh, zh, issue: String(fix.issue ?? "") }]);
+      }
+    }
+  }
+  const stored = await sanity.fetch<Array<{ _id: string; head?: string; body?: string }>>(
+    `*[_type == "pageTranslation" && _id in $ids]{ _id, head, body }`,
+    { ids: [...byDoc.keys()] }
+  );
+  let corrected = 0;
+  let pages = 0;
+  await pool(stored, CONCURRENCY, async (doc) => {
+    const head = parseTranslationMap(doc.head) as Record<string, string>;
+    const body = parseTranslationMap(doc.body) as Record<string, string>;
+    const meta = index.docs[doc._id]!;
+    const applied: Array<{ en: string; before: string; zh: string; issue: string }> = [];
+    for (const fix of byDoc.get(doc._id) ?? []) {
+      let hit = false;
+      for (const map of [head, body]) {
+        if (map[fix.en] === fix.before) {
+          map[fix.en] = fix.zh;
+          hit = true;
+        }
+      }
+      if (hit) applied.push(fix);
+    }
+    if (applied.length === 0) return;
+    if (!DRY_RUN) {
+      await sanity
+        .patch(doc._id)
+        .set({
+          head: JSON.stringify(head),
+          body: JSON.stringify(body),
+          title: head[meta.title] ?? meta.title,
+          reviewModel: flag("reviewer") ?? "by hand",
+          reviewedAt: new Date().toISOString(),
+        })
+        .commit();
+      mkdirSync(path.dirname(REVIEW_LOG), { recursive: true });
+      for (const fix of applied) {
+        appendFileSync(REVIEW_LOG, `${JSON.stringify({ where: meta.where, issue: fix.issue, english: fix.en, before: fix.before, after: fix.zh })}\n`);
+      }
+    }
+    corrected += applied.length;
+    pages += 1;
+  });
+  console.log(
+    `Review apply: ${reviewed} of ${chunks.length} chunks reviewed, ${corrected} corrections ${DRY_RUN ? "would be " : ""}stored on ${pages} pages, ${refused} refused.`
+  );
+}
+
 // ------------------------------------------------------------ text in code
 
 /** Asks the dev server for every /zh page once, so it lists text that is new. */
@@ -688,7 +846,9 @@ async function translateUi() {
 
 // ------------------------------------------------------------------- main
 
-if (REVIEW) {
+if (REVIEW_EXPORT) await reviewExport(REVIEW_EXPORT);
+else if (REVIEW_APPLY) await reviewApply(REVIEW_APPLY);
+else if (REVIEW) {
   if (ONLY !== "ui") await reviewCms();
   if (ONLY !== "cms") await reviewUi();
 } else {
