@@ -26,20 +26,24 @@ async function resolve(segments: string[]) {
   installZhRendering();
   const englishPath = `/${segments.join("/")}`;
   const route = matchZhRoute(segments);
-  if (!route) redirect(englishPath);
-  if (route.route === "[slug]" && !(await getGuide(route.params.slug!))) redirect(englishPath);
+  if (!route) return { englishPath };
+  if (route.route === "[slug]" && !(await getGuide(route.params.slug!))) return { englishPath };
   return { englishPath, route, page: await route.load() };
 }
 
+// Only the page redirects. A redirect from here as well reaches the browser
+// as one Location header holding the address twice, which is no address.
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { englishPath, route, page } = await resolve((await params).path);
+  if (!route) return {};
   const props = { params: Promise.resolve(route.params), searchParams };
   const metadata = page.generateMetadata ? await page.generateMetadata(props) : (page.metadata ?? {});
   return zhMetadata(metadata, englishPath);
 }
 
 export default async function ZhPage({ params, searchParams }: Props) {
-  const { route, page } = await resolve((await params).path);
+  const { englishPath, route, page } = await resolve((await params).path);
+  if (!route) redirect(englishPath);
   const Page = page.default;
   return <Page params={Promise.resolve(route.params)} searchParams={searchParams} />;
 }
