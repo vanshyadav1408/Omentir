@@ -20,12 +20,13 @@ export const ZH: Readonly<Record<string, string>> = {
   "AI LinkedIn outreach tool": "AI 领英开发客户工具",
   "AI customer discovery": "AI 找客户",
   "book more demos": "预约更多演示",
-  "Pricing - Omentir": "定价 - Omentir",
+  "Omentir pricing: Pro $49 a month, Enterprise custom": "Omentir 定价：Pro 每月 $49，企业版定制",
   "Omentir pricing for founders and sales teams running LinkedIn outbound with AI: Pro at $49 per month, plus Enterprise support for teams that need SSO.":
     "Omentir 定价：面向用 AI 做 LinkedIn（领英）客户开发的创始人和销售团队。Pro 每月 $49，需要 SSO 的团队可选企业版。",
   "Omentir pricing": "Omentir 定价",
   "LinkedIn outreach pricing": "领英获客工具价格",
   "AI sales software pricing": "AI 销售软件价格",
+  "What is Omentir? AI LinkedIn outreach software": "Omentir 是什么？AI LinkedIn（领英）获客软件",
   Home: "首页",
 
   // Header

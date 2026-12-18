@@ -10,7 +10,7 @@ import {
 } from "../seo";
 
 export const metadata = createPageMetadata({
-  title: "About - Omentir",
+  title: "What is Omentir? AI LinkedIn outreach software",
   description:
     "Learn why Omentir was built and how it helps founders, SDRs, and small sales teams find buyers and run LinkedIn campaigns.",
   path: "/about",

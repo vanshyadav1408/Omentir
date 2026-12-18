@@ -19,7 +19,7 @@ import { siteT } from "./site-messages";
 export function pricingMetadata(locale: SiteLocale) {
   const t = siteT(locale);
   return createPageMetadata({
-    title: t("Pricing - Omentir"),
+    title: t("Omentir pricing: Pro $49 a month, Enterprise custom"),
     description: t(
       "Omentir pricing for founders and sales teams running LinkedIn outbound with AI: Pro at $49 per month, plus Enterprise support for teams that need SSO.",
     ),

@@ -273,6 +273,8 @@ export const organizationJsonLd = {
   sameAs: [
     "https://www.linkedin.com/company/121943897",
     "https://github.com/vanshyadav1408/Omentir",
+    "https://www.trustpilot.com/review/omentir.com",
+    "https://www.capterra.com/p/10050550/Omentir-AI-for-Sales/",
   ],
   contactPoint: {
     "@type": "ContactPoint",
