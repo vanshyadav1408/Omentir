@@ -1,3 +1,4 @@
+import { GuideTable } from "../guides/guide-visuals";
 import { RoundupList, VerdictBanner } from "./layouts";
 import {
   CtaBlock,
@@ -26,6 +27,14 @@ export default function AlternativePageView({ page }: { page: SeoContentPage }) 
         width={page.slug === "grok-bot" ? "primary" : "moderate"}
       >
         <VerdictBanner page={page} />
+        {page.comparisonTable ? (
+          <section aria-label="Comparison table">
+            <GuideTable table={page.comparisonTable} />
+            <p className="mt-3 text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
+              Packaging changes. Confirm current limits and channels on each product site before you buy.
+            </p>
+          </section>
+        ) : null}
         {page.roundupItems ? (
           <section id="shortlist">
             <h2 className="cal-read-h2">

@@ -184,7 +184,8 @@ export function seoPageToMarkdown(basePath: string, page: SeoContentPage) {
     ? [
         `## Comparison`,
         ``,
-        `| Dimension | ${page.comparisonTable.headers.join(" | ")} |`,
+        // On a roundup page each row is a tool, not a dimension.
+        `| ${page.roundupItems?.length ? "Tool" : "Dimension"} | ${page.comparisonTable.headers.join(" | ")} |`,
         `| --- | ${page.comparisonTable.headers.map(() => "---").join(" | ")} |`,
         ...page.comparisonTable.rows.map(
           (row) => `| ${row.dimension} | ${row.cells.join(" | ")} |`

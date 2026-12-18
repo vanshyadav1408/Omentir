@@ -112,6 +112,27 @@ describe("CMS markdown twins", () => {
     expect(markdown).toContain("Discovery quality follows the ICP you typed in Studio.");
   });
 
+  test("labels a roundup table by tool, so an assistant reading the .md twin pairs each price with the right product", () => {
+    const markdown = seoPageToMarkdown("/alternatives", {
+      slug: "dripify",
+      title: "Dripify alternatives",
+      description: "Roundup description",
+      summary: "Roundup summary.",
+      publishedDate: "December 11, 2026",
+      updatedDate: "December 18, 2026",
+      keywords: ["dripify alternatives"],
+      sections: [],
+      faqItems: [],
+      roundupItems: [{ name: "Omentir", bestFor: "List building.", watchFor: "LinkedIn only." }],
+      comparisonTable: {
+        headers: ["Starting price", "Channels"],
+        rows: [{ dimension: "Omentir", cells: ["$49 a month (Pro)", "LinkedIn only"] }],
+      },
+    });
+    expect(markdown).toContain("| Tool | Starting price | Channels |");
+    expect(markdown).toContain("| Omentir | $49 a month (Pro) | LinkedIn only |");
+  });
+
   test("keeps the security page's mailto links whole so a security team can reach us from the .md twin", async () => {
     const markdown = await renderPublicMarkdown("/security");
     expect(markdown).toContain("[vansh@omentir.com](mailto:vansh@omentir.com)");
