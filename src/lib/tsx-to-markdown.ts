@@ -520,6 +520,14 @@ function expressionToMarkdown(
   const quoted = readQuoted(trimmed, 0);
   if (quoted && quoted.end >= trimmed.length) return decodeEntities(quoted.value);
 
+  // In English, t() returns its argument. Only include static copy.
+  if (trimmed.startsWith("t(") && trimmed.endsWith(")")) {
+    const argument = trimmed.slice(2, -1).trim();
+    if (argument.startsWith("`") && argument.includes("${")) return "";
+    const text = readQuoted(argument, 0);
+    return text?.end === argument.length ? text.value : "";
+  }
+
   if (trimmed.startsWith("<")) {
     return jsxChildrenToMarkdown(trimmed, scope, hrefFor);
   }

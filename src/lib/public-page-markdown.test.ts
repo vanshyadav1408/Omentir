@@ -20,6 +20,13 @@ describe("Homepage markdown twin", () => {
     expect(markdown).not.toContain("keywords:");
     expect(markdown).not.toContain("const faqItems");
   });
+
+  test("keeps the English homepage FAQ when both languages share the same page component", async () => {
+    const markdown = await renderPublicMarkdown("/");
+    expect(markdown).toContain("## Frequently asked questions\n\n**What does Omentir actually do?**");
+    expect(markdown).toContain("Omentir is an AI sales agent for LinkedIn.");
+    expect(markdown).not.toContain("Omentir 有中文界面吗？");
+  });
 });
 
 describe("CMS markdown twins", () => {

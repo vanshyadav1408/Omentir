@@ -364,9 +364,9 @@ function familyIndexMarkdown(
 }
 
 function homeMarkdown() {
-  // The FAQ lives in page.tsx, the hero headline in home-story.tsx, and the
+  // The FAQ lives in home-page.tsx, the hero headline in home-story.tsx, and the
   // product tabs in home-product-tabs.tsx.
-  const source = readAppFile("page.tsx");
+  const source = readAppFile("home-page.tsx");
   const hero = readAppFile("home-story.tsx");
   const capabilities = extractTsxScope(readAppFile("home-product-tabs.tsx"));
   const slideRows = objectRows(capabilities.get("TABS")).map((slide) => {
@@ -378,9 +378,7 @@ function homeMarkdown() {
   // Read the <h1> element itself. Matching a phrase across the whole file ran
   // on into unrelated source once the headline moved out of page.tsx.
   const heroTitle =
-    extractJsxElement(hero, "h1")
-      ?.replace(/\{["']\s*["']\}/g, " ")
-      .replace(/<[^>]+>/g, "")
+    jsxChildrenToMarkdown(extractJsxElement(hero, "h1") ?? "", new Map(), internalMarkdownHref)
       .replace(/\s+/g, " ")
       .trim() || brandTagline;
 
