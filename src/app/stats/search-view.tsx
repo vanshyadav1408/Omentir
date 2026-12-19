@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { bucketsBetween, isStatsInterval, type StatsInterval } from "@/lib/stats-periods";
-import type { SearchListsData, SearchOverviewData, SearchTotals, StatsResponse } from "@/lib/stats-types";
-import { ProductListCard } from "./product-view";
+import type { SearchOverviewData, SearchTablesData, SearchTotals, StatsResponse } from "@/lib/stats-types";
+import { SearchTableCard } from "./search-table-card";
 import { changeRatio, formatNumber, formatPercent, tooltipLabel } from "./stats-format";
 import { StatsLineChart } from "./stats-line-chart";
 
@@ -16,7 +16,7 @@ type Section<T> = { data?: T; loading: boolean; error?: string };
 type Props = {
   /** The whole answer: the chart follows the answer's own period, which can be up to 30 minutes old. */
   overview: Section<StatsResponse<SearchOverviewData>>;
-  lists: Section<SearchListsData>;
+  tables: Section<SearchTablesData>;
 };
 
 type ChartKey = "clicks" | "impressions" | "ctr" | "position";
@@ -51,15 +51,17 @@ const METRICS: {
   { key: "position", label: "Position", color: "#f3c56c", invert: true, value: (t) => t.position, show: place, format: place },
 ];
 
-export function SearchView({ overview, lists }: Props) {
+export function SearchView({ overview, tables }: Props) {
+  const state = { loading: tables.loading, error: tables.error };
   return (
     <>
       <SearchMainCard overview={overview} />
+      {/* Queries and pages have long names, so they get the full width and more rows. */}
+      <SearchTableCard wide title="Queries" column="Query" noun={["query", "queries"]} table={tables.data?.queries} visible={15} {...state} />
+      <SearchTableCard wide title="Pages" column="Page" noun={["page", "pages"]} table={tables.data?.pages} visible={15} {...state} />
       <div className="stats-grid">
-        <ProductListCard title="Queries" tabs={lists.data?.queries} loading={lists.loading} error={lists.error} />
-        <ProductListCard title="Pages" tabs={lists.data?.pages} loading={lists.loading} error={lists.error} />
-        <ProductListCard title="Countries" tabs={lists.data?.countries} loading={lists.loading} error={lists.error} />
-        <ProductListCard title="Devices" tabs={lists.data?.devices} loading={lists.loading} error={lists.error} />
+        <SearchTableCard title="Countries" column="Country" noun={["country", "countries"]} table={tables.data?.countries} visible={10} {...state} />
+        <SearchTableCard title="Devices" column="Device" noun={["device", "devices"]} table={tables.data?.devices} visible={10} {...state} />
       </div>
     </>
   );

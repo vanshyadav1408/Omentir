@@ -510,6 +510,114 @@ button.stats-pill:hover,
   color: var(--st-faint);
 }
 
+/* ------------------------------------------------------------ Google Search tables */
+
+.stats-card-title {
+  margin: 0;
+  padding: 4px 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.stats-card-count {
+  font-size: 12px;
+  color: var(--st-faint);
+}
+
+.stats-stable {
+  padding: 0 0 6px;
+}
+
+/* A name column, then clicks, impressions, CTR and position. */
+.stats-srow {
+  position: relative;
+  display: grid;
+  /* Clicks, impressions, CTR, position: each as wide as its heading with the sort arrow. */
+  grid-template-columns: minmax(0, 1fr) 62px 94px 58px 70px;
+  column-gap: 10px;
+  align-items: center;
+  height: 31px;
+  margin-top: 2px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--st-muted);
+  text-align: right;
+  isolation: isolate;
+}
+
+.stats-srow > .stats-srow-label {
+  color: var(--st-text);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 12px;
+}
+
+.stats-srow > .is-active {
+  color: var(--st-text);
+  font-weight: 600;
+}
+
+.stats-srow:hover .stats-row-bar {
+  background: var(--site-card-4);
+}
+
+.stats-srow-head {
+  height: 28px;
+  margin-top: 0;
+  font-size: 12px;
+  color: var(--st-faint);
+  border-bottom: 1px solid var(--st-border);
+}
+
+.stats-srow-head > .stats-srow-label {
+  color: var(--st-faint);
+}
+
+.stats-srow-head button {
+  justify-self: end;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.stats-srow-head button:hover,
+.stats-srow-head button.is-active {
+  color: var(--st-text);
+}
+
+.stats-th-sort {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  white-space: nowrap;
+}
+
+.stats-th-sort:hover,
+.stats-th-sort.is-active {
+  color: var(--st-text);
+}
+
+.stats-table td.stats-td-name {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .stats-srow {
+    grid-template-columns: minmax(0, 1fr) 62px 94px;
+  }
+
+  .stats-srow > .is-extra {
+    display: none;
+  }
+}
+
 .stats-chart svg {
   display: block;
   width: 100%;

@@ -1,8 +1,7 @@
 import "server-only";
 
-import { formatPercent } from "@/app/stats/stats-format";
 import { bucketFor, bucketKey, bucketsBetween, type StatsInterval } from "@/lib/stats-periods";
-import type { ProductListTab, SearchListsData, SearchOverviewData, SearchTotals } from "@/lib/stats-types";
+import type { SearchOverviewData, SearchTable, SearchTablesData, SearchTotals } from "@/lib/stats-types";
 import { countryName } from "./country-codes";
 import { searchAnalytics, type SearchRequest, type SearchRow } from "./search-console";
 
@@ -24,7 +23,8 @@ const DAY = 86_400_000;
 // Measured 2026-12-19: hourly rows reach back 10 Pacific days and Google leaves
 // older hours out without an error, so stay well inside that.
 const HOURLY_DAYS = 8;
-const LIST_ROWS = 100;
+/** Rows per table sent to the page; the card shows the first few and Details shows all of them. */
+export const SEARCH_TABLE_ROWS = 1_000;
 const OLD_HOURS = `Hourly numbers from Google go back about ${HOURLY_DAYS} days. For older dates, switch to Today, Yesterday or a longer period.`;
 
 const pacificDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" });
@@ -136,34 +136,16 @@ export async function loadSearchOverview(range: Range, interval: StatsInterval, 
   };
 }
 
-const position = (n: number) => n.toFixed(1);
 const pageLabel = (url: string) => url.replace(/^https?:\/\/(www\.)?omentir\.com(?=\/|$)/, "").replace(/^https?:\/\//, "") || "/";
 const deviceLabel = (device: string) => device.charAt(0) + device.slice(1).toLowerCase();
 
-function tabs(label: string, rows: ({ key: string } & SearchTotals)[], name: (key: string) => string): ProductListTab[] {
-  const tab = (tabLabel: string, unit: string, metric: "clicks" | "impressions"): ProductListTab => ({
-    label: tabLabel,
-    unit,
-    rows: rows
-      .filter((row) => row[metric] > 0)
-      .sort((a, b) => b[metric] - a[metric] || b.impressions - a.impressions || (a.key < b.key ? -1 : 1))
-      .slice(0, LIST_ROWS)
-      .map((row) => ({
-        key: row.key,
-        label: name(row.key),
-        value: row[metric],
-        tip: [
-          ["Clicks", row.clicks],
-          ["Impressions", row.impressions],
-          ["CTR", formatPercent(row.impressions ? row.clicks / row.impressions : 0)],
-          ["Position", position(row.position)],
-        ],
-      })),
-  });
-  return [tab(label, "Clicks", "clicks"), tab("By impressions", "Impressions", "impressions")];
+/** Every row with all four numbers, so the page can sort by any of them. Rows nobody clicked stay in. */
+function table(rows: ({ key: string } & SearchTotals)[], name: (key: string) => string): SearchTable {
+  const sorted = rows.sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions || (a.key < b.key ? -1 : 1));
+  return { total: sorted.length, rows: sorted.slice(0, SEARCH_TABLE_ROWS).map((row) => ({ ...row, label: name(row.key) })) };
 }
 
-export async function loadSearchLists(range: Range, nowMs = Date.now()): Promise<SearchListsData> {
+export async function loadSearchTables(range: Range, nowMs = Date.now()): Promise<SearchTablesData> {
   const from = range.from.getTime();
   const to = range.to.getTime();
   const hourly = from >= nowMs - HOURLY_DAYS * DAY;
@@ -186,9 +168,9 @@ export async function loadSearchLists(range: Range, nowMs = Date.now()): Promise
 
   const [queries, pages, countries, devices] = await Promise.all(["query", "page", "country", "device"].map(load));
   return {
-    queries: tabs("Queries", queries, (query) => query),
-    pages: tabs("Pages", pages, pageLabel),
-    countries: tabs("Countries", countries, countryName),
-    devices: tabs("Devices", devices, deviceLabel),
+    queries: table(queries, (query) => query),
+    pages: table(pages, pageLabel),
+    countries: table(countries, countryName),
+    devices: table(devices, deviceLabel),
   };
 }

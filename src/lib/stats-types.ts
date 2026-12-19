@@ -46,7 +46,7 @@ export type StatsAiData = {
   rows: { bucket: string; ai: string; kind: string; fetches: number }[];
 };
 
-export type StatsSection = "overview" | "sources" | "pages" | "location" | "tech" | "goals" | "ai" | "product" | "product-app" | "mcp" | "mcp-lists" | "search" | "search-lists";
+export type StatsSection = "overview" | "sources" | "pages" | "location" | "tech" | "goals" | "ai" | "product" | "product-app" | "mcp" | "mcp-lists" | "search" | "search-tables";
 
 // ------------------------------------------------------------------ Product analytics
 
@@ -112,11 +112,16 @@ export type SearchOverviewData = {
   days: "india" | "google";
 };
 
-export type SearchListsData = {
-  queries: ProductListTab[];
-  pages: ProductListTab[];
-  countries: ProductListTab[];
-  devices: ProductListTab[];
+export type SearchTableRow = { key: string; label: string } & SearchTotals;
+
+/** Sorted by clicks, then impressions, and cut to the first 1,000. `total` counts every row Google sent. */
+export type SearchTable = { rows: SearchTableRow[]; total: number };
+
+export type SearchTablesData = {
+  queries: SearchTable;
+  pages: SearchTable;
+  countries: SearchTable;
+  devices: SearchTable;
 };
 
 export type StatsResponse<T> = {

@@ -13,12 +13,12 @@ import { statsBackendConfigured, type StatsPropertyFilter } from "@/lib/server/s
 import { STATS_FILTER_KEYS } from "@/lib/server/stats/queries";
 import { MCP_FILTER_KEYS, loadMcpLists, loadMcpOverview } from "@/lib/server/stats/mcp";
 import { loadProductApp, loadProductOverview } from "@/lib/server/stats/product";
-import { loadSearchLists, loadSearchOverview } from "@/lib/server/stats/search";
+import { loadSearchOverview, loadSearchTables } from "@/lib/server/stats/search";
 import { loadAi, loadBreakdown, loadGoals, loadOverview } from "@/lib/server/stats/sections";
 
 export const dynamic = "force-dynamic";
 
-const SECTIONS = new Set<StatsSection>(["overview", "sources", "pages", "location", "tech", "goals", "ai", "product", "product-app", "mcp", "mcp-lists", "search", "search-lists"]);
+const SECTIONS = new Set<StatsSection>(["overview", "sources", "pages", "location", "tech", "goals", "ai", "product", "product-app", "mcp", "mcp-lists", "search", "search-tables"]);
 // Stats update every 5 minutes, on the clock (:00, :05, :10, ...). Results are
 // cached per window; the page refetches when a new window starts. The refresh
 // button (?fresh=1) is the only way to get newer numbers inside a window.
@@ -87,7 +87,7 @@ export async function GET(request: NextRequest) {
   const picked = isStatsInterval(requested) && allowed.includes(requested) ? requested : defaultInterval(period);
   const product = section === "product" || section === "product-app";
   const mcp = section === "mcp" || section === "mcp-lists";
-  const search = section === "search" || section === "search-lists";
+  const search = section === "search" || section === "search-tables";
   // Google has nothing finer than hours.
   const interval = search && picked === "minute" ? "hour" : picked;
   const every = search ? SEARCH_REFRESH_MS : STATS_REFRESH_MS;
@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
     : section === "mcp" ? loadMcpOverview(range, interval, filters)
     : section === "mcp-lists" ? loadMcpLists(range, filters)
     : section === "search" ? loadSearchOverview(range, interval)
-    : section === "search-lists" ? loadSearchLists(range)
+    : section === "search-tables" ? loadSearchTables(range)
     : section === "overview" ? loadOverview(range, interval, filters)
     : section === "goals" ? loadGoals(range, interval, filters)
     : section === "ai" ? loadAi(range, interval, filters)

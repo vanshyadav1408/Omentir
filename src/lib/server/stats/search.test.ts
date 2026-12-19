@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 
 mock.module("server-only", () => ({}));
-const { loadSearchLists, loadSearchOverview, sumSearchRows } = await import("./search");
+const { SEARCH_TABLE_ROWS, loadSearchOverview, loadSearchTables, sumSearchRows } = await import("./search");
 const { SEARCH_PAGE_ROWS, searchAnalytics } = await import("./search-console");
 
 const HOUR = 3_600_000;
@@ -143,11 +143,11 @@ test("a rolling window older than the hourly rows is refused, not shown as two w
   const range = { from: new Date(to - DAY), to: new Date(to) };
 
   await expect(loadSearchOverview(range, "hour", NOW)).rejects.toThrow("Hourly numbers from Google");
-  await expect(loadSearchLists(range, NOW)).rejects.toThrow("Hourly numbers from Google");
+  await expect(loadSearchTables(range, NOW)).rejects.toThrow("Hourly numbers from Google");
   expect(calls).toHaveLength(0);
 });
 
-test("a list adds up each value across the hours of the period and leaves out hours before it", async () => {
+test("a table adds up each value across the hours of the period, leaves out hours before it, and keeps rows nobody clicked", async () => {
   const before = "2026-12-18T10:00:00-08:00";
   const first = "2026-12-18T11:00:00-08:00";
   const second = "2026-12-18T12:00:00-08:00";
@@ -164,16 +164,30 @@ test("a list adds up each value across the hours of the period and leaves out ho
   };
   google((body) => ({ rows: rows[body.dimensions[1]] }));
 
-  const lists = await loadSearchLists({ from: new Date(INDIA_TODAY), to: new Date(NOW) }, NOW);
+  const tables = await loadSearchTables({ from: new Date(INDIA_TODAY), to: new Date(NOW) }, NOW);
 
-  expect(lists.queries[0].rows).toEqual([
-    { key: "omentir", label: "omentir", value: 3, tip: [["Clicks", 3], ["Impressions", 10], ["CTR", "30%"], ["Position", "1.7"]] },
-  ]);
-  // Ranked by impressions, a query nobody clicked can come first.
-  expect(lists.queries[1].rows.map((r) => [r.label, r.value])).toEqual([["linkedin tool", 40], ["omentir", 10]]);
-  expect(lists.pages[0].rows[0].label).toBe("/pricing");
-  expect(lists.countries[0].rows[0].label).toBe("United States");
-  expect(lists.devices[0].rows[0].label).toBe("Mobile");
+  expect(tables.queries.total).toBe(2);
+  expect(tables.queries.rows[0]).toEqual({ key: "omentir", label: "omentir", clicks: 3, impressions: 10, position: 1.7 });
+  // Most searches get no click. Dropping them is what left the old lists nearly empty.
+  expect(tables.queries.rows[1]).toEqual({ key: "linkedin tool", label: "linkedin tool", clicks: 0, impressions: 40, position: 9 });
+  expect(tables.pages.rows[0].label).toBe("/pricing");
+  expect(tables.countries.rows[0].label).toBe("United States");
+  expect(tables.devices.rows[0].label).toBe("Mobile");
+});
+
+test("a long table is cut after the rows with the most clicks, then impressions, and still counts every row", async () => {
+  const many = Array.from({ length: SEARCH_TABLE_ROWS + 5 }, (_, i) => row([`query ${i}`], 0, i + 1));
+  const top = row(["omentir"], 2, 1);
+  google((body) => ({ rows: body.dimensions[0] === "query" ? [...many, top] : [] }));
+  const from = INDIA_TODAY - 29 * DAY;
+
+  const tables = await loadSearchTables({ from: new Date(from), to: new Date(NOW) }, NOW);
+
+  expect(tables.queries.total).toBe(SEARCH_TABLE_ROWS + 6);
+  expect(tables.queries.rows).toHaveLength(SEARCH_TABLE_ROWS);
+  // Clicks first, so one click beats any number of impressions.
+  expect(tables.queries.rows[0].label).toBe("omentir");
+  expect(tables.queries.rows[1].impressions).toBe(SEARCH_TABLE_ROWS + 5);
 });
 
 test("an answer longer than one Google page is read to the end, or the totals would come out low", async () => {

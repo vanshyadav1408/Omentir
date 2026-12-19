@@ -19,7 +19,7 @@ import type {
   McpOverviewData,
   ProductAppData,
   ProductOverviewData,
-  SearchListsData,
+  SearchTablesData,
   SearchOverviewData,
   StatsAiData,
   StatsBreakdownData,
@@ -51,9 +51,9 @@ type Query = StatsQuery;
 export type StatsView = "web" | "product" | "mcp" | "search";
 const VIEWS: { key: StatsView; label: string }[] = [
   { key: "web", label: "Web analytics" },
+  { key: "search", label: "Google Search" },
   { key: "product", label: "Product analytics" },
   { key: "mcp", label: "MCP analytics" },
-  { key: "search", label: "Google Search" },
 ];
 // MCP filter keys start with "mcp_" (MCP_FILTER_KEYS on the server). Each view
 // keeps its own filters in the URL and only sends and shows those.
@@ -280,10 +280,10 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
   const mcpOverview = useSection<McpOverviewData>("mcp", mcpQuery, refresh, tick, mcp);
   const mcpLists = useSection<McpListsData>("mcp-lists", mcpQuery, refresh, tick, mcp);
   const searchOverview = useSection<SearchOverviewData>("search", productQuery, refresh, tick, search);
-  const searchLists = useSection<SearchListsData>("search-lists", productQuery, refresh, tick, search);
+  const searchTables = useSection<SearchTablesData>("search-tables", productQuery, refresh, tick, search);
 
   const buckets = useMemo(() => bucketsBetween(range.from, range.to, interval), [range, interval]);
-  const anyLoading = [overview, sources, pages, location, tech, ai, product, productApp, mcpOverview, mcpLists, searchOverview, searchLists].some((s) => s.loading || s.refreshing);
+  const anyLoading = [overview, sources, pages, location, tech, ai, product, productApp, mcpOverview, mcpLists, searchOverview, searchTables].some((s) => s.loading || s.refreshing);
   const stamp = web ? overview.data?.updatedAt : mcp ? mcpOverview.data?.updatedAt : search ? searchOverview.data?.updatedAt : product.data?.updatedAt;
   const updatedAt = stamp ? new Date(stamp) : null;
   const periodLabel = STATS_PERIODS.find((p) => p.key === query.period)?.label ?? "";
@@ -406,7 +406,7 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
         ) : search ? (
           <SearchView
             overview={{ data: searchOverview.data, loading: searchOverview.loading, error: searchOverview.error }}
-            lists={{ data: searchLists.data?.data, loading: searchLists.loading, error: searchLists.error }}
+            tables={{ data: searchTables.data?.data, loading: searchTables.loading, error: searchTables.error }}
           />
         ) : (
           <ProductView
