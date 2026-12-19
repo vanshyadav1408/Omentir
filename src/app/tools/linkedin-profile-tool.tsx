@@ -16,6 +16,7 @@ import {
   type LinkedInProfileToolResponse,
 } from "@/lib/linkedin-profile-tool";
 import { TOOL_CARD, ToolCta, ToolLoadingRow } from "./tool-ui";
+import { TURNSTILE_CLIENT_ERROR, useTurnstile } from "../use-turnstile";
 
 const SCORE_ROWS: Array<{
   key: keyof LinkedInProfileRatingResult["scores"];
@@ -308,6 +309,7 @@ export default function LinkedInProfileTool({ mode }: { mode: LinkedInProfileToo
   const [error, setError] = useState("");
   const [rating, setRating] = useState<LinkedInProfileRatingResult | null>(null);
   const [improve, setImprove] = useState<LinkedInProfileImproveResult | null>(null);
+  const { containerRef: turnstileRef, getToken: getTurnstileToken } = useTurnstile();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -321,11 +323,20 @@ export default function LinkedInProfileTool({ mode }: { mode: LinkedInProfileToo
     setRating(null);
     setImprove(null);
 
+    let turnstileToken: string;
+    try {
+      turnstileToken = await getTurnstileToken();
+    } catch {
+      setError(TURNSTILE_CLIENT_ERROR);
+      setBusy(false);
+      return;
+    }
+
     try {
       const response = await fetch("/api/tools/linkedin-profile", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode, profileUrl }),
+        body: JSON.stringify({ mode, profileUrl, turnstileToken }),
       });
       const payload = (await response.json()) as LinkedInProfileToolResponse & { error?: string };
       if (!response.ok) {
@@ -375,6 +386,7 @@ export default function LinkedInProfileTool({ mode }: { mode: LinkedInProfileToo
             {submitLabel}
           </button>
         </div>
+        <div ref={turnstileRef} className="mt-4 empty:hidden" />
         {busy ? <ToolLoadingRow label={pendingLabel} seconds={20} /> : null}
         {error ? (
           <p className="mt-4 text-sm leading-6 text-[var(--site-text)]" role="alert">

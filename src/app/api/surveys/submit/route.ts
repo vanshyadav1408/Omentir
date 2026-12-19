@@ -3,6 +3,7 @@ import { getSurvey } from "@/app/surveys/survey-data";
 import { getDb, nowIso } from "@/lib/server/firebase";
 import { rateLimitRequestShared } from "@/lib/request-rate-limit";
 import { readJsonBody, RequestBodyTooLargeError } from "@/lib/server/request-body";
+import { TURNSTILE_FAILED_MESSAGE, verifyTurnstile } from "@/lib/server/turnstile";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ type SubmitBody = {
   slug?: unknown;
   respondent?: unknown;
   answers?: unknown;
+  turnstileToken?: unknown;
 };
 
 export async function POST(request: NextRequest) {
@@ -33,6 +35,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 413 });
     }
     throw error;
+  }
+
+  if (!(await verifyTurnstile(request, body?.turnstileToken))) {
+    return NextResponse.json({ error: TURNSTILE_FAILED_MESSAGE }, { status: 403 });
   }
   const survey = typeof body?.slug === "string" ? getSurvey(body.slug) : undefined;
 

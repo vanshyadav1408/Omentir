@@ -4,6 +4,7 @@
 import { useState } from "react";
 import type { PublicLead } from "./find-leads/types";
 import { TOOL_CARD, ToolCta, ToolLoadingRow } from "./tool-ui";
+import { TURNSTILE_CLIENT_ERROR, useTurnstile } from "../use-turnstile";
 
 type SearchState =
   | { status: "idle" }
@@ -96,17 +97,26 @@ function LeadSkeleton() {
 export default function FindLeadsForm() {
   const [prompt, setPrompt] = useState("");
   const [state, setState] = useState<SearchState>({ status: "idle" });
+  const { containerRef: turnstileRef, getToken: getTurnstileToken } = useTurnstile();
 
   async function search(nextPrompt: string) {
     const trimmed = nextPrompt.trim();
     setPrompt(trimmed);
     setState({ status: "loading" });
 
+    let turnstileToken: string;
+    try {
+      turnstileToken = await getTurnstileToken();
+    } catch {
+      setState({ status: "error", message: TURNSTILE_CLIENT_ERROR });
+      return;
+    }
+
     try {
       const response = await fetch("/api/tools/find-leads", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prompt: trimmed }),
+        body: JSON.stringify({ prompt: trimmed, turnstileToken }),
       });
       const payload = (await response.json().catch(() => ({}))) as {
         leads?: PublicLead[];
@@ -167,6 +177,7 @@ export default function FindLeadsForm() {
             Find 10 leads
           </button>
         </div>
+        <div ref={turnstileRef} className="mt-4 empty:hidden" />
         {loading ? <ToolLoadingRow label="Searching public profiles" seconds={10} /> : null}
       </form>
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { TextAreaField, TextField } from "../../ui/text-field";
 import type { Survey, SurveyQuestion } from "../survey-data";
+import { TURNSTILE_CLIENT_ERROR, useTurnstile } from "../../use-turnstile";
 
 type AnswerValue = string | string[] | number;
 
@@ -23,6 +24,7 @@ export default function SurveyForm({
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
   const [status, setStatus] = useState<"idle" | "submitting" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
+  const { containerRef: turnstileRef, getToken: getTurnstileToken } = useTurnstile();
 
   function setAnswer(id: string, value: AnswerValue) {
     setAnswers((prev) => ({ ...prev, [id]: value }));
@@ -43,11 +45,20 @@ export default function SurveyForm({
     setError(null);
     setStatus("submitting");
 
+    let turnstileToken: string;
+    try {
+      turnstileToken = await getTurnstileToken();
+    } catch {
+      setStatus("idle");
+      setError(TURNSTILE_CLIENT_ERROR);
+      return;
+    }
+
     try {
       const response = await fetch("/api/surveys/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug: survey.slug, respondent, answers }),
+        body: JSON.stringify({ slug: survey.slug, respondent, answers, turnstileToken }),
       });
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
@@ -99,6 +110,8 @@ export default function SurveyForm({
           </div>
         </fieldset>
       ))}
+
+      <div ref={turnstileRef} className="empty:hidden" />
 
       {error ? (
         <p role="alert" className="text-sm font-medium text-[var(--md-sys-color-error)]">

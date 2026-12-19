@@ -4,6 +4,7 @@ import { fetchPublicLinkedInProfileDraft } from "@/lib/server/exa-linkedin-profi
 import { ExaSearchError } from "@/lib/server/exa-people-search";
 import { rateLimitRequestShared, requestSource } from "@/lib/request-rate-limit";
 import { readJsonBody, RequestBodyTooLargeError } from "@/lib/server/request-body";
+import { TURNSTILE_FAILED_MESSAGE, verifyTurnstile } from "@/lib/server/turnstile";
 import {
   normalizeLinkedInProfileDraft,
   parsePublicLinkedInProfileUrl,
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { mode?: unknown; profileUrl?: unknown } | null;
+  let body: { mode?: unknown; profileUrl?: unknown; turnstileToken?: unknown } | null;
   try {
     body = await readJsonBody(request, 4 * 1024);
   } catch (error) {
@@ -51,6 +52,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 413 });
     }
     throw error;
+  }
+
+  if (!(await verifyTurnstile(request, body?.turnstileToken))) {
+    return NextResponse.json({ error: TURNSTILE_FAILED_MESSAGE }, { status: 403 });
   }
 
   const mode = body?.mode;

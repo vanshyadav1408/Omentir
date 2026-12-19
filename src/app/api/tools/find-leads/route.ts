@@ -8,6 +8,7 @@ import {
 } from "@/lib/server/exa-people-search";
 import { rateLimitRequestShared, requestSource } from "@/lib/request-rate-limit";
 import { readJsonBody, RequestBodyTooLargeError } from "@/lib/server/request-body";
+import { TURNSTILE_FAILED_MESSAGE, verifyTurnstile } from "@/lib/server/turnstile";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -42,14 +43,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { prompt?: unknown } | null;
+  let body: { prompt?: unknown; turnstileToken?: unknown } | null;
   try {
-    body = await readJsonBody<{ prompt?: unknown }>(request, 8 * 1024);
+    body = await readJsonBody<{ prompt?: unknown; turnstileToken?: unknown }>(request, 8 * 1024);
   } catch (error) {
     if (error instanceof RequestBodyTooLargeError) {
       return NextResponse.json({ error: error.message }, { status: 413 });
     }
     throw error;
+  }
+
+  if (!(await verifyTurnstile(request, body?.turnstileToken))) {
+    return NextResponse.json({ error: TURNSTILE_FAILED_MESSAGE }, { status: 403 });
   }
 
   const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
