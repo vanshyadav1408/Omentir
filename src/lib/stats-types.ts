@@ -46,7 +46,7 @@ export type StatsAiData = {
   rows: { bucket: string; ai: string; kind: string; fetches: number }[];
 };
 
-export type StatsSection = "overview" | "sources" | "pages" | "location" | "tech" | "goals" | "ai" | "product" | "product-app" | "mcp" | "mcp-lists";
+export type StatsSection = "overview" | "sources" | "pages" | "location" | "tech" | "goals" | "ai" | "product" | "product-app" | "mcp" | "mcp-lists" | "search" | "search-lists";
 
 // ------------------------------------------------------------------ Product analytics
 
@@ -93,6 +93,30 @@ export type McpListsData = {
   clients: ProductListTab[];
   users: ProductListTab[];
   requests: ProductListTab[];
+};
+
+// ------------------------------------------------------------------ Google Search
+
+/** Search Console totals. Position is averaged by impressions; CTR is clicks / impressions. */
+export type SearchTotals = { clicks: number; impressions: number; position: number };
+
+export type SearchOverviewData = {
+  /** Everything Google has for the period, including hours or days it is still counting. */
+  totals: SearchTotals;
+  /** The finished part of the period against the same stretch one period back. Null when nothing can be compared. */
+  compare: { current: SearchTotals; previous: SearchTotals } | null;
+  series: ({ bucket: string } & SearchTotals)[];
+  /** Where Google is still counting from: a minute key in India time, or a Google date. Null when the period is final. */
+  countingFrom: string | null;
+  /** "india": the exact India-time period. "google": whole Google days (Pacific time) with the same dates. */
+  days: "india" | "google";
+};
+
+export type SearchListsData = {
+  queries: ProductListTab[];
+  pages: ProductListTab[];
+  countries: ProductListTab[];
+  devices: ProductListTab[];
 };
 
 export type StatsResponse<T> = {

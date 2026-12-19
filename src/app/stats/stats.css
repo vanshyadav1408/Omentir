@@ -502,6 +502,14 @@ button.stats-pill:hover,
   position: relative;
 }
 
+/* Small print under the chart (Google Search view). */
+.stats-note {
+  margin: 0;
+  padding: 0 18px 14px;
+  font-size: 12px;
+  color: var(--st-faint);
+}
+
 .stats-chart svg {
   display: block;
   width: 100%;

@@ -13,20 +13,24 @@ import { statsBackendConfigured, type StatsPropertyFilter } from "@/lib/server/s
 import { STATS_FILTER_KEYS } from "@/lib/server/stats/queries";
 import { MCP_FILTER_KEYS, loadMcpLists, loadMcpOverview } from "@/lib/server/stats/mcp";
 import { loadProductApp, loadProductOverview } from "@/lib/server/stats/product";
+import { loadSearchLists, loadSearchOverview } from "@/lib/server/stats/search";
 import { loadAi, loadBreakdown, loadGoals, loadOverview } from "@/lib/server/stats/sections";
 
 export const dynamic = "force-dynamic";
 
-const SECTIONS = new Set<StatsSection>(["overview", "sources", "pages", "location", "tech", "goals", "ai", "product", "product-app", "mcp", "mcp-lists"]);
+const SECTIONS = new Set<StatsSection>(["overview", "sources", "pages", "location", "tech", "goals", "ai", "product", "product-app", "mcp", "mcp-lists", "search", "search-lists"]);
 // Stats update every 5 minutes, on the clock (:00, :05, :10, ...). Results are
 // cached per window; the page refetches when a new window starts. The refresh
 // button (?fresh=1) is the only way to get newer numbers inside a window.
 // A cold PostHog query can take 10s or more, so once a window has passed the
 // last answer is sent right away (marked stale) while a new one is fetched.
+// Google adds search numbers about once an hour, so the two Google Search
+// sections are kept for 30 minutes instead of 5.
+const SEARCH_REFRESH_MS = 30 * 60_000;
 const cache = new Map<string, { window: number; body: Record<string, unknown> }>();
 const inFlight = new Map<string, Promise<Record<string, unknown>>>();
 
-function refreshSection(key: string, load: () => Promise<unknown>, range: { from: Date; to: Date }, interval: string) {
+function refreshSection(key: string, load: () => Promise<unknown>, range: { from: Date; to: Date }, interval: string, every: number) {
   let pending = inFlight.get(key);
   if (!pending) {
     pending = load()
@@ -38,7 +42,7 @@ function refreshSection(key: string, load: () => Promise<unknown>, range: { from
           data,
         };
         cache.delete(key);
-        cache.set(key, { window: Math.floor(Date.now() / STATS_REFRESH_MS), body });
+        cache.set(key, { window: Math.floor(Date.now() / every), body });
         if (cache.size > 200) cache.delete(cache.keys().next().value as string);
         return body;
       })
@@ -80,10 +84,14 @@ export async function GET(request: NextRequest) {
   const range = resolveStatsRange(period, offset, window * STATS_REFRESH_MS);
   const requested = params.get("interval");
   const allowed = allowedIntervals(range.from, range.to);
-  const interval = isStatsInterval(requested) && allowed.includes(requested) ? requested : defaultInterval(period);
+  const picked = isStatsInterval(requested) && allowed.includes(requested) ? requested : defaultInterval(period);
   const product = section === "product" || section === "product-app";
   const mcp = section === "mcp" || section === "mcp-lists";
-  const filters = product ? [] : parseFilters(params.get("filters"), mcp ? MCP_FILTER_KEYS : STATS_FILTER_KEYS);
+  const search = section === "search" || section === "search-lists";
+  // Google has nothing finer than hours.
+  const interval = search && picked === "minute" ? "hour" : picked;
+  const every = search ? SEARCH_REFRESH_MS : STATS_REFRESH_MS;
+  const filters = product || search ? [] : parseFilters(params.get("filters"), mcp ? MCP_FILTER_KEYS : STATS_FILTER_KEYS);
 
   const key = JSON.stringify([section, period, offset, interval, filters]);
   const load = () =>
@@ -91,6 +99,8 @@ export async function GET(request: NextRequest) {
     : section === "product-app" ? loadProductApp(range, interval)
     : section === "mcp" ? loadMcpOverview(range, interval, filters)
     : section === "mcp-lists" ? loadMcpLists(range, filters)
+    : section === "search" ? loadSearchOverview(range, interval)
+    : section === "search-lists" ? loadSearchLists(range)
     : section === "overview" ? loadOverview(range, interval, filters)
     : section === "goals" ? loadGoals(range, interval, filters)
     : section === "ai" ? loadAi(range, interval, filters)
@@ -98,13 +108,13 @@ export async function GET(request: NextRequest) {
 
   const hit = cache.get(key);
   if (hit && params.get("fresh") !== "1") {
-    if (hit.window === Math.floor(Date.now() / STATS_REFRESH_MS)) return NextResponse.json(hit.body);
-    refreshSection(key, load, range, interval).catch((error) => console.error("[stats] background refresh failed", section, error));
+    if (hit.window === Math.floor(Date.now() / every)) return NextResponse.json(hit.body);
+    refreshSection(key, load, range, interval, every).catch((error) => console.error("[stats] background refresh failed", section, error));
     return NextResponse.json({ ...hit.body, stale: true });
   }
 
   try {
-    return NextResponse.json(await refreshSection(key, load, range, interval));
+    return NextResponse.json(await refreshSection(key, load, range, interval, every));
   } catch (error) {
     console.error("[stats] query failed", section, error);
     // Only the allowlisted owner reaches this point, so the real reason is safe to show.

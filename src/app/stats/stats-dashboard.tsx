@@ -19,6 +19,8 @@ import type {
   McpOverviewData,
   ProductAppData,
   ProductOverviewData,
+  SearchListsData,
+  SearchOverviewData,
   StatsAiData,
   StatsBreakdownData,
   StatsFilter,
@@ -43,13 +45,15 @@ import {
 import { StatsMainCard } from "./stats-main-card";
 import { McpView } from "./mcp-view";
 import { ProductView } from "./product-view";
+import { SearchView } from "./search-view";
 
 type Query = StatsQuery;
-export type StatsView = "web" | "product" | "mcp";
+export type StatsView = "web" | "product" | "mcp" | "search";
 const VIEWS: { key: StatsView; label: string }[] = [
   { key: "web", label: "Web analytics" },
   { key: "product", label: "Product analytics" },
   { key: "mcp", label: "MCP analytics" },
+  { key: "search", label: "Google Search" },
 ];
 // MCP filter keys start with "mcp_" (MCP_FILTER_KEYS on the server). Each view
 // keeps its own filters in the URL and only sends and shows those.
@@ -255,11 +259,12 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
 
   const web = view === "web";
   const mcp = view === "mcp";
+  const search = view === "search";
   // Same clock as the API (the last 5-minute mark), so chart buckets match the data even per minute.
   const range = useMemo(() => resolveStatsRange(query.period, query.offset, tick * STATS_REFRESH_MS), [query, tick]);
   const intervals = allowedIntervals(range.from, range.to);
   const interval = query.interval;
-  // Product numbers take no web filters.
+  // Product and Google Search numbers take no web filters.
   const productQuery = useMemo(() => ({ ...query, filters: [] }), [query]);
   const webQuery = useMemo(() => ({ ...query, filters: query.filters.filter((f) => !isMcpFilter(f)) }), [query]);
   const mcpQuery = useMemo(() => ({ ...query, filters: query.filters.filter(isMcpFilter) }), [query]);
@@ -274,10 +279,12 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
   const productApp = useSection<ProductAppData>("product-app", productQuery, refresh, tick, view === "product");
   const mcpOverview = useSection<McpOverviewData>("mcp", mcpQuery, refresh, tick, mcp);
   const mcpLists = useSection<McpListsData>("mcp-lists", mcpQuery, refresh, tick, mcp);
+  const searchOverview = useSection<SearchOverviewData>("search", productQuery, refresh, tick, search);
+  const searchLists = useSection<SearchListsData>("search-lists", productQuery, refresh, tick, search);
 
   const buckets = useMemo(() => bucketsBetween(range.from, range.to, interval), [range, interval]);
-  const anyLoading = [overview, sources, pages, location, tech, ai, product, productApp, mcpOverview, mcpLists].some((s) => s.loading || s.refreshing);
-  const stamp = web ? overview.data?.updatedAt : mcp ? mcpOverview.data?.updatedAt : product.data?.updatedAt;
+  const anyLoading = [overview, sources, pages, location, tech, ai, product, productApp, mcpOverview, mcpLists, searchOverview, searchLists].some((s) => s.loading || s.refreshing);
+  const stamp = web ? overview.data?.updatedAt : mcp ? mcpOverview.data?.updatedAt : search ? searchOverview.data?.updatedAt : product.data?.updatedAt;
   const updatedAt = stamp ? new Date(stamp) : null;
   const periodLabel = STATS_PERIODS.find((p) => p.key === query.period)?.label ?? "";
   // Past windows shorter than a day (Last hour, 4 or 12 hours) need the times, not just the date.
@@ -347,7 +354,7 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
           </button>
           {updatedAt && (
             <span className="stats-updated">
-              Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: STATS_TIMEZONE })} {STATS_TIMEZONE_LABEL}, refreshes every 5 min
+              Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: STATS_TIMEZONE })} {STATS_TIMEZONE_LABEL}, refreshes every {search ? 30 : 5} min
             </span>
           )}
         </div>
@@ -395,6 +402,11 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
             buckets={buckets}
             interval={interval}
             onFilter={addFilter}
+          />
+        ) : search ? (
+          <SearchView
+            overview={{ data: searchOverview.data, loading: searchOverview.loading, error: searchOverview.error }}
+            lists={{ data: searchLists.data?.data, loading: searchLists.loading, error: searchLists.error }}
           />
         ) : (
           <ProductView
