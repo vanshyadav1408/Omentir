@@ -5,6 +5,7 @@ import { isSanityStudioRequest } from "@/sanity/studio-host";
 import { aiNameFromReferrer } from "@/lib/referral-channel";
 import { isGoogleAgentIp, loadGoogleAgentCidrs } from "@/lib/google-agent-ip";
 import { VERIFIED_BOT_HEADER, verifiedBotHeaderState } from "@/lib/human-check";
+import { signedBotState } from "@/lib/web-bot-auth";
 
 export type AiFetchKind = "assistant" | "search" | "crawler";
 
@@ -313,6 +314,7 @@ export async function captureAiPageFetch(request: NextRequest) {
           ai_kind: match.kind,
           ai_match: match.match,
           cf_bot_header: verifiedBotHeaderState(request.headers.get(VERIFIED_BOT_HEADER)),
+          web_bot_auth: await signedBotState(request),
         },
       }),
       signal: AbortSignal.timeout(2500),
