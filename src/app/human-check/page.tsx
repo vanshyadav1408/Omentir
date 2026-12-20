@@ -17,6 +17,8 @@ export const metadata = createPageMetadata({
 const CLOUDFLARE_PAGE_CSS = `
 .cf-check { color-scheme: light; background: #ffffff; color: #313131; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
 @media (prefers-color-scheme: dark) { .cf-check { color-scheme: dark; background: #222222; color: #d9d9d9; } }
+/* The support chat bubble does not belong on the check page. */
+#ph-conversations-widget-container { display: none !important; }
 `;
 
 export default async function HumanCheckPage({
