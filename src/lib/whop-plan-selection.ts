@@ -8,6 +8,8 @@ export type WhopPlanCandidate = {
   product?: unknown;
   release_method: string;
   visibility: string;
+  initial_price?: number | null;
+  trial_period_days?: number | null;
 };
 
 function productTitle(product: unknown): string | undefined {
@@ -33,6 +35,11 @@ export function chooseCheckoutPlan(
       (plan) =>
         plan.plan_type === "renewal" &&
         plan.release_method === "buy_now" &&
+        // Promo plans (an upfront charge or a trial, like the Christmas plan)
+        // share the Pro product. Ranking by members must never turn one of
+        // them into the regular checkout.
+        !(plan.initial_price ?? 0) &&
+        !(plan.trial_period_days ?? 0) &&
         (options.includeHidden || plan.visibility === "visible") &&
         (!requireOmentirTitle ||
           (productTitle(plan.product)?.toLowerCase().includes("omentir") ?? true)),

@@ -1,10 +1,18 @@
 import { auth, currentUser } from "@/lib/server/auth";
 import { NextRequest, NextResponse } from "next/server";
-import { getWhopCheckoutPlanId, getWhopClient, type BillingPlan } from "@/lib/server/whop";
+import {
+  CHRISTMAS_PROMO,
+  getWhopCheckoutPlanId,
+  getWhopClient,
+  isChristmasPromoLive,
+  type BillingPlan,
+} from "@/lib/server/whop";
 import { isLocalMode } from "@/lib/runtime-mode";
 import { getAppBaseUrl } from "@/lib/server/runtime-config";
 import { attributionFromCookieHeader, attributionMetadata, attributionProperties } from "@/lib/referral-attribution";
 import { capturePostHogEvent } from "@/lib/posthog-server";
+import { resolveOwnedActiveWorkspace } from "@/lib/server/active-workspace";
+import { hasActiveSubscription } from "@/lib/server/subscription";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +35,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(new URL("/pricing", appUrl));
     }
     const plan: BillingPlan = "solo";
-    const planId = await getWhopCheckoutPlanId(plan);
+    // ?promo=christmas: $49 today covers 2 months, then $49 a month. After
+    // the offer ends the link falls back to the regular Pro checkout.
+    const christmas =
+      request.nextUrl.searchParams.get("promo") === "christmas" && isChristmasPromoLive();
+    if (christmas && hasActiveSubscription(await resolveOwnedActiveWorkspace(userId))) {
+      // A second membership would bill a current subscriber twice.
+      return NextResponse.redirect(new URL("/overview", appUrl));
+    }
+    const planId = christmas ? CHRISTMAS_PROMO.planId : await getWhopCheckoutPlanId(plan);
     const user = await currentUser();
     const email = user?.primaryEmailAddress?.emailAddress;
     const successUrl = new URL("/subscription-creation-successful", appUrl);
@@ -43,6 +59,7 @@ export async function GET(request: NextRequest) {
         clerkUserId: userId,
         email,
         plan,
+        ...(christmas ? { promo: "christmas-2026" } : {}),
         ...attributionMetadata(attribution),
       },
     });
@@ -57,6 +74,7 @@ export async function GET(request: NextRequest) {
       insertId: `checkout_started:${checkout.id || userId}`,
       properties: {
         plan,
+        promo: christmas ? "christmas-2026" : undefined,
         email,
         ...(attribution ? attributionProperties(attribution) : {}),
       },
