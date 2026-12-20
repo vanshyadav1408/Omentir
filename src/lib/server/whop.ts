@@ -28,14 +28,18 @@ export type BillingPlan = "solo" | "lifetime" | "startup";
 
 // Christmas 2026 offer: a hidden plan on the Pro product that charges $49 at
 // checkout with a 60-day trial, then $49 every 30 days. Buyers get the normal
-// Pro ("solo") plan. Plan ids are public (they sit in Whop checkout URLs).
-export const CHRISTMAS_PROMO = {
-  planId: "plan_GYshzgCjqUIcB",
-  endsAt: "2027-01-07T00:00:00Z",
-} as const;
+// Pro ("solo") plan. Its plan id is WHOP_CHRISTMAS_PLAN_ID: like every Whop
+// id it lives in the deployment env, not in this public repo (.gitleaks.toml).
+const CHRISTMAS_PROMO_ENDS_AT = "2027-01-07T00:00:00Z";
 
 export function isChristmasPromoLive(now = new Date()) {
-  return now < new Date(CHRISTMAS_PROMO.endsAt);
+  return now < new Date(CHRISTMAS_PROMO_ENDS_AT);
+}
+
+/** The promo plan's plan_... id, or undefined while the setting is missing or is not a plan id. */
+export function getChristmasPromoPlanId() {
+  const id = process.env.WHOP_CHRISTMAS_PLAN_ID?.trim();
+  return id?.startsWith("plan_") ? id : undefined;
 }
 
 // Lazily constructs the Whop client so a missing env var surfaces as a handled
@@ -199,7 +203,8 @@ export async function findActiveWhopMembershipByEmail(email: string) {
   );
   // Christmas buyers hold Pro through the promo plan; recover them as Pro too.
   // Kept after the offer ends: their memberships keep renewing on that plan.
-  if (configuredPlans.solo) planIds.push({ plan: "solo", id: CHRISTMAS_PROMO.planId });
+  const christmasPlanId = getChristmasPromoPlanId();
+  if (configuredPlans.solo && christmasPlanId) planIds.push({ plan: "solo", id: christmasPlanId });
   const members = await whop.members.list({
     company_id: companyId,
     query: normalizedEmail,

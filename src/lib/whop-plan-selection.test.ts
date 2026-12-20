@@ -15,7 +15,7 @@ const regular: WhopPlanCandidate = {
 // The Christmas plan lives on the Pro product: $49 upfront plus a 60-day trial.
 const christmas: WhopPlanCandidate = {
   ...regular,
-  id: "plan_christmas",
+  id: "plan_promo",
   created_at: "2026-12-20T00:00:00Z",
   initial_price: 49,
   trial_period_days: 60,

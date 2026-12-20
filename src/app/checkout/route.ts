@@ -1,7 +1,7 @@
 import { auth, currentUser } from "@/lib/server/auth";
 import { NextRequest, NextResponse } from "next/server";
 import {
-  CHRISTMAS_PROMO,
+  getChristmasPromoPlanId,
   getWhopCheckoutPlanId,
   getWhopClient,
   isChristmasPromoLive,
@@ -43,7 +43,12 @@ export async function GET(request: NextRequest) {
       // A second membership would bill a current subscriber twice.
       return NextResponse.redirect(new URL("/overview", appUrl));
     }
-    const planId = christmas ? CHRISTMAS_PROMO.planId : await getWhopCheckoutPlanId(plan);
+    const christmasPlanId = christmas ? getChristmasPromoPlanId() : undefined;
+    if (christmas && !christmasPlanId) {
+      // The regular checkout would charge $49 for one month instead of two.
+      throw new Error("WHOP_CHRISTMAS_PLAN_ID is not configured; cannot start the Christmas checkout.");
+    }
+    const planId = christmasPlanId ?? (await getWhopCheckoutPlanId(plan));
     const user = await currentUser();
     const email = user?.primaryEmailAddress?.emailAddress;
     const successUrl = new URL("/subscription-creation-successful", appUrl);
