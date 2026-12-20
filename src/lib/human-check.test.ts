@@ -4,6 +4,7 @@ import {
   HUMAN_CHECK_PATH,
   HUMAN_PASS_SECONDS,
   isCloudflareVerifiedBot,
+  verifiedBotHeaderState,
   pathNeedsHumanCheck,
   verifyHumanPass,
 } from "./human-check";
@@ -107,5 +108,16 @@ describe("isCloudflareVerifiedBot", () => {
     expect(isCloudflareVerifiedBot("")).toBe(false);
     process.env.HUMAN_CHECK_BOT_SECRET = "short";
     expect(isCloudflareVerifiedBot("short")).toBe(false);
+  });
+
+  // Logged with bot visits so a broken setup can be diagnosed from outside:
+  // each cause (rule off, server secret missing, values differ) needs its own name.
+  test("names each way the header setup can be wrong", () => {
+    process.env.HUMAN_CHECK_BOT_SECRET = BOT_SECRET;
+    expect(verifiedBotHeaderState(null)).toBe("absent");
+    expect(verifiedBotHeaderState("something-else")).toBe("mismatch");
+    expect(verifiedBotHeaderState(BOT_SECRET)).toBe("valid");
+    delete process.env.HUMAN_CHECK_BOT_SECRET;
+    expect(verifiedBotHeaderState(BOT_SECRET)).toBe("no_server_secret");
   });
 });

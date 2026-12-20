@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createPublishedBotIpCheck, usablePrefixes } from "./published-bot-ip";
+import { createPublishedBotIpCheck, parseBotIpList } from "./published-bot-ip";
 
 const GOOGLE_LIST = "https://example.test/googlebot.json";
 const OPENAI_LIST = "https://example.test/searchbot.json";
@@ -70,25 +70,54 @@ describe("published bot IP check", () => {
   });
 });
 
-describe("usablePrefixes", () => {
+describe("documented fixed ranges", () => {
+  // Meta publishes no list file, so its network is built in. These addresses
+  // are real Meta AI crawler visits from the site's logs on 2026-12-20.
+  test("lets Meta's crawlers through even when no list has loaded", async () => {
+    const check = createPublishedBotIpCheck(fetcherFor({}), [GOOGLE_LIST]);
+    expect(await check("57.141.0.31")).toBe(true);
+    expect(await check("2a03:2880:f800:26::")).toBe(true);
+    expect(await check("203.0.113.7")).toBe(false);
+  });
+});
+
+describe("parseBotIpList", () => {
   // A broken or tampered list with 0.0.0.0/0 would let every visitor skip the
   // human check, so ranges wider than any real bot list are dropped.
   test("drops ranges far wider than any real bot list", () => {
     expect(
-      usablePrefixes({
-        prefixes: [
-          { ipv4Prefix: "0.0.0.0/0" },
-          { ipv4Prefix: "10.0.0.0/8" },
-          { ipv6Prefix: "::/0" },
-          { ipv4Prefix: "9.129.0.0/16" },
-          { ipv6Prefix: "2001:4860:c::/48" },
-        ],
-      }),
+      parseBotIpList(
+        JSON.stringify({
+          prefixes: [
+            { ipv4Prefix: "0.0.0.0/0" },
+            { ipv4Prefix: "10.0.0.0/8" },
+            { ipv6Prefix: "::/0" },
+            { ipv4Prefix: "9.129.0.0/16" },
+            { ipv6Prefix: "2001:4860:c::/48" },
+          ],
+        }),
+      ),
     ).toEqual(["9.129.0.0/16", "2001:4860:c::/48"]);
   });
 
-  test("ignores rows that are not prefixes", () => {
-    expect(usablePrefixes(null)).toEqual([]);
-    expect(usablePrefixes({ prefixes: [{ ipv4Prefix: 7 }, { ipv4Prefix: "66.249.64.5" }, {}] })).toEqual([]);
+  // Amazon publishes single addresses with no /32. Read as written they would
+  // match nothing and Amazon's bots would stay blocked.
+  test("reads bare addresses as single-address ranges", () => {
+    expect(parseBotIpList(JSON.stringify({ prefixes: [{ ipv4Prefix: "100.24.149.244" }] }))).toEqual([
+      "100.24.149.244/32",
+    ]);
+  });
+
+  // Linkup publishes a plain text file, one range per line.
+  test("reads a plain text list, skipping blank and junk lines", () => {
+    expect(parseBotIpList("35.198.113.100/32\n\n# comment\n<html>\n34.140.64.172/32\n")).toEqual([
+      "35.198.113.100/32",
+      "34.140.64.172/32",
+    ]);
+  });
+
+  test("ignores rows that are not addresses", () => {
+    expect(parseBotIpList("null")).toEqual([]);
+    expect(parseBotIpList(JSON.stringify({ prefixes: [{ ipv4Prefix: 7 }, { ipv4Prefix: "not-an-ip" }, {}] }))).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { posthogIngestHost } from "@/lib/posthog-server";
 import { isSanityStudioRequest } from "@/sanity/studio-host";
 import { aiNameFromReferrer } from "@/lib/referral-channel";
 import { isGoogleAgentIp, loadGoogleAgentCidrs } from "@/lib/google-agent-ip";
+import { VERIFIED_BOT_HEADER, verifiedBotHeaderState } from "@/lib/human-check";
 
 export type AiFetchKind = "assistant" | "search" | "crawler";
 
@@ -311,6 +312,7 @@ export async function captureAiPageFetch(request: NextRequest) {
           ai_name: match.name,
           ai_kind: match.kind,
           ai_match: match.match,
+          cf_bot_header: verifiedBotHeaderState(request.headers.get(VERIFIED_BOT_HEADER)),
         },
       }),
       signal: AbortSignal.timeout(2500),

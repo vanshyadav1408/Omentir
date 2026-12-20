@@ -23,11 +23,21 @@ const METADATA_ROUTE = /\/(opengraph-image|twitter-image|icon|apple-icon)(-[\w]+
  */
 export const VERIFIED_BOT_HEADER = "x-omentir-verified-bot";
 
-export function isCloudflareVerifiedBot(headerValue: string | null) {
+/**
+ * Where the verified-bot header stands for one request. Logged with bot visits
+ * (never the value itself) so a broken Cloudflare rule or server secret can be
+ * told apart from outside.
+ */
+export function verifiedBotHeaderState(headerValue: string | null) {
+  if (!headerValue) return "absent";
   const secret = process.env.HUMAN_CHECK_BOT_SECRET?.trim() || "";
   // A short or missing secret would be guessable, so treat it as off.
-  if (secret.length < 24 || !headerValue) return false;
-  return constantTimeEqual(headerValue, secret);
+  if (secret.length < 24) return "no_server_secret";
+  return constantTimeEqual(headerValue, secret) ? "valid" : "mismatch";
+}
+
+export function isCloudflareVerifiedBot(headerValue: string | null) {
+  return verifiedBotHeaderState(headerValue) === "valid";
 }
 
 /** On only when both keys exist, so a deploy missing one never locks visitors out. */

@@ -1,4 +1,4 @@
-import { ipInCidrs } from "./cidr";
+import { ipInCidrs, ipv4ToInt } from "./cidr";
 
 /**
  * Search and AI companies publish the addresses their bots crawl from. A
@@ -29,6 +29,48 @@ export const PUBLISHED_BOT_IP_LISTS: readonly string[] = [
   "https://www.perplexity.ai/perplexity-user.json",
   "https://search.developer.apple.com/applebot.json",
   "https://duckduckgo.com/duckduckbot.json",
+  "https://duckduckgo.com/duckassistbot.json",
+  // Amazon's own bot page (developer.amazon.com/en/amazonbot) links to this domain.
+  "https://amzndevresources.com/amazonbot/amazonbot-ip-addresses.json",
+  "https://amzndevresources.com/amazonbot/searchbot-ip-addresses.json",
+  "https://amzndevresources.com/amazonbot/amznuser-ip-addresses.json",
+  "https://mistral.ai/mistralai-user-ips.json",
+  "https://mistral.ai/mistralai-index-ips.json",
+  "https://index.commoncrawl.org/ccbot.json",
+  "https://www.linkup.so/linkupbot-ips.txt",
+  "https://www.linkup.so/linkup-user-ips.txt",
+  // Discord link previews.
+  "https://cdn.discordapp.com/ipranges/discord.json",
+];
+
+/**
+ * Companies that publish no list file but document their addresses.
+ *
+ * Meta: its crawler docs say to identify its bots by its own network,
+ * AS32934, so these are the ranges that network announces (snapshot
+ * 2026-12-20). They cover Meta AI's crawlers and the Facebook, Instagram and
+ * WhatsApp link-preview fetchers. To refresh: the prefixes at
+ * https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS32934
+ */
+const META_NETWORK: readonly string[] = [
+  "31.13.24.0/21", "31.13.64.0/18", "45.64.40.0/22", "57.141.0.0/24", "57.141.2.0/23",
+  "57.141.4.0/23", "57.141.6.0/24", "57.141.8.0/24", "57.141.10.0/24", "57.141.12.0/23",
+  "57.141.14.0/24", "57.141.16.0/22", "57.141.20.0/24", "57.141.22.0/24", "57.141.24.0/24",
+  "57.144.0.0/14", "66.220.144.0/20", "69.63.176.0/20", "69.171.224.0/19", "74.119.76.0/22",
+  "102.132.96.0/20", "103.4.96.0/22", "129.134.0.0/17", "157.240.0.0/17", "157.240.192.0/18",
+  "163.70.128.0/17", "163.77.132.0/23", "163.77.136.0/23", "163.77.160.0/20", "173.252.64.0/18",
+  "179.60.192.0/22", "185.60.216.0/22", "185.89.216.0/22", "204.15.20.0/22",
+  "2620:0:1c00::/40", "2a03:2880::/32",
+];
+
+export const DOCUMENTED_BOT_RANGES: readonly string[] = [
+  ...META_NETWORK,
+  // X link previews (Twitterbot), from X's Cards troubleshooting guide.
+  "199.16.156.0/22", "199.59.148.0/22", "192.133.76.0/22",
+  // YouBot, from docs.you.com/youbot.
+  "68.67.112.0/24",
+  // Kagibot, from kagi.com/bot.
+  "216.18.205.234/32", "35.212.27.76/32", "104.254.65.50/32", "209.151.156.194/32",
 ];
 
 const REFRESH_MS = 24 * 60 * 60 * 1000;
@@ -46,19 +88,53 @@ type PrefixFile = {
   prefixes?: Array<{ ipv4Prefix?: unknown; ipv6Prefix?: unknown }>;
 };
 
-function narrowEnough(cidr: unknown, minBits: number): cidr is string {
-  if (typeof cidr !== "string") return false;
+function usableRange(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[0-9a-f]*[.:][0-9a-f.:]*(\/\d{1,3})?$/i.test(value.trim())) return null;
+  const range = value.trim();
+  const ipv6 = range.includes(":");
+  // Amazon lists bare addresses with no /32.
+  const cidr = range.includes("/") ? range : `${range}/${ipv6 ? 128 : 32}`;
   const bits = Number(cidr.slice(cidr.indexOf("/") + 1));
-  return cidr.includes("/") && Number.isInteger(bits) && bits >= minBits;
+  return bits >= (ipv6 ? MIN_IPV6_BITS : MIN_IPV4_BITS) ? cidr : null;
 }
 
-export function usablePrefixes(payload: PrefixFile | null): string[] {
-  const cidrs: string[] = [];
-  for (const row of payload?.prefixes || []) {
-    if (narrowEnough(row.ipv4Prefix, MIN_IPV4_BITS)) cidrs.push(row.ipv4Prefix);
-    if (narrowEnough(row.ipv6Prefix, MIN_IPV6_BITS)) cidrs.push(row.ipv6Prefix);
+/** Reads a list in either published shape: Google-style JSON, or one range per line. */
+export function parseBotIpList(body: string): string[] {
+  let rows: unknown[];
+  try {
+    const payload = JSON.parse(body) as PrefixFile | null;
+    rows = (payload?.prefixes || []).flatMap((row) => [row.ipv4Prefix, row.ipv6Prefix]);
+  } catch {
+    rows = body.split("\n");
   }
-  return cidrs;
+  return rows.map(usableRange).filter((cidr): cidr is string => cidr !== null);
+}
+
+// Every page request without a pass is looked up here, spam floods included,
+// so IPv4 ranges are stored as numbers and each lookup only walks the ranges
+// of the address's own family.
+type Ranges = { v4: Array<[network: number, mask: number]>; v6: string[] };
+
+function compileRanges(cidrs: readonly string[]): Ranges {
+  const ranges: Ranges = { v4: [], v6: [] };
+  for (const cidr of cidrs) {
+    const slash = cidr.indexOf("/");
+    const network = ipv4ToInt(cidr.slice(0, slash));
+    if (network === null) {
+      ranges.v6.push(cidr);
+      continue;
+    }
+    const bits = Number(cidr.slice(slash + 1));
+    const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+    ranges.v4.push([(network & mask) >>> 0, mask]);
+  }
+  return ranges;
+}
+
+function inRanges(ip: string, ranges: Ranges) {
+  const address = ipv4ToInt(ip);
+  if (address === null) return ipInCidrs(ip, ranges.v6);
+  return ranges.v4.some(([network, mask]) => (address & mask) >>> 0 === network);
 }
 
 type Fetcher = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
@@ -67,8 +143,10 @@ type Fetcher = (url: string, init: { signal: AbortSignal }) => Promise<Response>
 export function createPublishedBotIpCheck(
   fetcher: Fetcher = fetch,
   urls: readonly string[] = PUBLISHED_BOT_IP_LISTS,
+  fixedCidrs: readonly string[] = DOCUMENTED_BOT_RANGES,
 ) {
-  const lists = new Map<string, string[]>();
+  const lists = new Map<string, Ranges>();
+  const fixed = compileRanges(fixedCidrs);
   let nextRefreshAt = 0;
   let refreshing: Promise<void> | null = null;
 
@@ -78,9 +156,9 @@ export function createPublishedBotIpCheck(
         try {
           const response = await fetcher(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
           if (!response.ok) return;
-          const cidrs = usablePrefixes((await response.json()) as PrefixFile);
+          const cidrs = parseBotIpList(await response.text());
           // A failed or empty download keeps the last good copy of that list.
-          if (cidrs.length > 0) lists.set(url, cidrs);
+          if (cidrs.length > 0) lists.set(url, compileRanges(cidrs));
         } catch {
           // Keep the last good copy. A list that never loaded lets nobody through.
         }
@@ -91,6 +169,7 @@ export function createPublishedBotIpCheck(
 
   return async function isPublishedBotIp(ip: string | null | undefined, now = Date.now()) {
     if (!ip) return false;
+    if (inRanges(ip, fixed)) return true;
     if (now >= nextRefreshAt && !refreshing) {
       refreshing = refresh(now).finally(() => {
         refreshing = null;
@@ -101,8 +180,8 @@ export function createPublishedBotIpCheck(
     if (lists.size === 0 && refreshing) {
       await Promise.race([refreshing, new Promise((resolve) => setTimeout(resolve, COLD_START_WAIT_MS))]);
     }
-    for (const cidrs of lists.values()) {
-      if (ipInCidrs(ip, cidrs)) return true;
+    for (const ranges of lists.values()) {
+      if (inRanges(ip, ranges)) return true;
     }
     return false;
   };
