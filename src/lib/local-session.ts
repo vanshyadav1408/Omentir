@@ -12,7 +12,7 @@ function decode(value: string) {
   return atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
 }
 
-async function signature(payload: string, secret: string) {
+export async function signature(payload: string, secret: string) {
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret),
@@ -24,7 +24,7 @@ async function signature(payload: string, secret: string) {
   return encode(String.fromCharCode(...new Uint8Array(result)));
 }
 
-function constantTimeEqual(left: string, right: string) {
+export function constantTimeEqual(left: string, right: string) {
   const size = Math.max(left.length, right.length);
   let mismatch = left.length ^ right.length;
   for (let index = 0; index < size; index += 1) {

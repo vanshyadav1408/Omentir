@@ -1,0 +1,61 @@
+import { constantTimeEqual, signature } from "./local-session";
+
+/**
+ * Site-wide human check. A visitor passes Cloudflare Turnstile once on
+ * HUMAN_CHECK_PATH and gets a signed pass cookie. While the pass is valid,
+ * every page loads with no further check, so moving between pages never shows
+ * it again. The pass is tied to the browser's User-Agent, so a cookie copied
+ * into a bot with a different User-Agent does not work.
+ */
+export const HUMAN_CHECK_PATH = "/human-check";
+export const HUMAN_PASS_COOKIE = "omentir_human";
+export const HUMAN_PASS_SECONDS = 60 * 60 * 24 * 365;
+
+// Next metadata image routes have no file extension but are not pages.
+const METADATA_ROUTE = /\/(opengraph-image|twitter-image|icon|apple-icon)(-[\w]+)?$/;
+
+/** On only when both keys exist, so a deploy missing one never locks visitors out. */
+export function humanCheckEnabled() {
+  return Boolean(
+    process.env.TURNSTILE_SECRET_KEY?.trim() && process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim(),
+  );
+}
+
+/**
+ * Only page loads are checked. APIs, webhooks, OAuth discovery, and files with
+ * an extension (robots.txt, sitemap.xml, agents.md, llms.txt) stay open so
+ * integrations, AI agents and the Omentir MCP setup keep working.
+ */
+export function pathNeedsHumanCheck(method: string, path: string) {
+  if (method !== "GET" && method !== "HEAD") return false;
+  if (path === HUMAN_CHECK_PATH) return false;
+  if (path.startsWith("/api/") || path.startsWith("/.well-known/")) return false;
+  const lastSegment = path.slice(path.lastIndexOf("/") + 1);
+  if (lastSegment.includes(".")) return false;
+  if (METADATA_ROUTE.test(path)) return false;
+  return true;
+}
+
+function passPayload(expiresAt: number, userAgent: string) {
+  return `${expiresAt}:${userAgent}`;
+}
+
+export async function createHumanPass(secret: string, userAgent: string, now = Date.now()) {
+  const expiresAt = Math.floor(now / 1000) + HUMAN_PASS_SECONDS;
+  return `${expiresAt}.${await signature(passPayload(expiresAt, userAgent), secret)}`;
+}
+
+export async function verifyHumanPass(
+  token: string | undefined,
+  secret: string,
+  userAgent: string,
+  now = Date.now(),
+) {
+  if (!token || !secret) return false;
+  const [expiresRaw, supplied, extra] = token.split(".");
+  if (!expiresRaw || !supplied || extra !== undefined) return false;
+  const expiresAt = Number(expiresRaw);
+  if (!Number.isInteger(expiresAt) || expiresAt <= Math.floor(now / 1000)) return false;
+  const expected = await signature(passPayload(expiresAt, userAgent), secret);
+  return constantTimeEqual(supplied, expected);
+}

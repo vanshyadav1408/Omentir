@@ -9,6 +9,13 @@ import { captureAiPageFetch } from "./lib/ai-page-fetch";
 import { isPublicMarketingPath, markdownRewritePath } from "./lib/public-marketing-path";
 import { SITE_LANGUAGE_COOKIE, chinesePathFor } from "./app/site-locale";
 import {
+  HUMAN_CHECK_PATH,
+  HUMAN_PASS_COOKIE,
+  humanCheckEnabled,
+  pathNeedsHumanCheck,
+  verifyHumanPass,
+} from "./lib/human-check";
+import {
   SANITY_STUDIO_HOST,
   hostnameFromHostHeader,
   isSanityStudioHost,
@@ -148,7 +155,7 @@ async function localMiddleware(request: NextRequest) {
   return NextResponse.next();
 }
 
-export default function proxy(request: NextRequest, event: NextFetchEvent) {
+export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (isLocalMode()) return localMiddleware(request);
 
   event.waitUntil(captureAiPageFetch(request));
@@ -178,6 +185,23 @@ export default function proxy(request: NextRequest, event: NextFetchEvent) {
       status: 404,
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
+  }
+
+  // Site-wide human check: a page load without a valid pass goes to the check
+  // page once and comes back. With a pass, pages load with no check at all.
+  if (humanCheckEnabled() && pathNeedsHumanCheck(request.method, request.nextUrl.pathname)) {
+    const passed = await verifyHumanPass(
+      request.cookies.get(HUMAN_PASS_COOKIE)?.value,
+      process.env.TURNSTILE_SECRET_KEY?.trim() || "",
+      request.headers.get("user-agent") || "",
+    );
+    if (!passed) {
+      const check = request.nextUrl.clone();
+      check.pathname = HUMAN_CHECK_PATH;
+      check.search = "";
+      check.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);
+      return NextResponse.redirect(check, { status: 307, headers: { "cache-control": "private, no-store" } });
+    }
   }
 
   const retiredDestination = RETIRED_PUBLIC_REDIRECTS[request.nextUrl.pathname];

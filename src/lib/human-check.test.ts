@@ -1,0 +1,77 @@
+import { describe, expect, test } from "bun:test";
+import {
+  createHumanPass,
+  HUMAN_CHECK_PATH,
+  HUMAN_PASS_SECONDS,
+  pathNeedsHumanCheck,
+  verifyHumanPass,
+} from "./human-check";
+
+const SECRET = "test-secret";
+const CHROME = "Mozilla/5.0 Chrome/140";
+
+describe("pathNeedsHumanCheck", () => {
+  test("checks page loads", () => {
+    expect(pathNeedsHumanCheck("GET", "/")).toBe(true);
+    expect(pathNeedsHumanCheck("GET", "/pricing")).toBe(true);
+    expect(pathNeedsHumanCheck("HEAD", "/blogs/some-post")).toBe(true);
+    expect(pathNeedsHumanCheck("GET", "/overview")).toBe(true);
+  });
+
+  // Redirecting the check page to itself would loop forever.
+  test("never checks the check page", () => {
+    expect(pathNeedsHumanCheck("GET", HUMAN_CHECK_PATH)).toBe(false);
+  });
+
+  // Webhooks, the MCP/agent API and OAuth discovery have no browser to pass a check.
+  test("leaves APIs and integrations open", () => {
+    expect(pathNeedsHumanCheck("POST", "/api/webhooks/whop")).toBe(false);
+    expect(pathNeedsHumanCheck("GET", "/api/agent/v1/leads")).toBe(false);
+    expect(pathNeedsHumanCheck("GET", "/.well-known/oauth-authorization-server")).toBe(false);
+  });
+
+  // AI apps read agents.md and llms.txt to set Omentir up; crawlers need robots and sitemap.
+  test("leaves machine files open", () => {
+    for (const path of ["/agents.md", "/pricing.md", "/llms.txt", "/robots.txt", "/sitemap.xml", "/agent.json"]) {
+      expect(pathNeedsHumanCheck("GET", path)).toBe(false);
+    }
+    expect(pathNeedsHumanCheck("GET", "/blogs/post/opengraph-image")).toBe(false);
+  });
+
+  // Auth pages post forms back to themselves; only navigations are gated.
+  test("does not check form posts", () => {
+    expect(pathNeedsHumanCheck("POST", "/login")).toBe(false);
+  });
+});
+
+describe("human pass cookie", () => {
+  test("a pass works for the browser that earned it", async () => {
+    const pass = await createHumanPass(SECRET, CHROME);
+    expect(await verifyHumanPass(pass, SECRET, CHROME)).toBe(true);
+  });
+
+  // "Only once per user": the pass must still be good long after it was issued.
+  test("lasts about a year", async () => {
+    const now = Date.now();
+    const pass = await createHumanPass(SECRET, CHROME, now);
+    const elevenMonths = now + 335 * 24 * 60 * 60 * 1000;
+    const pastExpiry = now + (HUMAN_PASS_SECONDS + 60) * 1000;
+    expect(await verifyHumanPass(pass, SECRET, CHROME, elevenMonths)).toBe(true);
+    expect(await verifyHumanPass(pass, SECRET, CHROME, pastExpiry)).toBe(false);
+  });
+
+  // A bot that copies a real visitor's cookie but sends its own User-Agent is sent to the check.
+  test("does not work from a different User-Agent", async () => {
+    const pass = await createHumanPass(SECRET, CHROME);
+    expect(await verifyHumanPass(pass, SECRET, "python-requests/2.32")).toBe(false);
+  });
+
+  test("rejects forged, edited or missing passes", async () => {
+    const pass = await createHumanPass(SECRET, CHROME);
+    const [expires, sig] = pass.split(".");
+    expect(await verifyHumanPass(`${Number(expires) + 1000}.${sig}`, SECRET, CHROME)).toBe(false);
+    expect(await verifyHumanPass(pass, "other-secret", CHROME)).toBe(false);
+    expect(await verifyHumanPass(undefined, SECRET, CHROME)).toBe(false);
+    expect(await verifyHumanPass("garbage", SECRET, CHROME)).toBe(false);
+  });
+});
