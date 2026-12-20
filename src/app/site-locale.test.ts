@@ -152,6 +152,7 @@ describe("Chinese copy", () => {
     plan.name,
     plan.price,
     plan.cta,
+    ...(plan.intro ? [plan.intro.term] : []),
     ...(plan.includes ? [plan.includes] : []),
     ...plan.features,
   ]);

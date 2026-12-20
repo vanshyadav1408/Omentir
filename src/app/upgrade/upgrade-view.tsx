@@ -8,9 +8,11 @@ import PricingCards from "../pricing-cards";
 export default function UpgradeView({
   currentPlan,
   subscribeCta,
+  pastCustomer,
 }: {
   currentPlan?: "solo" | "lifetime" | "enterprise";
   subscribeCta?: string;
+  pastCustomer?: boolean;
 }) {
   return (
     <AuthShell wide>
@@ -27,6 +29,7 @@ export default function UpgradeView({
       <div className="w-full text-left">
         <PricingCards
           currentPlan={currentPlan}
+          regular={pastCustomer}
           subscribeCta={subscribeCta}
           className="mx-auto mt-10 w-full pb-12 sm:pb-[3.75rem]"
         />

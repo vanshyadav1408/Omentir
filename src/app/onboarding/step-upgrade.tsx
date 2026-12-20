@@ -1,4 +1,5 @@
 import PricingCards from "@/app/pricing-cards";
+import { isPastCustomerStatus } from "@/lib/whop-plan-selection";
 
 function billingMessage(status?: string) {
   switch (status) {
@@ -34,6 +35,7 @@ export default function StepUpgrade({ status }: { status?: string }) {
       <div className="w-full text-left">
         <PricingCards
           site
+          regular={isPastCustomerStatus(status)}
           subscribeCta="Subscribe"
           className="mx-auto mt-10 w-full pb-12 sm:pb-[3.75rem]"
         />

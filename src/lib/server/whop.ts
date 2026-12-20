@@ -36,7 +36,8 @@ export type BillingPlan = "solo" | "lifetime" | "startup";
 // it to past customers, so it keeps an end date, or cancelling and buying
 // again through the link would renew the offer forever. Keep the plan id set
 // after both have ended: buyers keep renewing on that plan and billing
-// recovery needs it.
+// recovery needs it. The site states the offer wherever it states the price
+// (see `intro` in src/app/pricing-plans.ts): turn both off together.
 export const CHRISTMAS_PROMO_ON: boolean = true;
 const CHRISTMAS_LINK_ENDS_AT = "2027-01-07T00:00:00Z";
 

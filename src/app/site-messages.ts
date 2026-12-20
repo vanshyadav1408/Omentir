@@ -20,9 +20,9 @@ export const ZH: Readonly<Record<string, string>> = {
   "AI LinkedIn outreach tool": "AI 领英开发客户工具",
   "AI customer discovery": "AI 找客户",
   "book more demos": "预约更多演示",
-  "Omentir pricing: Pro $49 a month, Enterprise custom": "Omentir 定价：Pro 每月 $49，企业版定制",
-  "Omentir pricing for founders and sales teams running LinkedIn outbound with AI: Pro at $49 per month, plus Enterprise support for teams that need SSO.":
-    "Omentir 定价：面向用 AI 做 LinkedIn（领英）客户开发的创始人和销售团队。Pro 每月 $49，需要 SSO 的团队可选企业版。",
+  "Omentir pricing: 2 months of Pro for $49, Enterprise custom": "Omentir 定价：Pro 前 2 个月 $49，企业版定制",
+  "Omentir pricing for founders and sales teams running LinkedIn outbound with AI: 2 months of Pro for $49, then $49 a month. Enterprise for teams that need SSO.":
+    "Omentir 定价：面向用 AI 做 LinkedIn（领英）客户开发的创始人和销售团队。Pro 前 2 个月 $49，之后每月 $49。需要 SSO 的团队可选企业版。",
   "Omentir pricing": "Omentir 定价",
   "LinkedIn outreach pricing": "领英获客工具价格",
   "AI sales software pricing": "AI 销售软件价格",
@@ -169,11 +169,11 @@ export const ZH: Readonly<Record<string, string>> = {
   "Omentir enforces daily invite and message limits and sends from your profile at a human pace. Those controls reduce sudden volume spikes, but you still own compliance with LinkedIn's rules.":
     "Omentir 会执行每日邀请和消息上限，并以接近真人的节奏从你的账号发送。这些控制能避免发送量突然暴增，但遵守 LinkedIn 规则的责任仍然在你。",
   "How much does Omentir cost?": "Omentir 多少钱？",
-  "Pro is $49/month and includes one user, one LinkedIn account, 50 AI agents, unlimited leads, 50 campaigns, and API access. Enterprise includes unlimited users, unlimited LinkedIn accounts, and all Pro features, plus SSO, dedicated onboarding, and priority support.":
-    "Pro 每月 $49，包含 1 个用户、1 个 LinkedIn 账号、50 个 AI 智能体、不限量线索、50 个外联活动和 API 访问。企业版包含不限用户数、不限 LinkedIn 账号数和 Pro 的全部功能，另有 SSO、专属上手支持和优先支持。",
+  "Pro is $49 for your first 2 months, then $49/month. It includes one user, one LinkedIn account, 50 AI agents, unlimited leads, 50 campaigns, and API access. Enterprise includes unlimited users, unlimited LinkedIn accounts, and all Pro features, plus SSO, dedicated onboarding, and priority support.":
+    "Pro 前 2 个月 $49，之后每月 $49，包含 1 个用户、1 个 LinkedIn 账号、50 个 AI 智能体、不限量线索、50 个外联活动和 API 访问。企业版包含不限用户数、不限 LinkedIn 账号数和 Pro 的全部功能，另有 SSO、专属上手支持和优先支持。",
   "Is Omentir worth paying for?": "Omentir 值得花钱吗？",
-  "Omentir is $49/month, with a minimum of three bookings per week or you pay nothing. If an eligible weekly guarantee is not met, you can apply for a full refund. If one customer is worth more than that to your business, a single conversion can cover the cost. Omentir is for founders who want a consistent LinkedIn outbound pipeline without paying separately for lead databases, sequencing tools, and an SDR team.":
-    "Omentir 每月 $49，每周至少 3 个预约，否则不收费。如果符合条件的某一周没有达到保证，你可以申请全额退款。只要一个客户对你的价值高于这个价格，成交一单就能回本。Omentir 适合想要稳定的 LinkedIn 客户开发管道，又不想分别为线索数据库、序列工具和 SDR 团队付费的创始人。",
+  "Omentir is $49 for your first 2 months, then $49/month, with a minimum of three bookings per week or you pay nothing. If an eligible weekly guarantee is not met, you can apply for a full refund. If one customer is worth more than that to your business, a single conversion can cover the cost. Omentir is for founders who want a consistent LinkedIn outbound pipeline without paying separately for lead databases, sequencing tools, and an SDR team.":
+    "Omentir 前 2 个月 $49，之后每月 $49，每周至少 3 个预约，否则不收费。如果符合条件的某一周没有达到保证，你可以申请全额退款。只要一个客户对你的价值高于这个价格，成交一单就能回本。Omentir 适合想要稳定的 LinkedIn 客户开发管道，又不想分别为线索数据库、序列工具和 SDR 团队付费的创始人。",
   "How long does it take to get started?": "多久能开始用？",
   "Minutes. You connect your LinkedIn account, drop in your website or describe your ideal customer, and launch your first campaign. There is no onboarding call or sales process required.":
     "几分钟。连接你的 LinkedIn 账号，填入你的网站或描述你的理想客户，然后启动第一个外联活动。不需要上手电话，也不用走销售流程。",
@@ -186,6 +186,7 @@ export const ZH: Readonly<Record<string, string>> = {
   "Get 3 bookings weekly or receive a full refund.": "每周 3 个预约，否则全额退款。",
   "Get managed campaigns with bookings guarantees.": "代运营外联活动，附带预约保证。",
   month: "月",
+  "for 2 months, then $49/month": "/前 2 个月，之后每月 $49",
   Custom: "定制",
   "Your current plan": "你当前的方案",
   "Start Now": "立即开始",
@@ -208,6 +209,8 @@ export const ZH: Readonly<Record<string, string>> = {
   "Single sign-on (SSO)": "单点登录（SSO）",
   "Dedicated onboarding": "专属上手支持",
   "Priority support": "优先支持",
+  "Prices are in US dollars. New customers pay $49 for the first 2 months, then $49 a month. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.":
+    "价格以美元计。新客户前 2 个月共付 $49，之后每月 $49。Pro 每月自动续订，直到你取消。在续订日之前，随时可以到设置（Settings）的 Subscription 里取消，避免下一次扣款。取消不会退还已支付的款项。",
   "Prices are in US dollars. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.":
     "价格以美元计。Pro 每月自动续订，直到你取消。在续订日之前，随时可以到设置（Settings）的 Subscription 里取消，避免下一次扣款。取消不会退还已支付的款项。",
 
@@ -217,8 +220,8 @@ export const ZH: Readonly<Record<string, string>> = {
   "Get started with Omentir": "开始使用 Omentir",
   "See how it works": "看看怎么运作",
   "Which Omentir plan should I start with?": "我该从哪个方案开始？",
-  "Choose Pro at $49/month when you want to start right away. Choose Enterprise when your team needs SSO, dedicated onboarding, or priority support.":
-    "想马上开始，选每月 $49 的 Pro。团队需要 SSO、专属上手支持或优先支持，选企业版。",
+  "Choose Pro when you want to start right away. It is $49 for your first 2 months, then $49/month. Choose Enterprise when your team needs SSO, dedicated onboarding, or priority support.":
+    "想马上开始，选 Pro：前 2 个月 $49，之后每月 $49。团队需要 SSO、专属上手支持或优先支持，选企业版。",
   "What is included in each plan?": "每个方案包含什么？",
   "Pro includes one user, one LinkedIn account, 50 AI agents, unlimited leads per day, 50 campaigns, AI automated campaigns, API access, and email customer support. Enterprise includes unlimited users, unlimited LinkedIn accounts, all Pro features, plus SSO, dedicated onboarding, and priority support.":
     "Pro 包含 1 个用户、1 个 LinkedIn 账号、50 个 AI 智能体、每天不限量线索、50 个外联活动、AI 自动化外联活动、API 访问和邮件客服。企业版包含不限用户数、不限 LinkedIn 账号数和 Pro 的全部功能，另有 SSO、专属上手支持和优先支持。",
@@ -231,8 +234,8 @@ export const ZH: Readonly<Record<string, string>> = {
   "Can I self-host Omentir instead of paying?": "我可以自己部署 Omentir 而不付费吗？",
   "Yes. Omentir is open source under the MIT license, and the repository ships with a Docker setup for running it on your own infrastructure with your own Firebase, AI provider, and residential proxy accounts. The paid plans are the managed version: we run the servers, providers, updates, and support for you.":
     "可以。Omentir 以 MIT 许可开源，代码仓库自带 Docker 配置，你可以用自己的 Firebase、AI 服务商和住宅代理账号，把它跑在自己的基础设施上。付费方案是托管版：服务器、服务商对接、更新和支持都由我们负责。",
-  "Omentir is $49/month, with a minimum of three bookings per week or you pay nothing. It is for founders who want a consistent LinkedIn outbound pipeline without paying separately for lead databases, sequencing tools, and an SDR team.":
-    "Omentir 每月 $49，每周至少 3 个预约，否则不收费。它适合想要稳定的 LinkedIn 客户开发管道，又不想分别为线索数据库、序列工具和 SDR 团队付费的创始人。",
+  "Omentir is $49 for your first 2 months, then $49/month, with a minimum of three bookings per week or you pay nothing. It is for founders who want a consistent LinkedIn outbound pipeline without paying separately for lead databases, sequencing tools, and an SDR team.":
+    "Omentir 前 2 个月 $49，之后每月 $49，每周至少 3 个预约，否则不收费。它适合想要稳定的 LinkedIn 客户开发管道，又不想分别为线索数据库、序列工具和 SDR 团队付费的创始人。",
   "Can I control sending limits?": "我能控制发送上限吗？",
   "Yes. Omentir is built around safe, human-paced outreach. Users can control sending limits from Settings, and campaigns still respect LinkedIn provider, billing, and infrastructure limits.":
     "可以。Omentir 的设计原则是安全、接近真人节奏的外联。你可以在设置（Settings）里调整发送上限，外联活动仍会受 LinkedIn 服务方、账单和基础设施限制的约束。",

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getWorkspace } from "@/lib/server/data";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { isLocalMode } from "@/lib/runtime-mode";
+import { isPastCustomerStatus } from "@/lib/whop-plan-selection";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,8 @@ export async function GET() {
 
   const workspace = await getWorkspace(userId);
   if (!hasActiveSubscription(workspace)) {
-    return NextResponse.json({ plan: null });
+    // A past customer is charged the regular price, so the cards show that.
+    return NextResponse.json({ plan: null, paidBefore: isPastCustomerStatus(workspace.billing?.status) });
   }
 
   // Only plans with a card on the pricing page can be marked. Legacy Startup

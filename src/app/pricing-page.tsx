@@ -19,9 +19,9 @@ import { siteT } from "./site-messages";
 export function pricingMetadata(locale: SiteLocale) {
   const t = siteT(locale);
   return createPageMetadata({
-    title: t("Omentir pricing: Pro $49 a month, Enterprise custom"),
+    title: t("Omentir pricing: 2 months of Pro for $49, Enterprise custom"),
     description: t(
-      "Omentir pricing for founders and sales teams running LinkedIn outbound with AI: Pro at $49 per month, plus Enterprise support for teams that need SSO.",
+      "Omentir pricing for founders and sales teams running LinkedIn outbound with AI: 2 months of Pro for $49, then $49 a month. Enterprise for teams that need SSO.",
     ),
     path: localePath(locale, "/pricing"),
     keywords: ["Omentir pricing", "LinkedIn outreach pricing", "AI sales software pricing"].map(t),
@@ -32,7 +32,7 @@ const faqItems = [
   {
     question: "Which Omentir plan should I start with?",
     answer:
-      "Choose Pro at $49/month when you want to start right away. Choose Enterprise when your team needs SSO, dedicated onboarding, or priority support.",
+      "Choose Pro when you want to start right away. It is $49 for your first 2 months, then $49/month. Choose Enterprise when your team needs SSO, dedicated onboarding, or priority support.",
   },
   {
     question: "What is included in each plan?",
@@ -57,7 +57,7 @@ const faqItems = [
   {
     question: "Is Omentir worth paying for?",
     answer:
-      "Omentir is $49/month, with a minimum of three bookings per week or you pay nothing. It is for founders who want a consistent LinkedIn outbound pipeline without paying separately for lead databases, sequencing tools, and an SDR team.",
+      "Omentir is $49 for your first 2 months, then $49/month, with a minimum of three bookings per week or you pay nothing. It is for founders who want a consistent LinkedIn outbound pipeline without paying separately for lead databases, sequencing tools, and an SDR team.",
   },
   {
     question: "Can I control sending limits?",

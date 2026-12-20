@@ -51,6 +51,11 @@ export function chooseCheckoutPlan(
     })[0];
 }
 
+/** A billing status left behind by a paid plan that has ended. */
+export function isPastCustomerStatus(status: string | undefined) {
+  return status === "cancelled" || status === "expired" || status === "suspended";
+}
+
 export type CheckoutOffer = "promo" | "regular" | "already-subscribed" | "promo-unavailable";
 
 /**

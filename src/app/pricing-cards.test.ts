@@ -26,4 +26,25 @@ describe("upgrade page plan cards", () => {
     expect(renderToStaticMarkup(createElement(PricingCards, { currentPlan: "solo" }))).toContain(GUARANTEE);
     expect(renderToStaticMarkup(createElement(PricingCards, {}))).toContain(GUARANTEE);
   });
+
+  // New customers are charged $49 for 2 months at checkout, then $49 a month.
+  // The card is where they read that before they pay.
+  test("a visitor sees what a new customer is charged, and what the plan costs after the first 2 months", () => {
+    for (const site of [true, false]) {
+      const html = renderToStaticMarkup(createElement(PricingCards, { site }));
+      expect(html).toContain("for 2 months, then $49/month");
+      expect(html).toContain("New customers pay $49 for the first 2 months, then $49 a month.");
+    }
+  });
+
+  test("a past customer and a subscriber see the regular monthly price, because that is what they are charged", () => {
+    for (const site of [true, false]) {
+      for (const props of [{ regular: true }, { currentPlan: "solo" as const }]) {
+        const html = renderToStaticMarkup(createElement(PricingCards, { site, ...props }));
+        expect(html).not.toContain("for 2 months");
+        expect(html).not.toContain("New customers pay");
+        expect(html).toContain("/month");
+      }
+    }
+  });
 });

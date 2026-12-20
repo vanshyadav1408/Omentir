@@ -40,12 +40,12 @@ const faqItems = [
   {
     question: "How much does Omentir cost?",
     answer:
-      "Pro is $49/month and includes one user, one LinkedIn account, 50 AI agents, unlimited leads, 50 campaigns, and API access. Enterprise includes unlimited users, unlimited LinkedIn accounts, and all Pro features, plus SSO, dedicated onboarding, and priority support.",
+      "Pro is $49 for your first 2 months, then $49/month. It includes one user, one LinkedIn account, 50 AI agents, unlimited leads, 50 campaigns, and API access. Enterprise includes unlimited users, unlimited LinkedIn accounts, and all Pro features, plus SSO, dedicated onboarding, and priority support.",
   },
   {
     question: "Is Omentir worth paying for?",
     answer:
-      "Omentir is $49/month, with a minimum of three bookings per week or you pay nothing. If an eligible weekly guarantee is not met, you can apply for a full refund. If one customer is worth more than that to your business, a single conversion can cover the cost. Omentir is for founders who want a consistent LinkedIn outbound pipeline without paying separately for lead databases, sequencing tools, and an SDR team.",
+      "Omentir is $49 for your first 2 months, then $49/month, with a minimum of three bookings per week or you pay nothing. If an eligible weekly guarantee is not met, you can apply for a full refund. If one customer is worth more than that to your business, a single conversion can cover the cost. Omentir is for founders who want a consistent LinkedIn outbound pipeline without paying separately for lead databases, sequencing tools, and an SDR team.",
   },
   {
     question: "How long does it take to get started?",
@@ -79,7 +79,7 @@ export default function NewLanding() {
             Pricing with a <em>booking guarantee</em>
           </h2>
           <p>
-            $49/month. Three bookings a week or you pay nothing.{" "}
+            2 months for $49, then $49/month. Three bookings a week or you pay nothing.{" "}
             <Link href="/minimum-booking-guarantee">Read the refund conditions</Link>
           </p>
         </header>
@@ -98,7 +98,7 @@ export default function NewLanding() {
           <h2 id="nl-end-heading">
             Book meetings. <span>Build your revenue pipeline.</span>
           </h2>
-          <p>$49/month. Three bookings a week or you pay nothing.</p>
+          <p>2 months for $49, then $49/month. Three bookings a week or you pay nothing.</p>
           <div className="nl-hero-cta nl-end-cta">
             <Link href="/signup" className="site-btn site-btn-primary">
               Get started

@@ -102,7 +102,7 @@ Agents can switch the same token to another workspace the owner already has. The
 - Audience: B2B founders, SDRs, solo operators, and small sales teams.
 - Core motion: product context (Workspace) → lead discovery (classic ICP finders or Steal Customers) → human-paced LinkedIn outreach → reply handling.
 - Steal Customers: competitor company and employee posts → commenters become leads with engagement context.
-- Pricing: Pro is $49/month. Enterprise adds unlimited users, unlimited LinkedIn accounts, SSO, dedicated onboarding, and priority support. See ${siteUrl}/pricing.
+- Pricing: Pro is $49 for a new customer's first 2 months, then $49/month. Enterprise adds unlimited users, unlimited LinkedIn accounts, SSO, dedicated onboarding, and priority support. See ${siteUrl}/pricing.
 - Guarantee: minimum of three bookings per week or you pay nothing, subject to ${siteUrl}/minimum-booking-guarantee.
 - License: MIT. Self-host with Docker or use the hosted product.
 

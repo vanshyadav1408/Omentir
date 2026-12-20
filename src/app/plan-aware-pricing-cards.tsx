@@ -11,6 +11,7 @@ import PricingCards from "./pricing-cards";
 export default function PlanAwarePricingCards({ className, site }: { className?: string; site?: boolean }) {
   const { isSignedIn } = useUser();
   const [plan, setPlan] = useState<"solo" | "lifetime" | "enterprise" | undefined>(undefined);
+  const [paidBefore, setPaidBefore] = useState(false);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -20,6 +21,7 @@ export default function PlanAwarePricingCards({ className, site }: { className?:
       .then((response) => (response.ok ? response.json() : null))
       .then((payload) => {
         if (ignore) return;
+        if (payload?.paidBefore === true) setPaidBefore(true);
         if (
           payload?.plan === "solo" ||
           payload?.plan === "lifetime" ||
@@ -35,5 +37,5 @@ export default function PlanAwarePricingCards({ className, site }: { className?:
     };
   }, [isSignedIn]);
 
-  return <PricingCards className={className} currentPlan={plan} site={site} />;
+  return <PricingCards className={className} currentPlan={plan} regular={paidBefore} site={site} />;
 }

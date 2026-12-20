@@ -128,7 +128,7 @@ function pageHeader(title: string, description: string, htmlPath: string) {
 }
 
 function tryOmentirLine() {
-  return `[Create an Omentir account](${siteUrl}/signup). Pro is $49/month.`;
+  return `[Create an Omentir account](${siteUrl}/signup). Pro is $49 for your first 2 months, then $49/month.`;
 }
 
 function linkList(
@@ -404,14 +404,15 @@ function pricingMarkdown() {
   const plans = pricingPlans
     .map((plan) => {
       const features = plan.features.map((feature) => `- ${feature}`).join("\n");
-      return `## ${plan.name}\n\n${plan.price}${plan.includes ? `\n\n${plan.includes}` : ""}\n\n${features}\n\n[${plan.cta}](${internalMarkdownHref(plan.href)})`;
+      const price = plan.intro ? `${plan.intro.price} ${plan.intro.term}` : plan.price;
+      return `## ${plan.name}\n\n${price}${plan.includes ? `\n\n${plan.includes}` : ""}\n\n${features}\n\n[${plan.cta}](${internalMarkdownHref(plan.href)})`;
     })
     .join("\n\n");
   return collapseMarkdown(
     [
       pageHeader(
         "Pricing",
-        "Start with everything you need for $49/month. Minimum 3 bookings per week or you pay nothing. Enterprise adds unlimited users, unlimited LinkedIn accounts, SSO, dedicated onboarding, and priority support.",
+        "Start with everything you need: 2 months for $49, then $49/month. Minimum 3 bookings per week or you pay nothing. Enterprise adds unlimited users, unlimited LinkedIn accounts, SSO, dedicated onboarding, and priority support.",
         "/pricing"
       ),
       plans,

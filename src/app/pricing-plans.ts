@@ -10,6 +10,9 @@ export type PricingPlan = {
   name: string;
   price: string;
   cadence: string;
+  // What a first-time buyer pays in place of `price`, shown as the amount
+  // with `term` beside it. Past customers and subscribers see `price`.
+  intro?: { price: string; term: string };
   cta: string;
   href: string;
   featured: boolean;
@@ -51,6 +54,10 @@ export const pricingPlans: PricingPlan[] = [
   {
     name: "Pro",
     price: "$49/month",
+    // The offer checkout gives new customers while CHRISTMAS_PROMO_ON is on
+    // (src/lib/server/whop.ts). The site's FAQs, titles and llms.txt state it
+    // too: when the offer is turned off, remove this and that copy together.
+    intro: { price: "$49", term: "for 2 months, then $49/month" },
     cadence: "",
     cta: "Start Now",
     href: "/checkout?plan=solo",

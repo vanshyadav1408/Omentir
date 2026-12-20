@@ -23,10 +23,30 @@ function CheckIcon() {
   );
 }
 
-function PlanPrice({ price, cadence, site }: { price: string; cadence: string; site?: boolean }) {
+function PlanPrice({
+  price,
+  cadence,
+  intro,
+  site,
+}: {
+  price: string;
+  cadence: string;
+  intro?: PricingPlan["intro"];
+  site?: boolean;
+}) {
   const amountClass = site
     ? "text-[1.75rem] font-normal tracking-tight text-[var(--md-sys-color-on-surface)] md:text-[2rem]"
     : "text-4xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] md:text-5xl";
+  if (intro) {
+    return (
+      <div className="mt-3 flex flex-wrap items-baseline gap-x-1.5">
+        <span className={amountClass}>{intro.price}</span>
+        <span className="text-base font-medium text-[var(--md-sys-color-on-surface-variant)]">
+          {intro.term}
+        </span>
+      </div>
+    );
+  }
   const monthly = price.match(/^(\$\d+)(\/month)$/);
   if (monthly) {
     return (
@@ -75,10 +95,12 @@ function planKeyFromHref(href: string): PlanKey {
  *  frame with a label. Styled by `.cal-price-*`. */
 function SitePricingCard({
   plan,
+  intro,
   cta,
   current,
 }: {
   plan: PricingPlan;
+  intro?: PricingPlan["intro"];
   cta: string;
   current: boolean;
 }) {
@@ -96,7 +118,12 @@ function SitePricingCard({
             : t("Get managed campaigns with bookings guarantees.")}
         </p>
         <p className="cal-price-amount">
-          {monthly ? (
+          {intro ? (
+            <>
+              {intro.price}
+              <small>{t(intro.term)}</small>
+            </>
+          ) : monthly ? (
             <>
               {monthly[1]}
               <small>/{t(monthly[2])}</small>
@@ -144,15 +171,18 @@ function SitePricingCard({
 
 function PricingCard({
   plan,
+  offer,
   currentPlan,
   subscribeCta,
   site,
 }: {
   plan: PricingPlan;
+  offer: boolean;
   currentPlan?: CurrentPlan;
   subscribeCta?: string;
   site?: boolean;
 }) {
+  const intro = offer ? plan.intro : undefined;
   const planKey = planKeyFromHref(plan.href);
   const cta = planKey === "solo" && subscribeCta ? subscribeCta : plan.cta;
   const isCurrent = currentPlan === planKey;
@@ -162,7 +192,7 @@ function PricingCard({
   // Marketing /pricing uses Cursor's 44px pills; the in-app upgrade screens
   // keep the full-width Material buttons.
   if (site) {
-    return <SitePricingCard plan={plan} cta={cta} current={isCurrent || isCoveredByLegacyPlan} />;
+    return <SitePricingCard plan={plan} intro={intro} cta={cta} current={isCurrent || isCoveredByLegacyPlan} />;
   }
 
   const ctaClass = site
@@ -189,7 +219,7 @@ function PricingCard({
         {plan.name}
       </h2>
 
-      <PlanPrice price={plan.price} cadence={plan.cadence} site={site} />
+      <PlanPrice price={plan.price} cadence={plan.cadence} intro={intro} site={site} />
 
       {planKey === "solo" ? (
         <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
@@ -262,15 +292,21 @@ function PricingCard({
 export default function PricingCards({
   className = "",
   currentPlan,
+  regular,
   subscribeCta,
   site,
 }: {
   className?: string;
   currentPlan?: CurrentPlan;
+  /** A past customer. Checkout starts them on the regular price
+   *  (chooseCheckoutOffer), so the cards must not show the new-customer offer. */
+  regular?: boolean;
   subscribeCta?: string;
   site?: boolean;
 }) {
   const { t } = useSiteLocale();
+  // Subscribers already pay the regular price, so they see it too.
+  const offer = !regular && !currentPlan;
   return (
     <div className={className}>
       <div
@@ -281,16 +317,20 @@ export default function PricingCards({
         }
       >
         {plans.map((plan) => (
-          <PricingCard key={plan.name} plan={plan} currentPlan={currentPlan} subscribeCta={subscribeCta} site={site} />
+          <PricingCard key={plan.name} plan={plan} offer={offer} currentPlan={currentPlan} subscribeCta={subscribeCta} site={site} />
         ))}
       </div>
       {/* Billing terms people should see before they subscribe. Keep it true to
           the Terms of Service: Whop checkout adds no tax today, so this does
           not say "plus tax". */}
       <p className="mx-auto mt-6 max-w-3xl text-center text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
-        {t(
-          "Prices are in US dollars. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.",
-        )}
+        {offer
+          ? t(
+              "Prices are in US dollars. New customers pay $49 for the first 2 months, then $49 a month. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.",
+            )
+          : t(
+              "Prices are in US dollars. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.",
+            )}
       </p>
     </div>
   );

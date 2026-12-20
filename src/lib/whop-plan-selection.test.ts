@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { chooseCheckoutOffer, chooseCheckoutPlan, type WhopPlanCandidate } from "./whop-plan-selection";
+import {
+  chooseCheckoutOffer,
+  chooseCheckoutPlan,
+  isPastCustomerStatus,
+  type WhopPlanCandidate,
+} from "./whop-plan-selection";
 
 const regular: WhopPlanCandidate = {
   id: "plan_regular",
@@ -65,4 +70,11 @@ describe("chooseCheckoutOffer", () => {
     expect(chooseCheckoutOffer({ ...newBuyer, promoLive: false })).toBe("regular");
     expect(chooseCheckoutOffer({ ...newBuyer, promoLive: false, promoLink: true })).toBe("regular");
   });
+});
+
+// Checkout and the plan cards both ask this, so the price a buyer is shown is
+// the price they are charged.
+test("only an ended paid plan makes a past customer: someone who signed up and never paid is still new", () => {
+  for (const status of ["cancelled", "expired", "suspended"]) expect(isPastCustomerStatus(status)).toBe(true);
+  for (const status of [undefined, "pending", "approval_pending"]) expect(isPastCustomerStatus(status)).toBe(false);
 });

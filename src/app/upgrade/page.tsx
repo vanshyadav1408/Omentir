@@ -4,6 +4,7 @@ import { listMembershipsForUser } from "@/lib/server/workspace-team";
 import { getWorkspace } from "@/lib/server/data";
 import { createPageMetadata } from "@/app/seo";
 import { hasActiveSubscription } from "@/lib/server/subscription";
+import { isPastCustomerStatus } from "@/lib/whop-plan-selection";
 import UpgradeView from "./upgrade-view";
 
 export const metadata = createPageMetadata({
@@ -44,6 +45,7 @@ export default async function UpgradePage() {
           : undefined
       }
       subscribeCta={subscribed ? undefined : "Subscribe"}
+      pastCustomer={isPastCustomerStatus(workspace.billing?.status)}
     />
   );
 }

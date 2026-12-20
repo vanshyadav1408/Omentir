@@ -14,7 +14,7 @@ import { attributionFromCookieHeader, attributionMetadata, attributionProperties
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { resolveOwnedActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
-import { chooseCheckoutOffer } from "@/lib/whop-plan-selection";
+import { chooseCheckoutOffer, isPastCustomerStatus } from "@/lib/whop-plan-selection";
 
 export const dynamic = "force-dynamic";
 
@@ -44,13 +44,12 @@ export async function GET(request: NextRequest) {
     const promoLive = CHRISTMAS_PROMO_ON;
     const christmasPlanId = promoLive ? getChristmasPromoPlanId() : undefined;
     const workspace = promoLive ? await resolveOwnedActiveWorkspace(userId) : null;
-    const billingStatus = workspace?.billing?.status;
     const offer = chooseCheckoutOffer({
       promoLive,
       promoConfigured: Boolean(christmasPlanId),
       promoLink: request.nextUrl.searchParams.get("promo") === "christmas" && isChristmasLinkLive(),
       subscribed: workspace ? hasActiveSubscription(workspace) : false,
-      paidBefore: billingStatus === "cancelled" || billingStatus === "expired" || billingStatus === "suspended",
+      paidBefore: isPastCustomerStatus(workspace?.billing?.status),
     });
     if (offer === "already-subscribed") {
       return NextResponse.redirect(new URL("/overview", appUrl));
