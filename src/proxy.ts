@@ -194,7 +194,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
   // Cloudflare-verified bots (search engines, link previews) skip it.
   if (
     humanCheckEnabled() &&
-    pathNeedsHumanCheck(request.method, request.nextUrl.pathname) &&
+    pathNeedsHumanCheck(request.nextUrl.pathname) &&
     !isCloudflareVerifiedBot(request.headers.get(VERIFIED_BOT_HEADER))
   ) {
     const passed = await verifyHumanPass(
@@ -207,7 +207,10 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
       check.pathname = HUMAN_CHECK_PATH;
       check.search = "";
       check.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);
-      return NextResponse.redirect(check, { status: 307, headers: { "cache-control": "private, no-store" } });
+      // 303 turns a POST or PUT into a plain GET of the check page; 307 would
+      // replay the method there.
+      const status = request.method === "GET" || request.method === "HEAD" ? 307 : 303;
+      return NextResponse.redirect(check, { status, headers: { "cache-control": "private, no-store" } });
     }
   }
 

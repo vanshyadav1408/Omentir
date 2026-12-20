@@ -38,12 +38,13 @@ export function humanCheckEnabled() {
 }
 
 /**
- * Only page loads are checked. APIs, webhooks, OAuth discovery, and files with
- * an extension (robots.txt, sitemap.xml, agents.md, llms.txt) stay open so
+ * Every request to a page path is checked, whatever its method: Next renders
+ * pages for POST and PUT too, so checking only GET would hand the full page to
+ * anyone who sends POST. APIs, webhooks, OAuth discovery, and files with an
+ * extension (robots.txt, sitemap.xml, agents.md, llms.txt) stay open so
  * integrations, AI agents and the Omentir MCP setup keep working.
  */
-export function pathNeedsHumanCheck(method: string, path: string) {
-  if (method !== "GET" && method !== "HEAD") return false;
+export function pathNeedsHumanCheck(path: string) {
   if (path === HUMAN_CHECK_PATH) return false;
   if (path.startsWith("/api/") || path.startsWith("/.well-known/")) return false;
   const lastSegment = path.slice(path.lastIndexOf("/") + 1);

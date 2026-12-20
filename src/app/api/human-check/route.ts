@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHumanPass, HUMAN_PASS_COOKIE, HUMAN_PASS_SECONDS } from "@/lib/human-check";
-import { rateLimitRequestShared, requestSource } from "@/lib/request-rate-limit";
+import { rateLimit, requestSource } from "@/lib/request-rate-limit";
 import { readJsonBody, RequestBodyTooLargeError } from "@/lib/server/request-body";
 import { TURNSTILE_FAILED_MESSAGE, verifyTurnstile } from "@/lib/server/turnstile";
 
@@ -11,14 +11,10 @@ export async function POST(request: NextRequest) {
   const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
   if (!secret) return NextResponse.json({ error: "Human check is off." }, { status: 404 });
 
-  if (
-    !(await rateLimitRequestShared(request, "human-check", {
-      sourceKey: requestSource(request),
-      perSource: 30,
-      global: 3000,
-      windowMs: 60 * 60 * 1000,
-    }))
-  ) {
+  // Per address only, on purpose. A global cap here would let anyone who
+  // sends enough requests lock every new visitor out of the whole site, and a
+  // check costs nothing to verify, so there is no spend to cap.
+  if (!rateLimit(`human-check:source:${requestSource(request)}`, 30, 60 * 60 * 1000)) {
     return NextResponse.json({ error: "Too many checks from this network." }, { status: 429 });
   }
 

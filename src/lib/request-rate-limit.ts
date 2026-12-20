@@ -53,9 +53,12 @@ export function rateLimitRequest(
   const source = options.sourceKey || requestSource(request);
   // The global bucket prevents spoofed forwarding headers from bypassing the
   // overall cost ceiling. The bounded source buckets preserve fair use within it.
+  // Source first: a source already over its own limit is refused without
+  // counting toward global, so one address cannot use up the global bucket and
+  // lock every other visitor out.
   return (
-    rateLimit(`${scope}:global`, options.global, options.windowMs) &&
-    rateLimit(`${scope}:source:${source}`, options.perSource, options.windowMs)
+    rateLimit(`${scope}:source:${source}`, options.perSource, options.windowMs) &&
+    rateLimit(`${scope}:global`, options.global, options.windowMs)
   );
 }
 

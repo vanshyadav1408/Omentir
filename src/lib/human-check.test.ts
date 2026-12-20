@@ -13,35 +13,37 @@ const CHROME = "Mozilla/5.0 Chrome/140";
 
 describe("pathNeedsHumanCheck", () => {
   test("checks page loads", () => {
-    expect(pathNeedsHumanCheck("GET", "/")).toBe(true);
-    expect(pathNeedsHumanCheck("GET", "/pricing")).toBe(true);
-    expect(pathNeedsHumanCheck("HEAD", "/blogs/some-post")).toBe(true);
-    expect(pathNeedsHumanCheck("GET", "/overview")).toBe(true);
+    expect(pathNeedsHumanCheck("/")).toBe(true);
+    expect(pathNeedsHumanCheck("/pricing")).toBe(true);
+    expect(pathNeedsHumanCheck("/blogs/some-post")).toBe(true);
+    expect(pathNeedsHumanCheck("/overview")).toBe(true);
   });
 
   // Redirecting the check page to itself would loop forever.
   test("never checks the check page", () => {
-    expect(pathNeedsHumanCheck("GET", HUMAN_CHECK_PATH)).toBe(false);
+    expect(pathNeedsHumanCheck(HUMAN_CHECK_PATH)).toBe(false);
   });
 
   // Webhooks, the MCP/agent API and OAuth discovery have no browser to pass a check.
   test("leaves APIs and integrations open", () => {
-    expect(pathNeedsHumanCheck("POST", "/api/webhooks/whop")).toBe(false);
-    expect(pathNeedsHumanCheck("GET", "/api/agent/v1/leads")).toBe(false);
-    expect(pathNeedsHumanCheck("GET", "/.well-known/oauth-authorization-server")).toBe(false);
+    expect(pathNeedsHumanCheck("/api/webhooks/whop")).toBe(false);
+    expect(pathNeedsHumanCheck("/api/agent/v1/leads")).toBe(false);
+    expect(pathNeedsHumanCheck("/.well-known/oauth-authorization-server")).toBe(false);
   });
 
   // AI apps read agents.md and llms.txt to set Omentir up; crawlers need robots and sitemap.
   test("leaves machine files open", () => {
     for (const path of ["/agents.md", "/pricing.md", "/llms.txt", "/robots.txt", "/sitemap.xml", "/agent.json"]) {
-      expect(pathNeedsHumanCheck("GET", path)).toBe(false);
+      expect(pathNeedsHumanCheck(path)).toBe(false);
     }
-    expect(pathNeedsHumanCheck("GET", "/blogs/post/opengraph-image")).toBe(false);
+    expect(pathNeedsHumanCheck("/blogs/post/opengraph-image")).toBe(false);
   });
 
-  // Auth pages post forms back to themselves; only navigations are gated.
-  test("does not check form posts", () => {
-    expect(pathNeedsHumanCheck("POST", "/login")).toBe(false);
+  // Next renders pages for POST and PUT too. If only GET were gated, a scraper
+  // could read every page by sending POST (found in review, 2026-12-20).
+  test("checks a page path whatever the method, since the path alone decides", () => {
+    expect(pathNeedsHumanCheck("/login")).toBe(true);
+    expect(pathNeedsHumanCheck("/pricing")).toBe(true);
   });
 });
 
