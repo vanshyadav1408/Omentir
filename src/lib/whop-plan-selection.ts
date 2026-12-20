@@ -50,3 +50,34 @@ export function chooseCheckoutPlan(
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     })[0];
 }
+
+export type CheckoutOffer = "promo" | "regular" | "already-subscribed" | "promo-unavailable";
+
+/**
+ * Which checkout a buyer gets while a promo plan is on offer. New customers
+ * get it by default. The promo link gives it to anyone without a plan, so it
+ * can also be handed to past customers.
+ */
+export function chooseCheckoutOffer(buyer: {
+  promoLive: boolean;
+  /** The promo plan's id is set in the env. */
+  promoConfigured: boolean;
+  /** Arrived through the promo link, which promises the offer, while the link is valid. */
+  promoLink: boolean;
+  subscribed: boolean;
+  /** Held a paid plan earlier that has since ended. */
+  paidBefore: boolean;
+}): CheckoutOffer {
+  if (!buyer.promoLive) return "regular";
+  if (buyer.promoLink) {
+    // A second membership would bill a current subscriber twice.
+    if (buyer.subscribed) return "already-subscribed";
+    // The link promised the offer: never sell the regular plan in its place.
+    return buyer.promoConfigured ? "promo" : "promo-unavailable";
+  }
+  // Nobody was promised anything here, so a missing setting must not stop a
+  // regular sale. Past customers pay the regular price, or cancelling and
+  // buying again would renew the offer forever.
+  if (buyer.subscribed || buyer.paidBefore || !buyer.promoConfigured) return "regular";
+  return "promo";
+}

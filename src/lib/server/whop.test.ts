@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
 
 mock.module("server-only", () => ({}));
-const { getChristmasPromoPlanId } = await import("./whop");
+const { getChristmasPromoPlanId, isChristmasLinkLive } = await import("./whop");
 
 const original = process.env.WHOP_CHRISTMAS_PLAN_ID;
 afterEach(() => {
@@ -19,4 +19,9 @@ test("only a plan id counts as the Christmas plan, so a missing or wrong setting
 
   process.env.WHOP_CHRISTMAS_PLAN_ID = " plan_abc\n";
   expect(getChristmasPromoPlanId()).toBe("plan_abc");
+});
+
+test("the Christmas link, which also serves past customers, stops on 7 January 2027 so it cannot renew the offer forever", () => {
+  expect(isChristmasLinkLive(new Date("2027-01-06T23:59:59Z"))).toBe(true);
+  expect(isChristmasLinkLive(new Date("2027-01-07T00:00:00Z"))).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chooseCheckoutPlan, type WhopPlanCandidate } from "./whop-plan-selection";
+import { chooseCheckoutOffer, chooseCheckoutPlan, type WhopPlanCandidate } from "./whop-plan-selection";
 
 const regular: WhopPlanCandidate = {
   id: "plan_regular",
@@ -35,5 +35,34 @@ describe("chooseCheckoutPlan", () => {
     expect(
       chooseCheckoutPlan([trialOnly, upfrontOnly, regular], { includeHidden: true, requireOmentirTitle: false })?.id,
     ).toBe("plan_regular");
+  });
+});
+
+describe("chooseCheckoutOffer", () => {
+  // A first-time buyer, with the offer running and its plan id set.
+  const newBuyer = { promoLive: true, promoConfigured: true, promoLink: false, subscribed: false, paidBefore: false };
+
+  test("a new customer gets the offer from the normal checkout button, with no special link", () => {
+    expect(chooseCheckoutOffer(newBuyer)).toBe("promo");
+  });
+
+  test("a past customer pays the regular price by default, or cancelling and buying again would renew the offer forever, but the link still gives it to them", () => {
+    expect(chooseCheckoutOffer({ ...newBuyer, paidBefore: true })).toBe("regular");
+    expect(chooseCheckoutOffer({ ...newBuyer, paidBefore: true, promoLink: true })).toBe("promo");
+  });
+
+  test("a current subscriber is never sold the offer on top of their plan", () => {
+    expect(chooseCheckoutOffer({ ...newBuyer, subscribed: true })).toBe("regular");
+    expect(chooseCheckoutOffer({ ...newBuyer, subscribed: true, promoLink: true })).toBe("already-subscribed");
+  });
+
+  test("a missing plan id stops the link, which promised two months, but never a regular sale", () => {
+    expect(chooseCheckoutOffer({ ...newBuyer, promoConfigured: false, promoLink: true })).toBe("promo-unavailable");
+    expect(chooseCheckoutOffer({ ...newBuyer, promoConfigured: false })).toBe("regular");
+  });
+
+  test("once the offer has ended everyone gets the regular checkout, link or not", () => {
+    expect(chooseCheckoutOffer({ ...newBuyer, promoLive: false })).toBe("regular");
+    expect(chooseCheckoutOffer({ ...newBuyer, promoLive: false, promoLink: true })).toBe("regular");
   });
 });

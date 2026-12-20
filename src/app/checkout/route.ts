@@ -1,10 +1,11 @@
 import { auth, currentUser } from "@/lib/server/auth";
 import { NextRequest, NextResponse } from "next/server";
 import {
+  CHRISTMAS_PROMO_ON,
   getChristmasPromoPlanId,
   getWhopCheckoutPlanId,
   getWhopClient,
-  isChristmasPromoLive,
+  isChristmasLinkLive,
   type BillingPlan,
 } from "@/lib/server/whop";
 import { isLocalMode } from "@/lib/runtime-mode";
@@ -13,6 +14,7 @@ import { attributionFromCookieHeader, attributionMetadata, attributionProperties
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { resolveOwnedActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
+import { chooseCheckoutOffer } from "@/lib/whop-plan-selection";
 
 export const dynamic = "force-dynamic";
 
@@ -35,20 +37,30 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(new URL("/pricing", appUrl));
     }
     const plan: BillingPlan = "solo";
-    // ?promo=christmas: $49 today covers 2 months, then $49 a month. After
-    // the offer ends the link falls back to the regular Pro checkout.
-    const christmas =
-      request.nextUrl.searchParams.get("promo") === "christmas" && isChristmasPromoLive();
-    if (christmas && hasActiveSubscription(await resolveOwnedActiveWorkspace(userId))) {
-      // A second membership would bill a current subscriber twice.
+    // Christmas offer: $49 today covers 2 months, then $49 a month. New
+    // customers get it by default until it is turned off. ?promo=christmas
+    // gives it to anyone without a plan until that link's end date; after
+    // that the link is the normal checkout.
+    const promoLive = CHRISTMAS_PROMO_ON;
+    const christmasPlanId = promoLive ? getChristmasPromoPlanId() : undefined;
+    const workspace = promoLive ? await resolveOwnedActiveWorkspace(userId) : null;
+    const billingStatus = workspace?.billing?.status;
+    const offer = chooseCheckoutOffer({
+      promoLive,
+      promoConfigured: Boolean(christmasPlanId),
+      promoLink: request.nextUrl.searchParams.get("promo") === "christmas" && isChristmasLinkLive(),
+      subscribed: workspace ? hasActiveSubscription(workspace) : false,
+      paidBefore: billingStatus === "cancelled" || billingStatus === "expired" || billingStatus === "suspended",
+    });
+    if (offer === "already-subscribed") {
       return NextResponse.redirect(new URL("/overview", appUrl));
     }
-    const christmasPlanId = christmas ? getChristmasPromoPlanId() : undefined;
-    if (christmas && !christmasPlanId) {
+    if (offer === "promo-unavailable") {
       // The regular checkout would charge $49 for one month instead of two.
       throw new Error("WHOP_CHRISTMAS_PLAN_ID is not configured; cannot start the Christmas checkout.");
     }
-    const planId = christmasPlanId ?? (await getWhopCheckoutPlanId(plan));
+    const christmas = offer === "promo";
+    const planId = christmas && christmasPlanId ? christmasPlanId : await getWhopCheckoutPlanId(plan);
     const user = await currentUser();
     const email = user?.primaryEmailAddress?.emailAddress;
     const successUrl = new URL("/subscription-creation-successful", appUrl);

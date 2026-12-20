@@ -30,10 +30,18 @@ export type BillingPlan = "solo" | "lifetime" | "startup";
 // checkout with a 60-day trial, then $49 every 30 days. Buyers get the normal
 // Pro ("solo") plan. Its plan id is WHOP_CHRISTMAS_PLAN_ID: like every Whop
 // id it lives in the deployment env, not in this public repo (.gitleaks.toml).
-const CHRISTMAS_PROMO_ENDS_AT = "2027-01-07T00:00:00Z";
+//
+// New customers get it from the normal checkout. That has no end date: it runs
+// until CHRISTMAS_PROMO_ON is turned off. The ?promo=christmas link also gives
+// it to past customers, so it keeps an end date, or cancelling and buying
+// again through the link would renew the offer forever. Keep the plan id set
+// after both have ended: buyers keep renewing on that plan and billing
+// recovery needs it.
+export const CHRISTMAS_PROMO_ON: boolean = true;
+const CHRISTMAS_LINK_ENDS_AT = "2027-01-07T00:00:00Z";
 
-export function isChristmasPromoLive(now = new Date()) {
-  return now < new Date(CHRISTMAS_PROMO_ENDS_AT);
+export function isChristmasLinkLive(now = new Date()) {
+  return now < new Date(CHRISTMAS_LINK_ENDS_AT);
 }
 
 /** The promo plan's plan_... id, or undefined while the setting is missing or is not a plan id. */
