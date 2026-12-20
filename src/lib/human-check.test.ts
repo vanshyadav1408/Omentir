@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   createHumanPass,
   HUMAN_CHECK_PATH,
   HUMAN_PASS_SECONDS,
+  isCloudflareVerifiedBot,
   pathNeedsHumanCheck,
   verifyHumanPass,
 } from "./human-check";
@@ -73,5 +74,36 @@ describe("human pass cookie", () => {
     expect(await verifyHumanPass(pass, "other-secret", CHROME)).toBe(false);
     expect(await verifyHumanPass(undefined, SECRET, CHROME)).toBe(false);
     expect(await verifyHumanPass("garbage", SECRET, CHROME)).toBe(false);
+  });
+});
+
+describe("isCloudflareVerifiedBot", () => {
+  const realSecret = process.env.HUMAN_CHECK_BOT_SECRET;
+  const BOT_SECRET = "a".repeat(24) + "verified-bot-secret";
+  afterEach(() => {
+    if (realSecret === undefined) delete process.env.HUMAN_CHECK_BOT_SECRET;
+    else process.env.HUMAN_CHECK_BOT_SECRET = realSecret;
+  });
+
+  // Google and link-preview bots must reach real pages or the site drops out of search.
+  test("lets a request through when Cloudflare set the secret header", () => {
+    process.env.HUMAN_CHECK_BOT_SECRET = BOT_SECRET;
+    expect(isCloudflareVerifiedBot(BOT_SECRET)).toBe(true);
+  });
+
+  // Anyone can send the header; only the secret value proves Cloudflare added it.
+  test("refuses a missing or wrong value", () => {
+    process.env.HUMAN_CHECK_BOT_SECRET = BOT_SECRET;
+    expect(isCloudflareVerifiedBot(null)).toBe(false);
+    expect(isCloudflareVerifiedBot("1")).toBe(false);
+    expect(isCloudflareVerifiedBot(`${BOT_SECRET}x`)).toBe(false);
+  });
+
+  // With no secret configured, the bypass must be off, not open to an empty header.
+  test("is off without a long enough secret", () => {
+    delete process.env.HUMAN_CHECK_BOT_SECRET;
+    expect(isCloudflareVerifiedBot("")).toBe(false);
+    process.env.HUMAN_CHECK_BOT_SECRET = "short";
+    expect(isCloudflareVerifiedBot("short")).toBe(false);
   });
 });

@@ -14,6 +14,22 @@ export const HUMAN_PASS_SECONDS = 60 * 60 * 24 * 365;
 // Next metadata image routes have no file extension but are not pages.
 const METADATA_ROUTE = /\/(opengraph-image|twitter-image|icon|apple-icon)(-[\w]+)?$/;
 
+/**
+ * Search engines and link-preview bots cannot pass a human check. A Cloudflare
+ * Transform Rule adds this header, set to HUMAN_CHECK_BOT_SECRET, only when
+ * Cloudflare has verified the bot (cf.client.bot): Googlebot, Bingbot,
+ * LinkedInBot, Twitterbot, Slackbot and others. A bot that only claims to be
+ * Googlebot does not get it, and without the secret the header is useless.
+ */
+export const VERIFIED_BOT_HEADER = "x-omentir-verified-bot";
+
+export function isCloudflareVerifiedBot(headerValue: string | null) {
+  const secret = process.env.HUMAN_CHECK_BOT_SECRET?.trim() || "";
+  // A short or missing secret would be guessable, so treat it as off.
+  if (secret.length < 24 || !headerValue) return false;
+  return constantTimeEqual(headerValue, secret);
+}
+
 /** On only when both keys exist, so a deploy missing one never locks visitors out. */
 export function humanCheckEnabled() {
   return Boolean(

@@ -1,15 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AuthHeading, AuthLoadingLabel } from "../auth-ui";
 import { useTurnstile } from "../use-turnstile";
 
-const FAILED = "We could not confirm this browser. Try again.";
-
 export default function HumanCheckForm({ next }: { next: string }) {
-  const { containerRef: turnstileRef, getToken: getTurnstileToken } = useTurnstile();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(true);
+  const { containerRef: turnstileRef, getToken: getTurnstileToken } = useTurnstile({
+    visible: true,
+  });
+  const [failed, setFailed] = useState(false);
 
   /** Resolves true once the server has set the pass cookie. */
   const passCheck = useCallback(async () => {
@@ -28,12 +26,8 @@ export default function HumanCheckForm({ next }: { next: string }) {
 
   const finish = useCallback(
     (passed: boolean) => {
-      if (passed) {
-        window.location.replace(next);
-        return;
-      }
-      setError(FAILED);
-      setBusy(false);
+      if (passed) window.location.replace(next);
+      else setFailed(true);
     },
     [next],
   );
@@ -50,34 +44,26 @@ export default function HumanCheckForm({ next }: { next: string }) {
 
   return (
     <div>
-      <AuthHeading
-        title="Checking your browser"
-        subtitle="This takes a few seconds and only happens once."
-      />
-      <div ref={turnstileRef} className="empty:hidden" />
-      {busy ? (
-        <p className="auth-muted mt-4 text-[15px]">
-          <AuthLoadingLabel text="Checking" />
-        </p>
+      <h1 className="text-[2.5rem] font-medium leading-tight text-[var(--site-text)]">omentir.com</h1>
+      <h2 className="mt-2 text-2xl leading-snug text-[var(--site-text)]">
+        {failed ? "We could not confirm this browser." : "Verifying you are human. This may take a few seconds."}
+      </h2>
+      <div ref={turnstileRef} className="mt-8 min-h-[65px]" />
+      {failed ? (
+        <button
+          type="button"
+          onClick={() => {
+            setFailed(false);
+            void passCheck().then(finish);
+          }}
+          className="site-btn site-btn-primary mt-6"
+        >
+          Try again
+        </button>
       ) : null}
-      {error ? (
-        <div className="mt-4">
-          <p className="text-[15px] text-[var(--site-text)]" role="alert">
-            {error}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              setBusy(true);
-              void passCheck().then(finish);
-            }}
-            className="site-btn site-btn-primary mt-4 w-full"
-          >
-            Try again
-          </button>
-        </div>
-      ) : null}
+      <p className="mt-8 text-base text-[var(--site-text-2)]">
+        omentir.com needs to review the security of your connection before proceeding.
+      </p>
     </div>
   );
 }

@@ -50,7 +50,7 @@ type Pending = { resolve: (token: string) => void; reject: (error: Error) => voi
  * request. Each call runs a fresh check, since tokens work once.
  * Without NEXT_PUBLIC_TURNSTILE_SITE_KEY, getToken() returns "" and nothing loads.
  */
-export function useTurnstile() {
+export function useTurnstile({ visible = false }: { visible?: boolean } = {}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const pendingRef = useRef<Pending | null>(null);
@@ -95,8 +95,9 @@ export function useTurnstile() {
         widgetIdRef.current = api.render(container, {
           sitekey: SITE_KEY,
           theme: "dark",
-          size: "flexible",
-          appearance: "interaction-only",
+          // visible: Cloudflare's standard box, always shown (the human-check page).
+          size: visible ? "normal" : "flexible",
+          appearance: visible ? "always" : "interaction-only",
           execution: "execute",
           callback: (token: string) => {
             pendingRef.current?.resolve(token);
@@ -113,7 +114,7 @@ export function useTurnstile() {
       }
       api.execute(widgetIdRef.current);
     });
-  }, []);
+  }, [visible]);
 
   return { containerRef, getToken };
 }

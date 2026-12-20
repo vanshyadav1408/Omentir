@@ -12,7 +12,9 @@ import {
   HUMAN_CHECK_PATH,
   HUMAN_PASS_COOKIE,
   humanCheckEnabled,
+  isCloudflareVerifiedBot,
   pathNeedsHumanCheck,
+  VERIFIED_BOT_HEADER,
   verifyHumanPass,
 } from "./lib/human-check";
 import {
@@ -189,7 +191,12 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
 
   // Site-wide human check: a page load without a valid pass goes to the check
   // page once and comes back. With a pass, pages load with no check at all.
-  if (humanCheckEnabled() && pathNeedsHumanCheck(request.method, request.nextUrl.pathname)) {
+  // Cloudflare-verified bots (search engines, link previews) skip it.
+  if (
+    humanCheckEnabled() &&
+    pathNeedsHumanCheck(request.method, request.nextUrl.pathname) &&
+    !isCloudflareVerifiedBot(request.headers.get(VERIFIED_BOT_HEADER))
+  ) {
     const passed = await verifyHumanPass(
       request.cookies.get(HUMAN_PASS_COOKIE)?.value,
       process.env.TURNSTILE_SECRET_KEY?.trim() || "",
