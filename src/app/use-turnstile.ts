@@ -94,7 +94,8 @@ export function useTurnstile({ visible = false }: { visible?: boolean } = {}) {
       if (!widgetIdRef.current) {
         widgetIdRef.current = api.render(container, {
           sitekey: SITE_KEY,
-          theme: "dark",
+          // The check page follows Cloudflare's look, light or dark with the visitor's system.
+          theme: visible ? "auto" : "dark",
           // visible: Cloudflare's standard box, always shown (the human-check page).
           size: visible ? "normal" : "flexible",
           appearance: visible ? "always" : "interaction-only",

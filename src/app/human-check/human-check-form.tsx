@@ -44,8 +44,8 @@ export default function HumanCheckForm({ next }: { next: string }) {
 
   return (
     <div>
-      <h1 className="text-[2.5rem] font-medium leading-tight text-[var(--site-text)]">omentir.com</h1>
-      <h2 className="mt-2 text-2xl leading-snug text-[var(--site-text)]">
+      <h1 className="text-[2.5rem] font-medium leading-[3.75rem]">omentir.com</h1>
+      <h2 className="text-2xl font-medium leading-9">
         {failed ? "We could not confirm this browser." : "Verifying you are human. This may take a few seconds."}
       </h2>
       <div ref={turnstileRef} className="mt-8 min-h-[65px]" />
@@ -56,12 +56,12 @@ export default function HumanCheckForm({ next }: { next: string }) {
             setFailed(false);
             void passCheck().then(finish);
           }}
-          className="site-btn site-btn-primary mt-6"
+          className="mt-6 rounded border border-current px-4 py-2 text-sm"
         >
           Try again
         </button>
       ) : null}
-      <p className="mt-8 text-base text-[var(--site-text-2)]">
+      <p className="my-8 text-base leading-6">
         omentir.com needs to review the security of your connection before proceeding.
       </p>
     </div>
