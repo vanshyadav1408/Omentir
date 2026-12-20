@@ -6,6 +6,7 @@ import { isLocalMode } from "./lib/runtime-mode";
 import { isAuthPagePostToRedirect } from "./lib/auth-form-post";
 import { isClerkSessionKeyMismatch } from "./lib/clerk-errors";
 import { captureAiPageFetch } from "./lib/ai-page-fetch";
+import { isPublishedBotIp } from "./lib/published-bot-ip";
 import { isPublicMarketingPath, markdownRewritePath } from "./lib/public-marketing-path";
 import { SITE_LANGUAGE_COOKIE, chinesePathFor } from "./app/site-locale";
 import {
@@ -191,7 +192,8 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
 
   // Site-wide human check: a page load without a valid pass goes to the check
   // page once and comes back. With a pass, pages load with no check at all.
-  // Cloudflare-verified bots (search engines, link previews) skip it.
+  // Bots skip it only when proven real: Cloudflare-verified ones (by header),
+  // or ones whose address is on their company's published list.
   if (
     humanCheckEnabled() &&
     pathNeedsHumanCheck(request.nextUrl.pathname) &&
@@ -202,7 +204,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
       process.env.TURNSTILE_SECRET_KEY?.trim() || "",
       request.headers.get("user-agent") || "",
     );
-    if (!passed) {
+    if (!passed && !(await isPublishedBotIp(request.headers.get("cf-connecting-ip")))) {
       const check = request.nextUrl.clone();
       check.pathname = HUMAN_CHECK_PATH;
       check.search = "";
