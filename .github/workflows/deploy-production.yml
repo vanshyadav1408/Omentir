@@ -46,6 +46,11 @@ jobs:
       # the root layout is kept across in-app navigation, everyone who clicks
       # through to /login or /signup gets "Sign in could not load".
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      # Cloudflare Turnstile site key (public, kept as a secret like the Clerk
+      # key). The free tools and surveys render the widget from this build.
+      # Set TURNSTILE_SECRET_KEY on the VPS only after a build with this key is
+      # live, or every protected form submit fails.
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
