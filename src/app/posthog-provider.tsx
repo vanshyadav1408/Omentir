@@ -7,10 +7,13 @@ import { useEffect, useRef, Suspense } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import {
   ATTRIBUTION_COOKIE,
+  arrivalReferrer,
   attributionProperties,
   cookieHeaderValue,
+  keepArrivalReferrer,
   rememberVisit,
 } from '@/lib/referral-attribution'
+import { HUMAN_CHECK_PATH } from '@/lib/human-check'
 import { googleClickSignals } from '@/lib/referral-channel'
 import { watchSupportWidgetGreeting } from '@/lib/posthog-support'
 import { isLocalDevHost } from '@/lib/posthog-local'
@@ -27,6 +30,14 @@ function ensurePostHog() {
     ui_host: 'https://us.posthog.com',
     capture_pageview: false,
     capture_pageleave: true,
+    // The human check is a stop on the way to a page, not a page. PostHog
+    // takes a session's entry page from its first event of any kind, so
+    // nothing is sent from the check page. Errors still are, so a broken
+    // check stays visible.
+    before_send: (event) =>
+      event && event.event !== '$exception' && window.location.pathname === HUMAN_CHECK_PATH
+        ? null
+        : event,
   })
   posthogInitialized = true
 }
@@ -43,6 +54,15 @@ function readAttributionCookie(): string | undefined {
   return undefined
 }
 
+/** sessionStorage can throw when the browser blocks site data. */
+function tabStorage() {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
 function PostHogPageView() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -55,12 +75,20 @@ function PostHogPageView() {
     if (url === lastPath.current) return
     lastPath.current = url
 
+    // No page view and no landing page for the human check. It only keeps
+    // where the visitor came from for the page behind it.
+    if (pathname === HUMAN_CHECK_PATH) {
+      keepArrivalReferrer(tabStorage(), document.referrer, window.location.origin)
+      return
+    }
+
     const pageUrl = window.location.href
-    const attribution = rememberVisit(pageUrl, document.referrer, readAttributionCookie())
+    const referrer = arrivalReferrer(tabStorage(), document.referrer, window.location.origin)
+    const attribution = rememberVisit(pageUrl, referrer, readAttributionCookie())
     document.cookie =
       cookieHeaderValue(attribution) + (window.location.protocol === "https:" ? "; Secure" : "")
     const properties = attributionProperties(attribution)
-    const googleSignals = googleClickSignals(pageUrl, document.referrer)
+    const googleSignals = googleClickSignals(pageUrl, referrer)
 
     posthogClient.capture('$pageview', {
       $current_url: pageUrl,

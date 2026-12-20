@@ -5,6 +5,7 @@ import {
   type ClassifiedVisit,
   type ReferralChannel,
 } from "@/lib/referral-channel";
+import { HUMAN_CHECK_PATH } from "@/lib/human-check";
 
 export const ATTRIBUTION_COOKIE = "omentir_ft";
 
@@ -141,6 +142,48 @@ export function attributionFromCookieHeader(header: string | null | undefined): 
 export function rememberVisit(pageUrl: string, referrer: string, existingRaw?: string | null): StoredAttribution {
   const current = classifyVisit(pageUrl, referrer);
   return mergeAttribution(parseStoredAttribution(existingRaw), current);
+}
+
+/**
+ * A first visit passes through the human check before the page it asked for,
+ * so that page's browser referrer is the check page, not the site the visitor
+ * came from. The check page keeps the real referrer in the tab's
+ * sessionStorage and the page behind it reads it back, so a visit from Google
+ * is still credited to Google.
+ */
+const ARRIVAL_REFERRER_KEY = "omentir_arrival_referrer";
+
+type ReferrerStore = Pick<Storage, "getItem" | "setItem">;
+
+function isHumanCheckUrl(url: string, origin: string) {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === origin && parsed.pathname === HUMAN_CHECK_PATH;
+  } catch {
+    return false;
+  }
+}
+
+/** On the check page: keep the referrer the visitor arrived with. */
+export function keepArrivalReferrer(store: ReferrerStore | null, referrer: string, origin: string) {
+  // A repeat of the check has the check page as its referrer, which says
+  // nothing about where the visitor came from.
+  if (!store || isHumanCheckUrl(referrer, origin)) return;
+  try {
+    store.setItem(ARRIVAL_REFERRER_KEY, referrer);
+  } catch {
+    // Storage is full or blocked. The visit is then counted as direct.
+  }
+}
+
+/** On every other page: the referrer to credit this page load to. */
+export function arrivalReferrer(store: ReferrerStore | null, referrer: string, origin: string) {
+  if (!isHumanCheckUrl(referrer, origin)) return referrer;
+  try {
+    return store?.getItem(ARRIVAL_REFERRER_KEY) ?? "";
+  } catch {
+    return "";
+  }
 }
 
 export function attributionMetadata(value: StoredAttribution | null): Record<string, string> {

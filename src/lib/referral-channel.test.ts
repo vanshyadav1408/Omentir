@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { aiNameFromReferrer, classifyVisit, googleClickSignals } from "./referral-channel";
-import { mergeAttribution, parseStoredAttribution, rememberVisit } from "./referral-attribution";
+import {
+  arrivalReferrer,
+  keepArrivalReferrer,
+  mergeAttribution,
+  parseStoredAttribution,
+  rememberVisit,
+} from "./referral-attribution";
 import { revenueFromWhopPayment } from "./posthog-server";
 
 describe("classifyVisit", () => {
@@ -141,6 +147,72 @@ describe("mergeAttribution", () => {
   test("rejects a cookie that is not attribution JSON so a forged cookie cannot invent a channel", () => {
     expect(parseStoredAttribution("not-json")).toBeNull();
     expect(parseStoredAttribution(encodeURIComponent(JSON.stringify({ channel: "bot" })))).toBeNull();
+  });
+});
+
+describe("arrival referrer across the human check", () => {
+  const ORIGIN = "https://omentir.com";
+  const CHECK_URL = "https://omentir.com/human-check?next=%2Fpricing";
+
+  function fakeTabStorage() {
+    const values = new Map<string, string>();
+    return {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+    };
+  }
+
+  test("credits a Google visit to Google and its real landing page, though the page behind the check only sees the check as referrer", () => {
+    const tab = fakeTabStorage();
+    keepArrivalReferrer(tab, "https://www.google.com/", ORIGIN);
+    const referrer = arrivalReferrer(tab, CHECK_URL, ORIGIN);
+    expect(referrer).toBe("https://www.google.com/");
+    expect(rememberVisit("https://omentir.com/pricing", referrer)).toMatchObject({
+      channel: "organic_search",
+      referring_domain: "google.com",
+      landing_path: "/pricing",
+      initial_landing_path: "/pricing",
+    });
+    expect(googleClickSignals("https://omentir.com/pricing", referrer)).toEqual({ google_click: "true" });
+  });
+
+  test("does not credit a later typed-in visit to the Google visit that came before it in the same tab", () => {
+    const tab = fakeTabStorage();
+    keepArrivalReferrer(tab, "https://www.google.com/", ORIGIN);
+    keepArrivalReferrer(tab, "", ORIGIN);
+    expect(arrivalReferrer(tab, CHECK_URL, ORIGIN)).toBe("");
+  });
+
+  test("keeps the real source when the check runs twice, because the second run only sees the check page as referrer", () => {
+    const tab = fakeTabStorage();
+    keepArrivalReferrer(tab, "https://chatgpt.com/", ORIGIN);
+    keepArrivalReferrer(tab, CHECK_URL, ORIGIN);
+    expect(arrivalReferrer(tab, CHECK_URL, ORIGIN)).toBe("https://chatgpt.com/");
+  });
+
+  test("leaves page loads that did not come through the check alone, so a stored source never overrides the browser's own referrer", () => {
+    const tab = fakeTabStorage();
+    keepArrivalReferrer(tab, "https://www.google.com/", ORIGIN);
+    expect(arrivalReferrer(tab, "https://chatgpt.com/", ORIGIN)).toBe("https://chatgpt.com/");
+    expect(arrivalReferrer(tab, "https://omentir.com/pricing", ORIGIN)).toBe("https://omentir.com/pricing");
+    expect(arrivalReferrer(tab, "", ORIGIN)).toBe("");
+    // Another site's own /human-check page is an ordinary referrer.
+    expect(arrivalReferrer(tab, "https://example.com/human-check", ORIGIN)).toBe("https://example.com/human-check");
+  });
+
+  test("counts the visit as direct instead of breaking the page when the browser blocks storage", () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    expect(() => keepArrivalReferrer(blocked, "https://www.google.com/", ORIGIN)).not.toThrow();
+    expect(arrivalReferrer(blocked, CHECK_URL, ORIGIN)).toBe("");
+    expect(() => keepArrivalReferrer(null, "https://www.google.com/", ORIGIN)).not.toThrow();
+    expect(arrivalReferrer(null, CHECK_URL, ORIGIN)).toBe("");
   });
 });
 
