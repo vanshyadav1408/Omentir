@@ -2,6 +2,7 @@ import "server-only";
 
 import type { StatsPropertyFilter } from "./posthog-query";
 
+import { HUMAN_CHECK_PATH } from "@/lib/human-check";
 import { STATS_TIMEZONE, type StatsInterval } from "@/lib/stats-periods";
 
 // HogQL for stats.omentir.com. Dashboard filters use the expressions below;
@@ -18,6 +19,44 @@ const PREV = `${F} - toIntervalSecond(dateDiff('second', ${F}, ${T}))`;
 const LOOKBACK = "INTERVAL 90 DAY";
 // Dev servers, the tunnel and Sanity also send pageviews; only the live site counts.
 export const LIVE_SITE = "properties.$host IN ('omentir.com', 'www.omentir.com')";
+
+// The human check is a stop on the way to a page, not a visit. It sent page
+// views of its own on 2026-12-20, and sessions from that day begin on it: they
+// are shown under the page the visitor asked for.
+const NOT_CHECK_PAGE = `ifNull(toString(properties.$pathname), '') != '${HUMAN_CHECK_PATH}'`;
+const ENTRY_PAGE = `if(
+    session.$entry_pathname = '${HUMAN_CHECK_PATH}',
+    coalesce(nullIf(cutQueryStringAndFragment(decodeURLComponent(extractURLParameter(toString(session.$entry_current_url), 'next'))), ''), '/'),
+    toString(session.$entry_pathname)
+  )`;
+
+// Automated browsers are not visitors. Two tells, checked on 90 days of visits
+// (2026-12-20): they hid about half of all "visitors" and nobody who signed up.
+// 1. The window is as large as the whole screen, so it has no toolbar.
+// 2. One exact setup is shared by ten or more desktop visitors, and at most 1
+//    in 20 of them opened a second page or clicked. Phones are left out: real
+//    phones of one model match each other exactly.
+const SETUP = `concat(${["$os", "$browser", "$browser_version", "$screen_width", "$screen_height", "$viewport_width", "$viewport_height", "$timezone"]
+  .map((name) => `ifNull(toString(properties.${name}), '')`)
+  .join(", '|', ")})`;
+const FLEET_SETUPS = `SELECT setup
+      FROM (
+        SELECT ${SETUP} AS setup, person_id, count() AS events
+        FROM events
+        WHERE event IN ('$pageview', '$autocapture')
+          AND ${LIVE_SITE}
+          AND ${NOT_CHECK_PAGE}
+          AND properties.$device_type = 'Desktop'
+          AND timestamp >= least(${PREV}, ${T} - ${LOOKBACK})
+        GROUP BY setup, person_id
+      )
+      GROUP BY setup
+      HAVING count() >= 10 AND countIf(events > 1) * 20 <= count()`;
+const PEOPLE = `${NOT_CHECK_PAGE}
+    AND NOT ifNull(toFloat(properties.$viewport_width) > 0 AND toFloat(properties.$viewport_width) = toFloat(properties.$screen_width) AND toFloat(properties.$viewport_height) = toFloat(properties.$screen_height), 0)
+    AND ${SETUP} NOT IN (
+      ${FLEET_SETUPS}
+    )`;
 
 export const CHANNEL = `coalesce(
     nullIf(toString(properties.channel_name), ''),
@@ -41,7 +80,7 @@ const WEB_BINDINGS: [expr: string, key: string][] = [
   ["properties.utm_campaign", "utm_campaign"],
   ["properties.$host", "$host"],
   ["properties.$pathname", "$pathname"],
-  ["session.$entry_pathname", "$entry_pathname"],
+  [ENTRY_PAGE, "$entry_pathname"],
   ["properties.$geoip_country_name", "$geoip_country_name"],
   ["properties.$geoip_subdivision_1_name", "$geoip_subdivision_1_name"],
   ["properties.$geoip_city_name", "$geoip_city_name"],
@@ -66,7 +105,7 @@ function propertyFilters(filters: StatsPropertyFilter[], bindings: [string, stri
 }
 
 function webFilters(filters: StatsPropertyFilter[]) {
-  return propertyFilters(filters, WEB_BINDINGS);
+  return `${propertyFilters(filters, WEB_BINDINGS)} AND ${PEOPLE}`;
 }
 
 /** Bucket key in dashboard time, matching bucketKey() in stats-periods.ts. */
@@ -174,7 +213,7 @@ export const BREAKDOWNS = {
   pages: [
     { value: "properties.$host" },
     { value: "properties.$pathname" },
-    { value: "session.$entry_pathname" },
+    { value: ENTRY_PAGE },
   ],
   location: [
     { value: "properties.$geoip_country_name", label: "properties.$geoip_country_code" },
