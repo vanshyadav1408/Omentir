@@ -36,7 +36,7 @@ export function ContentReveal({
 // menu, the status line, the 4-column stats, and the footer with View and Edit.
 function OutreachCardSkeleton() {
   return (
-    <li className="m3-card m3-card-elevated m3-card-lg min-w-0 px-4 pb-5 pt-5 sm:px-6">
+    <li className="m3-card m3-card-elevated m3-card-lg min-w-0 p-3.5 sm:p-[18px]">
       <div className="flex items-center justify-between gap-3 md:items-start">
         <div className="flex min-w-0 items-center gap-2">
           <Skeleton className="h-5 w-56 max-w-full" />
@@ -48,7 +48,7 @@ function OutreachCardSkeleton() {
         </div>
       </div>
       <Skeleton className="mt-3 h-5 w-[28rem] max-w-full" />
-      <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-y-5 tabular-nums sm:grid-cols-4 sm:divide-x sm:divide-[var(--site-border)] sm:[&>div+div]:pl-5">
         {/* Each bar sits in a box the height of the text it stands for. */}
         {[0, 1, 2, 3].map((item) => (
           <div key={item}>
@@ -62,7 +62,7 @@ function OutreachCardSkeleton() {
           </div>
         ))}
       </div>
-      <div className="mt-5 flex flex-col items-start justify-between gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:items-center">
+      <div className="mt-4 flex flex-col items-start justify-between gap-3 border-t border-[var(--site-border)] pt-3 sm:flex-row sm:items-center">
         <Skeleton className="h-4 w-72 max-w-full" />
         <div className="flex w-full items-stretch gap-2 sm:w-auto">
           <Skeleton className="h-7 flex-1 rounded-full sm:w-[75px] sm:flex-none" />
@@ -94,20 +94,20 @@ export function OutreachListSkeleton({ label }: { label: string }) {
 export function LeadsTableSkeleton() {
   return (
     <div
-      className="skeleton-static grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(22rem,2fr)_minmax(0,3fr)]"
+      className="skeleton-static grid min-h-0 flex-1 grid-cols-1 md:grid-cols-2 lg:grid-cols-[minmax(20rem,2fr)_minmax(0,3fr)]"
       aria-label="Loading leads"
       role="status"
     >
       <div className="flex min-h-0 flex-col md:border-r md:border-zinc-200">
-        <div className="m3-table-grid-header hidden shrink-0 grid-cols-[40px_minmax(0,1fr)] items-center gap-3 md:grid">
+        <div className="m3-table-grid-header hidden shrink-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-3 md:grid">
           <Skeleton className="h-3.5 w-3.5" />
           <Skeleton className="h-3 w-16" />
         </div>
         <div className="m3-table-grid min-h-0 flex-1 overflow-hidden">
           {[0, 1, 2, 3, 4, 5, 6].map((row) => (
-            <div key={row} className="m3-table-grid-row grid grid-cols-[40px_minmax(0,1fr)] items-center gap-3">
+            <div key={row} className="m3-table-grid-row grid grid-cols-[24px_minmax(0,1fr)] items-center gap-3">
               <Skeleton className="h-3.5 w-3.5" />
-              <div className="flex items-center gap-3 py-1">
+              <div className="flex items-center gap-3 py-2">
                 <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
                 <div className="min-w-0 flex-1">
                   <Skeleton className="h-3.5 w-32" />
@@ -160,18 +160,16 @@ export function MessagesInboxSkeleton() {
           </span>
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">
-          {/* Line heights as measured on a loaded row: 12px name, 11px
-              headline, 12px preview, beside the 40px avatar. */}
           {[0, 1, 2, 3, 4, 5, 6].map((item) => (
-            <div key={item} className="flex items-start gap-3 border-b border-zinc-100 px-4 py-3.5">
+            <div key={item} className="flex items-start gap-2.5 border-b border-[var(--site-border)] px-3.5 py-3.5">
               <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <Skeleton className="h-3 w-32" />
                   <Skeleton className="h-3 w-8" />
                 </div>
-                <Skeleton className="h-[11px] w-40" />
-                <Skeleton className="mt-1 h-3 w-48 max-w-full" />
+                <Skeleton className="mt-1.5 h-3 w-40" />
+                <Skeleton className="mt-2 h-3.5 w-48 max-w-full" />
               </div>
             </div>
           ))}
@@ -359,12 +357,10 @@ function SectionHeaderSkeleton({
 function TabRowSkeleton({
   tabs,
   className,
-  tabClassName,
   count,
 }: {
   tabs: string[];
   className: string;
-  tabClassName: string;
   count?: boolean;
 }) {
   return (
@@ -374,11 +370,11 @@ function TabRowSkeleton({
           key={label}
           type="button"
           tabIndex={-1}
-          className={`${tabClassName} ${index === 0 ? "text-zinc-950" : "text-zinc-600"}`}
+          aria-pressed={index === 0}
+          className="app-tab rounded-none flex items-center gap-1.5"
         >
           {label}
           {count ? <Skeleton className="h-[11px] w-5 rounded-full" /> : null}
-          {index === 0 ? <span className="absolute inset-x-0 -bottom-px h-0.5 bg-zinc-950" /> : null}
         </button>
       ))}
     </div>
@@ -421,10 +417,10 @@ export function ReplySkeletonRows() {
   );
 }
 
-function OverviewStatCard({ label, caption }: { label: string; caption?: boolean }) {
+function OverviewStatCard({ children, caption }: { children: ReactNode; caption?: boolean }) {
   return (
     <div className="m3-card m3-card-outlined p-4">
-      <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">{label}</p>
+      <p className="overview-stat-label">{children}</p>
       <Skeleton className="mt-2 h-8 w-16" />
       {caption ? (
         <p className="mt-1 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">Last 30 days</p>
@@ -452,8 +448,11 @@ export function OverviewPageSkeleton() {
   return (
     <div className="relative flex h-full min-h-0 flex-col" role="status" aria-label="Loading overview">
       <div className="app-x min-h-0 flex-1 overflow-hidden pb-6">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 pt-8">
-          <Skeleton className="h-4 w-28" />
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 pt-3 md:pt-6">
+          <div>
+            <h1 className="sr-only md:not-sr-only">Overview</h1>
+            <Skeleton className="h-[18px] w-28 md:mt-1" />
+          </div>
           <div className="flex items-center gap-2">
             <div className="app-seg" aria-hidden="true">
               {["7d", "30d", "3m", "MTD"].map((label) => (
@@ -462,16 +461,31 @@ export function OverviewPageSkeleton() {
                 </button>
               ))}
             </div>
-            <span className="m3-btn m3-btn-filled hidden h-8 px-2.5 text-xs sm:inline-flex">New agent</span>
+            <span className="m3-btn m3-btn-filled fixed right-3 top-3 z-[92] h-8 gap-1 px-2.5 text-xs md:static md:z-auto">
+              <span aria-hidden="true">+</span>
+              New agent
+            </span>
           </div>
         </div>
 
-        <div className="mt-6 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <OverviewStatCard label="Hot opportunities" />
-          <OverviewStatCard label="Invitations sent" caption />
-          <OverviewStatCard label="Messages sent" caption />
+        <div className="overview-stats mt-6 grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
+          <OverviewStatCard>
+            <span aria-hidden="true" className="material-symbols-outlined ms-size-20 text-[var(--tone-amber)]">local_fire_department</span>
+            Hot opportunities
+          </OverviewStatCard>
+          <OverviewStatCard caption>
+            <span aria-hidden="true" className="material-symbols-outlined ms-size-20 text-[var(--site-primary-hover)]">person_add</span>
+            Invitations sent
+          </OverviewStatCard>
+          <OverviewStatCard caption>
+            <span aria-hidden="true" className="material-symbols-outlined ms-size-20 text-[var(--tone-violet)]">forum</span>
+            Messages sent
+          </OverviewStatCard>
           <div className="m3-card m3-card-outlined p-4">
-            <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">Pipeline</p>
+            <p className="overview-stat-label">
+              <span aria-hidden="true" className="material-symbols-outlined ms-size-20 text-[var(--tone-green)]">monitoring</span>
+              Pipeline
+            </p>
             <Skeleton className="mt-2 h-8 w-24" />
           </div>
         </div>
@@ -489,10 +503,10 @@ export function OverviewPageSkeleton() {
         {/* Static in the view, so it is the real card here too. */}
         <Link
           href="/api-keys"
-          className="m3-card m3-card-outlined m3-state-layer mt-5 flex min-w-0 items-center gap-3 px-4 py-3 sm:px-5"
+          className="m3-card m3-card-outlined m3-state-layer mt-5 flex min-w-0 items-center gap-2.5 px-3.5 py-3 sm:px-5"
         >
           <span
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--google-primary-container)] text-[var(--site-primary-hover)]"
             aria-hidden="true"
           >
             <span className="material-symbols-outlined text-[20px]">smart_toy</span>
@@ -555,7 +569,7 @@ export function LeadsPageSkeleton() {
         <SearchFieldSkeleton placeholder="Search leads" className="w-56" />
       </PageHeaderSkeleton>
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="relative z-10 -mb-px flex min-w-0 shrink-0 items-end gap-1 overflow-hidden px-2">
+        <div className="relative z-10 -mb-px flex min-w-0 shrink-0 items-end gap-1 overflow-hidden px-3 pt-2 md:pt-0">
           <div className="flex shrink-0 items-center rounded-t-lg border border-zinc-200 border-b-transparent bg-white text-zinc-950">
             {/* A button, as in the view: the app's button density rules set its height. */}
             <button type="button" tabIndex={-1} className="py-2 pl-3.5 pr-3.5 text-[13px] font-semibold">
@@ -582,7 +596,6 @@ function MessageTabsSkeleton() {
       tabs={MESSAGE_TABS}
       count
       className="flex shrink-0 items-center gap-6 overflow-hidden border-b border-zinc-200 pt-4 md:pt-0"
-      tabClassName="relative -mb-px flex shrink-0 items-center gap-1.5 pb-2.5 text-[13px] font-semibold"
     />
   );
 }
@@ -660,7 +673,6 @@ function FormPageSkeleton({
           <TabRowSkeleton
             tabs={tabs}
             className="flex items-center gap-6 overflow-hidden border-b border-zinc-200 pt-4 md:pt-0"
-            tabClassName="relative -mb-px whitespace-nowrap pb-2.5 text-[14px] font-semibold"
           />
         </div>
       ) : null}
@@ -774,8 +786,7 @@ const SETUP_FIELDS = [
   ["Target locations", "e.g. United States"],
   ["Mandatory keywords", "e.g. B2B"],
 ];
-const SETUP_BUTTON_CLASS =
-  "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#ba3871] text-[13px] font-semibold text-white shadow-[0_12px_35px_rgba(255,255,255,0.12)]";
+const SETUP_BUTTON_CLASS = "m3-btn m3-btn-filled h-8";
 
 export function AgentSetupPageSkeleton({
   title,
@@ -807,15 +818,15 @@ export function AgentSetupPageSkeleton({
           >
             Cancel
           </Link>
-          <button type="button" tabIndex={-1} style={{ fontFamily: "var(--font-varta)" }} className={`${SETUP_BUTTON_CLASS} h-8 px-4`}>
+          <button type="button" tabIndex={-1} style={{ fontFamily: "var(--font-varta)" }} className={SETUP_BUTTON_CLASS}>
             <span className="translate-y-px leading-none">Continue</span>
           </button>
         </div>
       </div>
-      <div className="mt-4 mb-1.5 flex shrink-0 flex-nowrap items-center gap-3 overflow-hidden py-1 sm:mt-0 sm:mb-0 sm:flex-wrap sm:justify-center sm:gap-5">
+      <div className="mt-4 mb-1.5 flex shrink-0 flex-nowrap items-center justify-evenly gap-3 overflow-hidden py-1 sm:mt-0 sm:mb-0 sm:flex-wrap sm:justify-center sm:gap-5">
         {stepLabels.map((label, index) => (
           <div key={index} className="flex items-center gap-3 sm:gap-5">
-            <div className="flex shrink-0 items-center gap-2.5">
+            <div className="flex shrink-0 flex-col items-center gap-1 sm:flex-row sm:gap-2.5">
               <span
                 style={{ fontFamily: "var(--font-varta)" }}
                 className={`grid h-9 w-9 place-items-center rounded-full text-[14px] font-semibold ${
@@ -827,7 +838,7 @@ export function AgentSetupPageSkeleton({
               {label ? (
                 <span
                   style={{ fontFamily: "var(--font-varta)" }}
-                  className={`text-[15px] ${index === 0 ? "font-semibold text-zinc-900" : "text-zinc-400"}`}
+                  className={`max-sm:text-xs sm:text-[13px] ${index === 0 ? "font-semibold text-zinc-900" : "text-zinc-400"}`}
                 >
                   {label}
                 </span>
@@ -836,7 +847,7 @@ export function AgentSetupPageSkeleton({
               )}
             </div>
             {index < stepLabels.length - 1 ? (
-              <span className="relative h-0.5 w-8 shrink-0 overflow-hidden rounded-full bg-zinc-200 sm:h-[3px] sm:w-16" />
+              <span className="relative hidden h-[3px] w-4 shrink-0 overflow-hidden rounded-full bg-zinc-200 sm:block lg:w-16" />
             ) : null}
           </div>
         ))}
@@ -858,7 +869,7 @@ export function AgentSetupPageSkeleton({
                   type="button"
                   tabIndex={-1}
                   style={{ fontFamily: "var(--font-varta)" }}
-                  className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 self-start rounded-md bg-[#ba3871] px-3 text-[13px] font-semibold leading-none text-white shadow-[0_10px_25px_rgba(255,255,255,0.12)] sm:self-center"
+                  className="m3-btn m3-btn-outlined h-8 shrink-0 self-start sm:self-center"
                 >
                   <span className="translate-y-px">Fill with AI</span>
                 </button>
@@ -891,7 +902,7 @@ export function AgentSetupPageSkeleton({
             </div>
           )}
           <div className="mt-8 flex items-center justify-end gap-3 border-t border-zinc-100 pt-5">
-            <button type="button" tabIndex={-1} style={{ fontFamily: "var(--font-varta)" }} className={`${SETUP_BUTTON_CLASS} h-10 gap-1 px-5 leading-none`}>
+            <button type="button" tabIndex={-1} style={{ fontFamily: "var(--font-varta)" }} className={SETUP_BUTTON_CLASS}>
               <span className="translate-y-px leading-none">Continue</span>
             </button>
           </div>

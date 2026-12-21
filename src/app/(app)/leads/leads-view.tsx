@@ -101,7 +101,7 @@ function LeadContact({ lead }: { lead: LeadPreview }) {
           )}
           {lead.linkedInUrl ? <LinkedInProfileLink href={lead.linkedInUrl} /> : null}
         </div>
-        <div className="mt-1 truncate text-[12px] font-medium text-zinc-800">{lead.title || "-"}</div>
+        <div className="mt-1 truncate text-xs text-[var(--site-text-2)]">{lead.title || "-"}</div>
       </div>
     </div>
   );
@@ -617,7 +617,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
           tab's white fill erases the border segment beneath it. */}
       <div className="flex min-h-0 flex-1 flex-col">
         <div
-          className="skeleton-static relative z-10 -mb-px flex min-w-0 shrink-0 touch-pan-x items-end gap-1 overflow-x-auto px-2 thin-scroll-overlay"
+          className="skeleton-static relative z-10 -mb-px flex min-w-0 shrink-0 touch-pan-x items-end gap-1 overflow-x-auto px-3 pt-2 thin-scroll-overlay md:pt-0"
           onScroll={() => setDesktopGroupMenu(null)}
         >
           {[{ id: ALL_CONTACTS_TAB, name: "All contacts" }, ...loadedGroups]
@@ -714,9 +714,9 @@ export default function LeadsView({ groups }: LeadsViewProps) {
         {isInitialLoading ? (
           <LeadsTableSkeleton />
         ) : (
-          <ContentReveal key={leadPage.groupId} className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(22rem,2fr)_minmax(0,3fr)]">
+          <ContentReveal key={leadPage.groupId} className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-2 lg:grid-cols-[minmax(20rem,2fr)_minmax(0,3fr)]">
             <div className="flex min-h-0 min-w-0 flex-col md:border-r md:border-zinc-200">
-              <div className="m3-table-grid-header hidden shrink-0 grid-cols-[40px_minmax(0,1fr)] items-center gap-3 md:grid">
+              <div className="m3-table-grid-header hidden shrink-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-3 md:grid">
                 <span>
                   <input
                     type="checkbox"
@@ -753,8 +753,8 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                         key={lead.id}
                         aria-selected={isOpen}
                         onClick={() => selectLead(lead.id)}
-                        className={`m3-table-grid-row grid cursor-pointer grid-cols-[40px_minmax(0,1fr)] items-center gap-3 ${
-                          isOpen ? "bg-[#fff7fa]" : isChecked ? "bg-[#fff5f6]/40" : ""
+                        className={`m3-table-grid-row grid cursor-pointer grid-cols-[24px_minmax(0,1fr)] items-center gap-3 ${
+                          isOpen ? "app-row-selected" : isChecked ? "bg-[var(--site-card-2)]" : ""
                         }`}
                       >
                         <span>
@@ -766,7 +766,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                             className="h-3.5 w-3.5 cursor-pointer accent-[#e85e6b]"
                           />
                         </span>
-                        <div className="min-w-0 py-1">
+                        <div className="min-w-0 py-2">
                           <LeadContact lead={lead} />
                         </div>
                       </div>

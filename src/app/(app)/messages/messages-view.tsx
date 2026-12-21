@@ -798,9 +798,8 @@ export default function MessagesView({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`relative -mb-px flex cursor-pointer items-center gap-1.5 pb-2.5 text-[13px] font-semibold ${
-                active ? "text-zinc-950" : "text-zinc-600 hover:text-zinc-900"
-              }`}
+              aria-pressed={active}
+              className="app-tab rounded-none flex items-center gap-1.5"
             >
               {item.label}
               {/* Counts from half-loaded data read as real zeros, so they wait. */}
@@ -815,9 +814,6 @@ export default function MessagesView({
                   {counts[item.id]}
                 </span>
               )}
-              {active ? (
-                <span className="absolute inset-x-0 -bottom-px h-0.5 bg-zinc-950" />
-              ) : null}
             </button>
           );
         })}
@@ -887,10 +883,9 @@ export default function MessagesView({
                           setSelectedId(thread.id);
                           setIsMobileConversationOpen(true);
                         }}
-                        className={`flex w-full items-start gap-3 border-b border-zinc-100 px-4 py-3.5 text-left ${
-                          isActive
-                            ? "bg-[#fff5f6]/60 dark:bg-[var(--google-surface-high)]"
-                            : "hover:bg-zinc-50/70"
+                        aria-pressed={isActive}
+                        className={`flex w-full items-start gap-2.5 rounded-none border-b border-[var(--site-border)] px-3.5 py-3.5 text-left transition-colors ${
+                          isActive ? "app-row-selected" : "hover:bg-[var(--site-card-2)]"
                         }`}
                       >
                         <Avatar
@@ -912,11 +907,11 @@ export default function MessagesView({
                             </span>
                           </div>
                           {thread.profileHeadline ? (
-                            <div className="truncate text-[11px] font-medium text-zinc-700">
+                            <div className="truncate text-xs text-[var(--site-text-2)]">
                               {thread.profileHeadline}
                             </div>
                           ) : null}
-                          <div className="mt-1 truncate text-[12px] font-medium text-zinc-700">
+                          <div className="mt-1 truncate text-[13px] text-[var(--site-text)]">
                             {last
                               ? `${last.direction === "outbound" ? "You: " : ""}${messagePreview(last)}`
                               : "No messages yet"}
@@ -1051,10 +1046,10 @@ export default function MessagesView({
                                 />
                               ) : null}
                               <div
-                                className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-[13px] leading-5 shadow-sm sm:max-w-[75%] ${
+                                className={`max-w-[85%] rounded-2xl border px-3.5 py-2 text-[14px] leading-5 text-[var(--site-text)] sm:max-w-[75%] ${
                                   outbound
-                                    ? "rounded-tr-md border border-[#0a66c2] bg-white text-zinc-900"
-                                    : "rounded-tl-md border border-[#0a66c2] bg-white text-zinc-900"
+                                    ? "rounded-tr-md border-[var(--app-field-border)] bg-[var(--app-nav-active-bg)]"
+                                    : "rounded-tl-md border-[var(--site-border)] bg-[var(--site-card)]"
                                 }`}
                               >
                                 <MessageContent
@@ -1062,7 +1057,7 @@ export default function MessagesView({
                                   accountId={selected.kind === "linkedin" ? selected.accountId : undefined}
                                 />
                                 <div
-                                  className="mt-1 text-[10px] font-medium text-zinc-600"
+                                  className="mt-1 text-[11px] text-[var(--site-text-2)]"
                                   title={formatZonedDateTime(message.createdAt, timeZone)}
                                 >
                                   {timeAgo(message.createdAt)}

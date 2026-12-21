@@ -305,9 +305,10 @@ export default function OverviewView({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <div className="app-x min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-6">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 pt-8">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 pt-3 md:pt-6">
           <div className="min-w-0">
-            <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
+            <h1 className="sr-only md:not-sr-only">Overview</h1>
+            <p className="text-sm tabular-nums text-[var(--md-sys-color-on-surface-variant)] md:mt-1">
               {formatZonedDate(rangeStart, timeZone, { month: "short", day: "numeric" })}
               {" - "}
               {formatZonedDate(now, timeZone, { month: "short", day: "numeric" })}
@@ -326,15 +327,19 @@ export default function OverviewView({
                 </button>
               ))}
             </div>
-            <NewAgentButton className="m3-btn m3-btn-filled hidden h-8 cursor-pointer px-2.5 text-xs sm:inline-flex">
+            <NewAgentButton className="m3-btn m3-btn-filled fixed right-3 top-3 z-[92] h-8 cursor-pointer gap-1 px-2.5 text-xs md:static md:z-auto">
+              <span aria-hidden="true">+</span>
               New agent
             </NewAgentButton>
           </div>
         </div>
 
-        <div className="mt-6 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="overview-stats mt-6 grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="m3-card m3-card-outlined p-4">
-            <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">Hot opportunities</p>
+            <p className="overview-stat-label">
+              <span aria-hidden="true" className="material-symbols-outlined ms-size-20 text-[var(--tone-amber)]">local_fire_department</span>
+              Hot opportunities
+            </p>
             {dashboardLoading ? (
               <Skeleton className="mt-2 h-8 w-16" />
             ) : (
@@ -342,7 +347,10 @@ export default function OverviewView({
             )}
           </div>
           <div className="m3-card m3-card-outlined p-4">
-            <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">Invitations sent</p>
+            <p className="overview-stat-label">
+              <span aria-hidden="true" className="material-symbols-outlined ms-size-20 text-[var(--site-primary-hover)]">person_add</span>
+              Invitations sent
+            </p>
             {dashboardLoading ? (
               <Skeleton className="mt-2 h-8 w-16" />
             ) : (
@@ -351,7 +359,10 @@ export default function OverviewView({
             <p className="mt-1 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">{activeRange.caption}</p>
           </div>
           <div className="m3-card m3-card-outlined p-4">
-            <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">Messages sent</p>
+            <p className="overview-stat-label">
+              <span aria-hidden="true" className="material-symbols-outlined ms-size-20 text-[var(--tone-violet)]">forum</span>
+              Messages sent
+            </p>
             {dashboardLoading ? (
               <Skeleton className="mt-2 h-8 w-16" />
             ) : (
@@ -360,7 +371,10 @@ export default function OverviewView({
             <p className="mt-1 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">{activeRange.caption}</p>
           </div>
           <div className="m3-card m3-card-outlined p-4">
-            <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">Pipeline</p>
+            <p className="overview-stat-label">
+              <span aria-hidden="true" className="material-symbols-outlined ms-size-20 text-[var(--tone-green)]">monitoring</span>
+              Pipeline
+            </p>
             {pipelineGenerated !== undefined ? (
               dashboardLoading ? (
                 <Skeleton className="mt-2 h-8 w-24" />
@@ -378,7 +392,7 @@ export default function OverviewView({
               <button
                 type="button"
                 onClick={openDealModal}
-                className="mt-3 cursor-pointer text-left text-sm text-[var(--md-sys-color-on-surface-variant)] underline-offset-4 hover:text-[var(--md-sys-color-on-surface)] hover:underline"
+                className="mt-3 cursor-pointer text-left text-sm font-medium text-[var(--site-primary-hover)] underline-offset-4 hover:underline"
               >
                 Set deal size
               </button>
@@ -412,10 +426,10 @@ export default function OverviewView({
 
         <Link
           href="/api-keys"
-          className="m3-card m3-card-outlined m3-state-layer mt-5 flex min-w-0 items-center gap-3 px-4 py-3 sm:px-5"
+          className="m3-card m3-card-outlined m3-state-layer mt-5 flex min-w-0 items-center gap-2.5 px-3.5 py-3 sm:px-5"
         >
           <span
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--google-primary-container)] text-[var(--site-primary-hover)]"
             aria-hidden="true"
           >
             <span className="material-symbols-outlined text-[20px]">smart_toy</span>

@@ -375,12 +375,10 @@ export default function ApiKeysView({
                 key={label}
                 type="button"
                 onClick={() => setTab(label)}
-                className={`relative -mb-px cursor-pointer whitespace-nowrap pb-2.5 text-[14px] font-semibold transition-colors ${
-                  active ? "text-zinc-950" : "text-zinc-600 hover:text-zinc-900"
-                }`}
+                aria-pressed={active}
+                className="app-tab rounded-none"
               >
                 {label}
-                {active ? <span className="absolute inset-x-0 -bottom-px h-0.5 bg-zinc-950" /> : null}
               </button>
             );
           })}

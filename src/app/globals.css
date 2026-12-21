@@ -602,8 +602,8 @@ h6 {
 .app-compact:not(:has(.auth-shell)) .dashboard-shell h1.text-4xl:not(.hero-display):not(.hero-display-sentence),
 .app-compact:not(:has(.auth-shell)) .dashboard-shell h1[class~="sm:text-3xl"]:not(.hero-display):not(.hero-display-sentence),
 .app-compact:not(:has(.auth-shell)) .dashboard-shell h1[class~="sm:text-4xl"]:not(.hero-display):not(.hero-display-sentence) {
-  font-size: 1.25rem;
-  line-height: 1.5rem;
+  font-size: 1.5rem;
+  line-height: 1.875rem;
 }
 .app-compact:not(:has(.auth-shell)) .dashboard-shell .text-4xl {
   font-size: 1.5rem;
@@ -623,8 +623,8 @@ h6 {
 }
 .app-compact:not(:has(.auth-shell)) .dashboard-shell h2,
 .app-compact:not(:has(.auth-shell)) .dashboard-shell .text-xl {
-  font-size: 0.9375rem;
-  line-height: 1.25rem;
+  font-size: 1rem;
+  line-height: 1.375rem;
 }
 .app-compact:not(:has(.auth-shell)) .text-lg {
   font-size: 0.875rem;
@@ -2203,9 +2203,9 @@ html[data-theme="dark"] .recommended-badge {
   line-height: 1;
 }
 
-/* Mobile header inset helper (centers compact 40px controls in 56px app bar) */
+/* Center the 30px search field in the 56px app bar. */
 .m3-mobile-header-action {
-  top: 8px;
+  top: 13px;
 }
 @media (min-width: 768px) {
   .m3-mobile-header-action {
@@ -2215,6 +2215,11 @@ html[data-theme="dark"] .recommended-badge {
 
 /* Bottom sheets replace centered dialogs under 768px */
 @media (max-width: 767.98px) {
+  /* Cover the app bar and its portalled actions at z-index 92. */
+  :root:has(.dashboard-shell) :is(.m3-modal-scrim, .m3-dialog-scrim) {
+    z-index: 120;
+  }
+
   .m3-modal-scrim,
   .m3-dialog-scrim {
     display: flex !important;
@@ -6293,13 +6298,6 @@ html.dark .heatmap-tip {
   }
 }
 
-/* Metric picker: the date-range segmented control, with the picked metric
-   outlined in the bar colour. */
-.dashboard-shell .analysis-chart__seg button[aria-pressed="true"] {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--analysis-chart-accent);
-}
-
 .analysis-chart__total {
   font-size: 18px;
   font-weight: 600;
@@ -6651,12 +6649,11 @@ html.dark .font-semibold.text-black {
   font-weight: 500;
 }
 
-/* Sit next to 40px compact text fields. Compact/dashboard density otherwise
-   remaps every m3-btn to 28px, which leaves Create / AI Analyse short. */
+/* Buttons next to an outlined field match its 30px input and 1px borders. */
 .app-compact:not(:has(.auth-shell)) .m3-btn.m3-btn-field:not(.m3-btn--hero),
 .dashboard-shell .m3-btn.m3-btn-field {
-  height: var(--md-sys-text-field-height);
-  min-height: var(--md-sys-text-field-height);
+  height: 2rem;
+  min-height: 2rem;
   padding-inline: 0.75rem;
   font-size: 0.8125rem;
 }
@@ -6682,21 +6679,12 @@ html:has(.dashboard-shell) .m3-dialog-btn {
   border-radius: 6px;
 }
 
-.dashboard-shell.app-compact:not(:has(.auth-shell)) main :is(button, a, [role="button"], [type="button"], [type="submit"]):not([class*="rounded-full"]):not(.ms-icon-button):not([class~="w-8"]):not([class~="w-9"]):not([class~="w-10"]):not([class~="w-11"]):not([class~="w-12"]):not([class~="w-14"]):is(
-    [class~="px-3"],
-    [class~="px-3.5"],
-    [class~="px-4"],
-    [class~="px-5"]
-  ) {
-  padding-inline: 0.375rem;
-}
-
 .dashboard-shell .m3-card,
 .dashboard-shell .m3-card-lg,
 .dashboard-shell .m3-card-elevated,
 .dashboard-shell .m3-card-outlined,
 .dashboard-shell .m3-card-filled {
-  border-radius: 10px;
+  border-radius: var(--md-sys-shape-corner-large);
   border: 1px solid var(--google-border);
   box-shadow: none;
 }
@@ -6718,16 +6706,63 @@ html:has(.dashboard-shell) .m3-dialog-btn {
   border-bottom-right-radius: 12px;
 }
 
-.dashboard-shell aside .material-symbols-outlined,
-.dashboard-shell aside [aria-current="page"] .material-symbols-outlined,
-.dashboard-shell aside .material-symbols-outlined.ms-filled {
-  font-variation-settings: "FILL" 0, "wght" 300, "GRAD" 0, "opsz" 20;
+.dashboard-shell > aside [aria-current="page"] {
+  font-weight: 600;
+}
+
+.dashboard-shell > aside [aria-current="page"] .material-symbols-outlined {
+  color: var(--site-primary-hover);
 }
 
 /* App pages fill the panel with one small gutter. The old 1080px centered
    cap left wide empty bands left and right on bigger screens. */
 .dashboard-shell.app-compact:not(:has(.auth-shell)) .app-x {
-  padding-inline: 1.25rem;
+  padding-inline: clamp(0.875rem, 2vw, 1.75rem);
+}
+
+.dashboard-shell.app-compact .text-sm,
+.dashboard-shell.app-compact .text-\[13px\] {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.dashboard-shell.app-compact .text-xs {
+  font-size: 0.75rem;
+  line-height: 1.0625rem;
+}
+
+.dashboard-shell.app-compact .text-\[14px\] {
+  font-size: 0.875rem;
+}
+
+.dashboard-shell .app-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding-block: 6px 10px;
+  color: var(--site-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.dashboard-shell .app-tab:hover,
+.dashboard-shell .app-tab[aria-pressed="true"] {
+  color: var(--site-text);
+}
+
+.dashboard-shell .app-tab[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--site-primary);
+}
+
+.dashboard-shell .app-row-selected {
+  background-color: var(--google-primary-container);
+  box-shadow: inset 3px 0 var(--site-primary);
+}
+
+.dashboard-shell :is(.app-tab, .app-seg button, aside a, aside button):focus-visible {
+  outline: 2px solid var(--site-primary);
+  outline-offset: -2px;
 }
 
 .dashboard-shell .stat-value {
@@ -6736,6 +6771,48 @@ html:has(.dashboard-shell) .m3-dialog-btn {
   letter-spacing: -0.04em;
   line-height: 2rem;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-shell .overview-stats .m3-card {
+  container-type: inline-size;
+  padding: clamp(12px, 1.25vw, 16px);
+}
+
+.dashboard-shell .overview-stats .stat-value {
+  font-size: clamp(1.25rem, 17cqi, 2rem);
+}
+
+.dashboard-shell .overview-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--site-text-2);
+}
+
+@container (max-width: 150px) {
+  .dashboard-shell .overview-stat-label {
+    font-size: 12px;
+  }
+
+  .dashboard-shell .overview-stat-label .material-symbols-outlined {
+    font-size: 16px;
+  }
+}
+
+@container (max-width: 130px) {
+  .dashboard-shell .overview-stat-label .material-symbols-outlined {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) {
+  .dashboard-shell .overview-stats.grid {
+    gap: 12px;
+  }
 }
 
 .dashboard-shell .app-seg {
@@ -6744,30 +6821,38 @@ html:has(.dashboard-shell) .m3-dialog-btn {
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--google-border);
-  border-radius: 8px;
-  background: transparent;
+  border-radius: 11px;
+  background: var(--site-bg);
 }
 
-.dashboard-shell .app-seg button {
+.dashboard-shell main .app-seg button {
   height: 1.75rem;
   padding: 0 0.5rem;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--google-text-secondary);
   cursor: pointer;
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .dashboard-shell .app-seg button[aria-pressed="true"] {
-  background: var(--site-card-3);
-  color: var(--google-text-primary);
+  background: var(--app-nav-active-bg);
+  color: var(--app-nav-active-ink);
 }
 
 .dashboard-shell .app-seg button:hover:not([aria-pressed="true"]) {
+  background: var(--md-sys-state-hover);
   color: var(--google-text-primary);
+}
+
+@media (max-width: 360px) {
+  .dashboard-shell main .analysis-chart__seg button {
+    padding-inline: 5px;
+  }
 }
 
 .dashboard-shell .app-list-row {
@@ -6964,7 +7049,9 @@ html:has(.dashboard-shell) .m3-dialog-btn {
 /* html prefix outranks the `html.dark .analysis-chart` sunk-panel fill. */
 html .dashboard-shell .analysis-chart,
 html .dashboard-shell .analysis-chart.rounded-xl {
+  position: relative;
   background-color: transparent !important;
+  --analysis-chart-accent: var(--site-primary);
 }
 
 .dashboard-shell .section-title {
@@ -7713,29 +7800,21 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   border-radius: 16px !important;
 }
 
-/* ── App: Calendly-style dashboard ─────────────────────────────────────────
-   Measured from calendly.com/app (2026-09-30). Light: canvas #f8f9f9 with
-   the sidebar sitting on it, content in white panels with 16px corners, ink
-   #0b0d0f, secondary #545f69, hairlines #e4e6e9, the selected nav item a
-   #d5e8fe pill with #1e5ea7 ink, 12px control corners. Dark keeps the same
-   structure on near-black blue-greys.
-   :root:has() rather than .dashboard-shell so portalled menus, dialogs and
-   toasts match the app. The marketing site keeps its own palette. */
+/* App palette on the root so portalled menus, dialogs and toasts match. */
 :root:has(.dashboard-shell) {
-  --site-bg: #0b1220;
-  --site-card: #111a2b;
-  --site-card-2: #172236;
-  --site-card-3: #1e2b42;
-  --site-card-4: #27364f;
-  --site-text: #edf2fa;
-  --site-sidebar: var(--site-bg);
-  --site-border: #24324a;
-  --site-text-2: #a6b3c7;
-  --site-text-3: #75849b;
-  --app-field-border: #33425c;
-  --app-field-border-focus: #75849b;
-  --app-nav-active-bg: #1a3157;
-  --app-nav-active-ink: #cfe0ff;
+  --site-bg: #090f1c;
+  --site-card: #141e31;
+  --site-card-2: #1a2840;
+  --site-card-3: #22324c;
+  --site-border: #283752;
+  --site-text-2: #abbad1;
+  --site-text-3: #8c9db8;
+  --ink-soft: var(--site-text-2);
+  --ink-faint: var(--site-text-3);
+  --app-field-border: #394b69;
+  --app-field-border-focus: var(--site-primary);
+  --app-nav-active-bg: #1d355c;
+  --app-nav-active-ink: #dceaff;
   --md-sys-color-field-outline: var(--app-field-border);
   --md-sys-color-field-outline-hover: #4b5b76;
 }
@@ -7754,17 +7833,15 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   --md-sys-shape-corner-extra-large: 22px;
 }
 
-/* Sidebar sits on the canvas with no edge; the content floats beside it in
-   a white panel. The global `html.dark aside` rule paints asides from
-   --google-surface, so the tone goes through it. */
+/* The main panel picks up a little of the homepage's blue sky at the top. */
 :root .dashboard-shell > aside {
-  --google-surface: var(--site-sidebar, var(--site-bg));
+  --google-surface: var(--site-bg);
   background-color: var(--google-surface);
   border-right: 0;
 }
 
-:root .dashboard-shell {
-  background-color: var(--site-bg);
+:root .dashboard-shell > main > section {
+  background: radial-gradient(ellipse 85% 360px at 72% 0%, rgb(40 84 149 / 0.15), transparent), #0e1626;
 }
 
 @media (min-width: 768px) {
@@ -7775,15 +7852,14 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   :root .dashboard-shell > main > section {
     overflow: hidden;
     border-radius: 22px;
-    background-color: var(--site-card);
+    box-shadow: inset 0 0 0 1px rgb(160 191 240 / 0.09);
   }
 }
 
-/* Page titles in the display face, like the reference's 18px headers. */
 :root:has(.dashboard-shell) .dashboard-shell main h1 {
   font-family: var(--font-cal-display);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: 600;
+  letter-spacing: -0.025em;
 }
 
 /* Controls are pills in the app too, like the site. Same selector list as
@@ -7819,7 +7895,17 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   border-radius: 9999px !important;
 }
 
-/* Buttons: 13px regular, like Cursor's 28px controls. */
+/* Align primary actions with the search fields and date picker. */
+body.app-compact:has(.dashboard-shell) .m3-btn.h-8:not(.m3-btn-field) {
+  height: 2rem;
+  min-height: 2rem;
+}
+
+:root:has(.dashboard-shell) .m3-btn-filled:hover:not(:disabled) {
+  background-color: var(--site-primary-hover) !important;
+  opacity: 1;
+}
+
 body.app-compact:has(.dashboard-shell) .m3-btn:not(.m3-btn--hero):not(.m3-btn-field):not(.m3-btn-pair *),
 :root .dashboard-shell .m3-btn:not(.m3-btn-field),
 :root:has(.dashboard-shell) .m3-dialog-btn {

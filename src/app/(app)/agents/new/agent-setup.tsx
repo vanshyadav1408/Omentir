@@ -268,13 +268,14 @@ function MultiValueField({
   })();
 
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-1 gap-2">
       {values.map((value) => (
         <input key={value} type="hidden" name={name} value={value} />
       ))}
       {/* Suggestions anchor to the input only, not below selected value pills. */}
       <div className="relative">
         <TextField
+          className="[&_label]:whitespace-normal!"
           label={label}
           name={`${name}Draft`}
           value={draft}
@@ -1376,7 +1377,7 @@ export default function AgentSetup({
               onClick={applyDraft}
               disabled={drafting}
               style={{ fontFamily: "var(--font-varta)" }}
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 self-start rounded-md bg-[#ba3871] px-3 text-[13px] font-semibold leading-none text-white shadow-[0_10px_25px_rgba(255,255,255,0.12)] transition hover:brightness-[0.98] disabled:cursor-not-allowed disabled:opacity-60 sm:self-center"
+              className="m3-btn m3-btn-outlined h-8 shrink-0 self-start disabled:cursor-not-allowed disabled:opacity-60 sm:self-center"
             >
               <span className="translate-y-px">{drafting ? "Filling..." : "Fill with AI"}</span>
             </button>
@@ -2926,7 +2927,7 @@ export default function AgentSetup({
                 type="submit"
                 disabled={pending || discovering}
                 style={{ fontFamily: "var(--font-varta)" }}
-                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#ba3871] px-4 text-[13px] font-semibold text-white shadow-[0_12px_35px_rgba(255,255,255,0.12)] transition hover:brightness-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+                className="m3-btn m3-btn-filled h-8 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span className="translate-y-px leading-none">{discovering
                   ? leadsOnly
@@ -2959,7 +2960,7 @@ export default function AgentSetup({
       )}
 
       {/* Step indicator */}
-      <div className={"flex shrink-0 flex-nowrap items-center gap-3 overflow-x-auto py-1 sm:flex-wrap sm:justify-center sm:gap-5 " + (setupMode ? "mt-5" : "mt-4 mb-1.5 sm:mt-0 sm:mb-0")}>
+      <div className={"flex shrink-0 flex-nowrap items-center justify-evenly gap-3 overflow-x-auto py-1 sm:flex-wrap sm:justify-center sm:gap-5 " + (setupMode ? "mt-5" : "mt-4 mb-1.5 sm:mt-0 sm:mb-0")}>
         {steps.map(([key, number, title], index) => {
           const active = index === displayStepIndex;
           const isPast = index < displayStepIndex;
@@ -2976,7 +2977,7 @@ export default function AgentSetup({
                   if (!discovering && !locked) setStep(key);
                 }}
                 disabled={discovering || locked}
-                className="flex shrink-0 cursor-pointer items-center gap-2.5 disabled:cursor-not-allowed"
+                className="flex shrink-0 cursor-pointer flex-col items-center gap-1 disabled:cursor-not-allowed sm:flex-row sm:gap-2.5"
               >
                 <span
                   style={{ fontFamily: "var(--font-varta)" }}
@@ -2992,7 +2993,7 @@ export default function AgentSetup({
                 <span
                   style={{ fontFamily: "var(--font-varta)" }}
                   className={
-                    "text-[15px] transition-colors duration-300 delay-500 " +
+                    "transition-colors duration-300 delay-500 max-sm:text-xs sm:text-[13px] " +
                     (active
                       ? "font-semibold text-zinc-900"
                       : filled
@@ -3004,7 +3005,7 @@ export default function AgentSetup({
                 </span>
               </button>
               {index < steps.length - 1 ? (
-                <span className="relative h-0.5 w-8 shrink-0 overflow-hidden rounded-full bg-zinc-200 sm:h-[3px] sm:w-16">
+                <span className="relative hidden h-[3px] w-4 shrink-0 overflow-hidden rounded-full bg-zinc-200 sm:block lg:w-16">
                   <span
                     className={
                       "absolute inset-y-0 left-0 rounded-full bg-[#ba3871] transition-[width] duration-700 ease-out " +
@@ -3031,7 +3032,7 @@ export default function AgentSetup({
                 onClick={() => setStep(previousStep(step))}
                 disabled={discovering}
                 style={{ fontFamily: "var(--font-varta)" }}
-                className="flex h-10 cursor-pointer items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white px-4 text-[13px] font-medium leading-none text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
+                className="m3-btn m3-btn-outlined h-8 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 Back
               </button>
@@ -3040,7 +3041,7 @@ export default function AgentSetup({
               type="submit"
               disabled={pending || discovering}
               style={{ fontFamily: "var(--font-varta)" }}
-              className="inline-flex h-10 cursor-pointer items-center justify-center gap-1 rounded-md bg-[#ba3871] px-5 text-[13px] font-semibold leading-none text-white shadow-[0_12px_35px_rgba(255,255,255,0.12)] transition hover:brightness-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+              className="m3-btn m3-btn-filled h-8 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span className="translate-y-px leading-none">{discovering
                 ? leadsOnly

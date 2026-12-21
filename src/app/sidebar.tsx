@@ -16,10 +16,9 @@ const primaryNav = [
 ];
 const STORAGE_KEY = "omentir-sidebar-collapsed";
 
-/* 40px row; outline icons. Hover is a faint plate; the selected item is a
-   pale blue pill with blue ink (--app-nav-active-*, set in globals.css). */
+/* The current page uses the blue selection colors shared with the date picker. */
 const navBase =
-  "flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-[14px] font-normal transition-colors duration-150";
+  "flex min-h-10 items-center gap-2.5 rounded-xl px-3 py-2 text-[14px] font-normal transition-colors duration-150";
 const navActive =
   "bg-[var(--app-nav-active-bg)] text-[var(--app-nav-active-ink)]";
 const navIdle =
@@ -29,10 +28,10 @@ const navIdle =
    aside width animates, so nothing jumps. The 64px rail leaves exactly a
    40px square row, which becomes the collapsed hover/active plate. */
 const desktopNavBase =
-  "flex min-h-10 items-center gap-3 overflow-hidden rounded-lg px-[10px] py-2 text-[14px] font-normal transition-colors duration-150";
+  "flex min-h-10 items-center gap-2.5 overflow-hidden rounded-xl px-[10px] py-2 text-[14px] font-normal transition-colors duration-150";
 
 const collapseBtnClass =
-  "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-[var(--md-sys-color-on-surface-variant)]";
+  "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--site-card-2)] hover:text-[var(--site-text)]";
 
 function navClassName(active: boolean) {
   return `${navBase} ${active ? navActive : navIdle}`;
@@ -253,7 +252,7 @@ export default function Sidebar({
               menu
             </span>
           </button>
-          <span className="text-[15px] font-medium leading-none tracking-tight text-[var(--md-sys-color-on-surface)]">
+          <span className="text-[1rem] font-semibold leading-none tracking-tight text-[var(--md-sys-color-on-surface)]">
             {pageTitle}
           </span>
         </div>
@@ -263,7 +262,7 @@ export default function Sidebar({
           When closed, CSS sets pointer-events:none + visibility:hidden so it
           cannot steal dashboard clicks (a prior bug when only opacity was 0). */}
       <div
-        className={`m3-drawer-scrim fixed inset-0 z-[95] bg-black/40 md:hidden ${
+        className={`m3-drawer-scrim fixed inset-0 z-[95] bg-[#030916]/60 md:hidden ${
           mobileOpen ? "m3-drawer-scrim--open" : "m3-drawer-scrim--closed"
         }`}
         onClick={() => setMobileOpen(false)}
@@ -284,7 +283,7 @@ export default function Sidebar({
             href="/overview"
             prefetch
             onClick={() => setMobileOpen(false)}
-            className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-[13px] font-medium text-[var(--md-sys-color-on-surface)]"
+            className="flex min-w-0 flex-1 items-center gap-2.5 px-2 text-[1rem] font-semibold tracking-tight text-[var(--md-sys-color-on-surface)]"
           >
             <LogoMark className="h-5 w-5 shrink-0" />
             <span className="select-none">Omentir</span>
@@ -312,7 +311,7 @@ export default function Sidebar({
 
       {/* Desktop sidebar - collapsible; no edge border — surface contrast only */}
       <aside
-        className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden bg-[var(--md-sys-color-surface)] transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)] md:flex ${isCollapsed ? "w-16" : "w-60"
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden bg-[var(--md-sys-color-surface)] transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)] md:flex ${isCollapsed ? "w-16" : "w-48 lg:w-60"
           }`}
       >
         <div className="flex h-16 shrink-0 items-center px-3">
@@ -323,7 +322,7 @@ export default function Sidebar({
             prefetch
             tabIndex={isCollapsed ? -1 : undefined}
             aria-hidden={isCollapsed || undefined}
-            className={`flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden py-3 pl-2 text-[16px] font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition-opacity ${
+            className={`flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden py-3 pl-2 text-[18px] font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition-opacity ${
               isCollapsed
                 ? "pointer-events-none opacity-0 duration-100"
                 : "opacity-100 delay-100 duration-200"

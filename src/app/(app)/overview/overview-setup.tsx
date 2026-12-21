@@ -148,7 +148,7 @@ function BookingLinkForm({
       <button
         type="submit"
         disabled={pending}
-        className={`${TASK_CTA} sm:mt-1 sm:w-28`}
+        className={`${TASK_CTA} sm:w-28`}
       >
         {pending ? "Saving..." : "Save"}
       </button>

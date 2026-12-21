@@ -396,7 +396,7 @@ export default function AgentsView({
 
   const listControls = (
     <div className="flex flex-wrap items-center gap-2">
-      <label className="flex h-8 items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-semibold text-zinc-700">
+      <label className="flex h-8 items-center gap-2 rounded-xl border border-[var(--app-field-border)] bg-[var(--site-card)] px-2.5 text-xs font-medium text-[var(--site-text)] focus-within:border-[var(--app-field-border-focus)]">
         <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M4 5h16l-6 7v5l-4 2v-7L4 5Z" />
         </svg>
@@ -405,7 +405,7 @@ export default function AgentsView({
             aria-label="Filter agents by status"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-            className="cursor-pointer appearance-none border-0 bg-transparent pr-6 shadow-none outline-none"
+            className="cursor-pointer appearance-none border-0 bg-transparent pr-5 shadow-none outline-none"
           >
             {STATUS_FILTERS.map((filter) => (
               <option key={filter.id} value={filter.id}>
@@ -416,7 +416,7 @@ export default function AgentsView({
           {dropdownArrow}
         </span>
       </label>
-      <label className="flex h-8 items-center gap-2 rounded-md border border-zinc-200 bg-white px-2.5 text-xs font-semibold text-zinc-700">
+      <label className="flex h-8 items-center gap-2 rounded-xl border border-[var(--app-field-border)] bg-[var(--site-card)] px-2.5 text-xs font-medium text-[var(--site-text)] focus-within:border-[var(--app-field-border-focus)]">
         <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4" />
         </svg>
@@ -425,7 +425,7 @@ export default function AgentsView({
             aria-label="Sort agents"
             value={sortBy}
             onChange={(event) => setSortBy(event.target.value as AgentSort)}
-            className="cursor-pointer appearance-none border-0 bg-transparent pr-6 shadow-none outline-none"
+            className="cursor-pointer appearance-none border-0 bg-transparent pr-5 shadow-none outline-none"
           >
             {AGENT_SORTS.map((sort) => (
               <option key={sort.id} value={sort.id}>
@@ -524,7 +524,7 @@ export default function AgentsView({
               return (
                 <li
                   key={agent.id}
-                  className={`m3-card m3-card-elevated m3-card-lg min-w-0 px-4 pb-5 pt-5 sm:px-6${
+                  className={`m3-card m3-card-elevated m3-card-lg min-w-0 p-3.5 sm:p-[18px]${
                     agent.mode === "steal_customers" ? " agent-card-steal-customers" : ""
                   }`}
                 >
@@ -620,12 +620,12 @@ export default function AgentsView({
                   })()}
 
                   {/* Stats row */}
-                  <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4">
+                  <div className="mt-4 grid grid-cols-2 gap-y-5 tabular-nums sm:grid-cols-4 sm:divide-x sm:divide-[var(--site-border)] sm:[&>div+div]:pl-5">
                     <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-600">
+                      <p className="text-xs font-medium text-[var(--site-text-2)]">
                         {agent.leadsOnly ? "Number of leads" : "Contacted"}
                       </p>
-                      <p className="mt-1 text-3xl font-semibold leading-none text-zinc-950">
+                      <p className="mt-1 text-[22px] font-semibold leading-6 tracking-tight text-zinc-950">
                         {agent.leadsOnly ? (
                           metrics.target
                         ) : (
@@ -637,19 +637,19 @@ export default function AgentsView({
                           </>
                         )}
                       </p>
-                      <p className="mt-1.5 text-[11px] font-medium text-zinc-700">
+                      <p className="mt-1.5 text-[11px] text-[var(--site-text-3)]">
                         {agent.leadsOnly ? "leads found" : `${contactedPercent}% contacted`}
                       </p>
                     </div>
 
                     <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-600">
+                      <p className="text-xs font-medium text-[var(--site-text-2)]">
                         Accepted
                       </p>
-                      <p className="mt-1 text-3xl font-semibold leading-none text-zinc-950">
+                      <p className="mt-1 text-[22px] font-semibold leading-6 tracking-tight text-zinc-950">
                         {agent.leadsOnly ? "N/A" : metrics.accepted}
                       </p>
-                      <p className="mt-1.5 text-[11px] font-medium text-zinc-700">
+                      <p className="mt-1.5 text-[11px] text-[var(--site-text-3)]">
                         {agent.leadsOnly
                           ? "N/A"
                           : metrics.acceptRate === null
@@ -659,25 +659,25 @@ export default function AgentsView({
                     </div>
 
                     <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-600">
+                      <p className="text-xs font-medium text-[var(--site-text-2)]">
                         Messaged
                       </p>
-                      <p className="mt-1 text-3xl font-semibold leading-none text-zinc-950">
+                      <p className="mt-1 text-[22px] font-semibold leading-6 tracking-tight text-zinc-950">
                         {agent.leadsOnly ? "N/A" : metrics.messaged}
                       </p>
-                      <p className="mt-1.5 text-[11px] font-medium text-zinc-700">
+                      <p className="mt-1.5 text-[11px] text-[var(--site-text-3)]">
                         {agent.leadsOnly ? "N/A" : "total messaged"}
                       </p>
                     </div>
 
                     <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-600">
+                      <p className="text-xs font-medium text-[var(--site-text-2)]">
                         Replied
                       </p>
-                      <p className="mt-1 text-3xl font-semibold leading-none text-zinc-950">
+                      <p className="mt-1 text-[22px] font-semibold leading-6 tracking-tight text-zinc-950">
                         {agent.leadsOnly ? "N/A" : metrics.replied}
                       </p>
-                      <p className="mt-1.5 text-[11px] font-medium text-zinc-700">
+                      <p className="mt-1.5 text-[11px] text-[var(--site-text-3)]">
                         {agent.leadsOnly
                           ? "N/A"
                           : metrics.replyRate === null
@@ -688,7 +688,7 @@ export default function AgentsView({
                   </div>
 
                   {/* Footer */}
-                  <div className="mt-5 flex flex-col items-start justify-between gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:items-center">
+                  <div className="mt-4 flex flex-col items-start justify-between gap-3 border-t border-[var(--site-border)] pt-3 sm:flex-row sm:items-center">
                     <p className="min-w-0 break-words text-xs font-medium text-zinc-700">
                       {linkedGroupName(agent, loadedGroups)}
                       {agent.createdAt ? (
