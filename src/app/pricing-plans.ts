@@ -12,7 +12,11 @@ export type PricingPlan = {
   cadence: string;
   // What a first-time buyer pays in place of `price`, shown as the amount
   // with `term` beside it. Past customers and subscribers see `price`.
-  intro?: { price: string; term: string };
+  // `label` is the offer's headline over the card, `ends` the line under it
+  // that says when the offer is over, and `was` the regular price of the same
+  // months, shown struck through. The cards stop showing all of it when
+  // 23 December ends on the visitor's clock (christmasOfferEndsHere).
+  intro?: { price: string; term: string; was?: string; label?: string; ends?: string };
   cta: string;
   href: string;
   featured: boolean;
@@ -54,10 +58,18 @@ export const pricingPlans: PricingPlan[] = [
   {
     name: "Pro",
     price: "$49/month",
-    // The offer checkout gives new customers while CHRISTMAS_PROMO_ON is on
-    // (src/lib/server/whop.ts). The site's FAQs, titles and llms.txt state it
-    // too: when the offer is turned off, remove this and that copy together.
-    intro: { price: "$49", term: "for 2 months, then $49/month" },
+    // The offer checkout gives new customers until the end of 23 December
+    // (CHRISTMAS_OFFER_ENDS_AT in src/lib/whop-plan-selection.ts). The cards
+    // drop it by themselves when that day ends for the visitor. The site's
+    // FAQs, titles and llms.txt state it too and do not: when the offer ends,
+    // put that copy back to the regular price and remove this.
+    intro: {
+      price: "$49",
+      was: "$98",
+      term: "for 2 months, then $49/month",
+      label: "1 month free",
+      ends: "Ends 23 December",
+    },
     cadence: "",
     cta: "Start Now",
     href: "/checkout?plan=solo",

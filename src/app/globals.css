@@ -11293,6 +11293,300 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   color: var(--cal-muted, var(--site-text-2));
 }
 
+/* The Christmas offer card (.cal-offer-card, on the marketing card and on the
+   in-app one): the whole card is red, the hat's red from the logo, with white
+   ink, a white button and a red glow. Across its top runs the offer's banner
+   (OfferScene), which makes the card taller than its neighbour. */
+.cal-offer-card {
+  position: relative;
+  border-color: transparent;
+  background:
+    radial-gradient(120% 55% at 0% 0%, rgb(255 255 255 / 0.18), transparent 60%),
+    linear-gradient(180deg, #d6312f 0%, #a01d23 42%, #6f161e 100%);
+  /* Painted from the border box. From the padding box the gradient repeats
+     under the clear border and its bright top shows as a line along the
+     bottom edge. */
+  background-origin: border-box;
+  box-shadow:
+    var(--cal-shadow, 0 0 #0000),
+    0 24px 80px -20px rgb(214 49 47 / 0.6);
+}
+
+/* The banner: a dark red night sky, 440 by 92, that scales with the card. Its
+   drawing is 30 taller, so the two tall pines stand above the card's edge,
+   and its snow hangs a little below the band. The headline is sized from the
+   band's width (cqw), so it always ends before the village starts. */
+.cal-offer-scene {
+  position: relative;
+  flex: none;
+  aspect-ratio: 440 / 92;
+  border-radius: 15px 15px 0 0;
+  /* A warm light around the village, on the night sky. */
+  background:
+    radial-gradient(46% 90% at 80% 100%, rgb(255 179 71 / 0.2), transparent),
+    linear-gradient(180deg, #570d18, #7c151f);
+  container-type: inline-size;
+}
+
+.cal-offer-scene svg {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cal-offer-copy {
+  position: absolute;
+  top: 0;
+  bottom: 17%;
+  left: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.cal-offer-scene .cal-offer-headline {
+  font-family: var(--font-site-sans);
+  font-size: 22px;
+  font-size: clamp(17px, 6.4cqw, 34px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #ffd66b;
+}
+
+.cal-offer-scene .cal-offer-ends {
+  font-size: 12px;
+  font-size: clamp(11px, 3.1cqw, 14px);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: rgb(255 255 255 / 0.9);
+}
+
+/* The time left (OfferCountdown): one dark chip each for days, hours, minutes
+   and seconds, with the figure in the headline's gold. Figures keep one
+   width, so the row does not shake as it ticks. */
+.cal-offer-timer {
+  display: flex;
+  gap: clamp(2px, 0.9cqw, 4px);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-offer-scene .cal-offer-timer span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1.5px;
+  padding: 0.2em clamp(2.5px, 1.3cqw, 0.42em);
+  border-radius: 0.42em;
+  background: rgb(0 0 0 / 0.32);
+  color: rgb(255 255 255 / 0.82);
+}
+
+.cal-offer-timer b {
+  font-weight: 800;
+  color: #ffd66b;
+}
+
+/* On the narrowest phones the seconds would reach the first pine. */
+@container (max-width: 300px) {
+  .cal-offer-scene .cal-offer-timer span:last-child {
+    display: none;
+  }
+}
+
+.cal-offer-star {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.cal-offer-glow {
+  opacity: 0.32;
+}
+
+.cal-offer-smoke {
+  opacity: 0.34;
+}
+
+@keyframes cal-offer-twinkle {
+  50% {
+    opacity: 0.2;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes cal-offer-flicker {
+  45% {
+    opacity: 0.52;
+  }
+
+  62% {
+    opacity: 0.36;
+  }
+}
+
+@keyframes cal-offer-smoke {
+  from {
+    opacity: 0;
+    transform: translate(0, 5px) scale(0.6);
+  }
+
+  30% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(3px, -7px) scale(1.3);
+  }
+}
+
+/* A light crosses the gold headline, then it rests. */
+@keyframes cal-offer-shine {
+  0%,
+  55% {
+    background-position: 100% 0;
+  }
+
+  100% {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cal-offer-star {
+    animation: cal-offer-twinkle 3.2s ease-in-out infinite;
+  }
+
+  .cal-offer-glow {
+    animation: cal-offer-flicker 4.2s ease-in-out infinite;
+  }
+
+  .cal-offer-smoke circle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: cal-offer-smoke 4.5s ease-out infinite;
+  }
+
+  .cal-offer-smoke circle:nth-child(2) {
+    animation-delay: -1.5s;
+  }
+
+  .cal-offer-smoke circle:nth-child(3) {
+    animation-delay: -3s;
+  }
+
+  .cal-offer-scene .cal-offer-headline {
+    background: linear-gradient(100deg, #ffd66b 42%, #fffbe8 50%, #ffd66b 58%) 100% 0 / 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: cal-offer-shine 4.5s ease-in-out infinite;
+  }
+}
+
+@media (min-width: 768px) {
+  /* Beside the offer card the other card starts lower by the banner's height
+     (a share of the column's width, less the card's border), so the names,
+     prices and buttons of both cards stay level. */
+  .cal-price-grid.has-offer > .cal-price {
+    margin-top: calc(2.125rem + (100% - 2px) * 92 / 440);
+  }
+}
+
+/* The regular price of the offer's months, struck through. On the marketing
+   card it sits over the terms, beside the price. */
+.cal-price-was {
+  font-family: var(--font-site-sans);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
+  color: rgb(255 255 255 / 0.78);
+  text-decoration-thickness: 1.5px;
+}
+
+.cal-price.cal-offer-card .cal-price-top {
+  border-bottom-color: rgb(255 255 255 / 0.24);
+}
+
+.cal-price.cal-offer-card .cal-price-top :is(.cal-price-name, .cal-price-amount, .cal-price-amount small) {
+  color: #fff;
+}
+
+.cal-price.cal-offer-card .cal-price-top .cal-price-note {
+  color: rgb(255 255 255 / 0.88);
+}
+
+.cal-price.cal-offer-card .cal-price-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.cal-price.cal-offer-card .cal-price-amount small {
+  display: flex;
+  flex-direction: column;
+  margin-left: 0;
+  line-height: 1.4;
+}
+
+.cal-price.cal-offer-card .cal-price-includes {
+  color: rgb(255 255 255 / 0.82);
+}
+
+.cal-price.cal-offer-card .cal-price-features li {
+  color: #fff;
+}
+
+.cal-price.cal-offer-card .cal-price-cta.is-primary {
+  background: #fff;
+  color: #a51e24;
+}
+
+.cal-price.cal-offer-card .cal-price-cta.is-primary:hover {
+  background: rgb(255 255 255 / 0.9);
+}
+
+/* The in-app card (upgrade page) is built from utility classes, so its ink
+   and button are turned white here, and the banner is pulled out over the
+   card's padding. */
+.cal-offer-app :is(h2, p, li, span) {
+  color: #fff;
+}
+
+.cal-offer-app .m3-btn-filled,
+.cal-offer-app .m3-btn-filled:hover:not(:disabled) {
+  border-color: transparent;
+  background: #fff;
+  color: #a51e24;
+}
+
+.cal-offer-app .cal-offer-scene {
+  margin: -1.25rem -1.25rem 1.5rem;
+}
+
+.cal-offer-app .cal-offer-copy {
+  left: 1.25rem;
+}
+
+@media (min-width: 768px) {
+  .cal-offer-app .cal-offer-scene {
+    margin: -1.75rem -1.75rem 1.75rem;
+  }
+
+  .cal-offer-app .cal-offer-copy {
+    left: 1.75rem;
+  }
+}
+
 .cal-price-cta {
   display: flex;
   align-items: center;

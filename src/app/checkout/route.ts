@@ -14,7 +14,7 @@ import { attributionFromCookieHeader, attributionMetadata, attributionProperties
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { resolveOwnedActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
-import { chooseCheckoutOffer, isPastCustomerStatus } from "@/lib/whop-plan-selection";
+import { chooseCheckoutOffer, isChristmasOfferLive, isPastCustomerStatus } from "@/lib/whop-plan-selection";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     }
     const plan: BillingPlan = "solo";
     // Christmas offer: $49 today covers 2 months, then $49 a month. New
-    // customers get it by default until it is turned off. ?promo=christmas
+    // customers get it by default until the end of 23 December. ?promo=christmas
     // gives it to anyone without a plan until that link's end date; after
     // that the link is the normal checkout.
     const promoLive = CHRISTMAS_PROMO_ON;
@@ -46,6 +46,7 @@ export async function GET(request: NextRequest) {
     const workspace = promoLive ? await resolveOwnedActiveWorkspace(userId) : null;
     const offer = chooseCheckoutOffer({
       promoLive,
+      defaultLive: isChristmasOfferLive(),
       promoConfigured: Boolean(christmasPlanId),
       promoLink: request.nextUrl.searchParams.get("promo") === "christmas" && isChristmasLinkLive(),
       subscribed: workspace ? hasActiveSubscription(workspace) : false,

@@ -56,15 +56,42 @@ export function isPastCustomerStatus(status: string | undefined) {
   return status === "cancelled" || status === "expired" || status === "suspended";
 }
 
+/**
+ * When checkout stops giving new customers the Christmas offer by default: the
+ * end of 23 December 2026 in the last time zone on Earth (UTC-12). Checkout
+ * runs on the server and cannot see a buyer's clock, so it waits until that
+ * day is over everywhere.
+ */
+export const CHRISTMAS_OFFER_ENDS_AT = "2026-12-24T12:00:00Z";
+
+export function isChristmasOfferLive(now = new Date()) {
+  return now < new Date(CHRISTMAS_OFFER_ENDS_AT);
+}
+
+/**
+ * When the plan cards stop showing the offer, and what their timer counts
+ * down to: midnight at the end of 23 December on the visitor's own clock.
+ * That is never later than checkout's end, so nobody is shown the offer and
+ * then charged the regular price. A visitor whose own 23 December is over
+ * sees the regular price while checkout still gives the offer until the day
+ * has ended everywhere: that gap is in the buyer's favour.
+ */
+export function christmasOfferEndsHere() {
+  const localMidnight = new Date(2026, 11, 24).getTime();
+  return new Date(Math.min(localMidnight, new Date(CHRISTMAS_OFFER_ENDS_AT).getTime()));
+}
+
 export type CheckoutOffer = "promo" | "regular" | "already-subscribed" | "promo-unavailable";
 
 /**
  * Which checkout a buyer gets while a promo plan is on offer. New customers
- * get it by default. The promo link gives it to anyone without a plan, so it
- * can also be handed to past customers.
+ * get it by default until the offer's end date. The promo link gives it to
+ * anyone without a plan, so it can also be handed to past customers.
  */
 export function chooseCheckoutOffer(buyer: {
   promoLive: boolean;
+  /** The default offer for new customers has not reached its end date. */
+  defaultLive: boolean;
   /** The promo plan's id is set in the env. */
   promoConfigured: boolean;
   /** Arrived through the promo link, which promises the offer, while the link is valid. */
@@ -84,5 +111,7 @@ export function chooseCheckoutOffer(buyer: {
   // regular sale. Past customers pay the regular price, or cancelling and
   // buying again would renew the offer forever.
   if (buyer.subscribed || buyer.paidBefore || !buyer.promoConfigured) return "regular";
+  // After the end date the cards show the regular price, so charge it.
+  if (!buyer.defaultLive) return "regular";
   return "promo";
 }

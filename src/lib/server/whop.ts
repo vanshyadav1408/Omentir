@@ -31,13 +31,16 @@ export type BillingPlan = "solo" | "lifetime" | "startup";
 // Pro ("solo") plan. Its plan id is WHOP_CHRISTMAS_PLAN_ID: like every Whop
 // id it lives in the deployment env, not in this public repo (.gitleaks.toml).
 //
-// New customers get it from the normal checkout. That has no end date: it runs
-// until CHRISTMAS_PROMO_ON is turned off. The ?promo=christmas link also gives
-// it to past customers, so it keeps an end date, or cancelling and buying
-// again through the link would renew the offer forever. Keep the plan id set
-// after both have ended: buyers keep renewing on that plan and billing
-// recovery needs it. The site states the offer wherever it states the price
-// (see `intro` in src/app/pricing-plans.ts): turn both off together.
+// New customers get it from the normal checkout until the end of 23 December
+// (CHRISTMAS_OFFER_ENDS_AT in src/lib/whop-plan-selection.ts), and the plan
+// cards stop showing it when that day ends for the visitor, which is never
+// later (christmasOfferEndsHere). The ?promo=christmas link also
+// gives it to past customers and keeps its own, later end date, or cancelling
+// and buying again through the link would renew the offer forever. Keep the
+// plan id set after both have ended: buyers keep renewing on that plan and
+// billing recovery needs it. The site's FAQs, titles and llms.txt state the
+// offer too and do not change by themselves: put them back to the regular
+// price when it ends.
 export const CHRISTMAS_PROMO_ON: boolean = true;
 const CHRISTMAS_LINK_ENDS_AT = "2027-01-07T00:00:00Z";
 
