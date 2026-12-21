@@ -3,6 +3,7 @@ import FaqSplitSection from "./faq-split-section";
 import HomeInfo from "./home-info";
 import HomeScrollActs from "./home-scroll-acts";
 import HomeStory from "./home-story";
+import { WinterRange } from "./home-winter-sky";
 import { MarketingFooter, MarketingHeader } from "./marketing-shell";
 import JsonLd from "./json-ld";
 import PlanAwarePricingCards from "./plan-aware-pricing-cards";
@@ -115,6 +116,8 @@ export default function HomePage({ locale = "en" }: { locale?: SiteLocale }) {
       <FaqSplitSection items={faq} className="nx-faq" widthClass="nx-info" locale={locale} />
 
       <section aria-labelledby="nx-end-heading" className="nx-end">
+        <i className="nx-stars" aria-hidden="true" />
+        <WinterRange />
         <div>
           <h2 id="nx-end-heading">
             {locale === "zh" ? (
@@ -123,7 +126,7 @@ export default function HomePage({ locale = "en" }: { locale?: SiteLocale }) {
               </>
             ) : (
               <>
-                Book meetings. Build your <mark>revenue pipeline</mark>.
+                Book meetings. <br />Build your <mark>revenue pipeline</mark>.
               </>
             )}
           </h2>

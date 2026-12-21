@@ -2,11 +2,12 @@ import type { CSSProperties } from "react";
 import HeroCta from "./hero-cta";
 import HomeReelLine from "./home-reel-line";
 import HomeScrollStops from "./home-scroll-stops";
+import HomeWinterSky from "./home-winter-sky";
 import { LogoGlyph } from "./logo-mark";
 import type { SiteLocale, Translate } from "./site-locale";
 import { siteT } from "./site-messages";
 
-/** The pinned scroll story at the top of the homepage: photo hero, four
+/** The pinned scroll story at the top of the homepage: winter hero, four
  *  outbound chores, one statement, then the wordmark and what Omentir does.
  *  HomeScrollActs sets `data-step` on each act and `--p` on the elements
  *  marked `data-nx-p` (the ones whose CSS reads it); the layout and motion
@@ -222,32 +223,24 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
         {/* The second line is fully in from 0.43. */}
         <Stop p={0.6} />
         <div className="nx-pin">
-          <div className="nx-frame">
-            <div className="nx-sky" data-nx-p="">
-              <i className="nx-cloud nx-cloud-1" />
-              <i className="nx-cloud nx-cloud-2" />
-              <i className="nx-cloud nx-cloud-3" />
-              <i className="nx-cloud nx-cloud-4" />
+          <HomeWinterSky />
+          <div className="nx-title nx-title-1" data-nx-p="">
+            <h1>
+              <span>{t("Omentir will find you customers")}</span> <span>{t("or you pay nothing.")}</span>
+            </h1>
+            <div className="nx-hero-cta">
+              <HeroCta />
             </div>
-            <div className="nx-grain" />
-            <div className="nx-title nx-title-1" data-nx-p="">
-              <h1>
-                <span>{t("Omentir will find you customers")}</span> <span>{t("or you pay nothing.")}</span>
-              </h1>
-              <div className="nx-hero-cta">
-                <HeroCta />
-              </div>
-            </div>
-            <p className="nx-title nx-title-2" data-nx-p="">
-              {t("Your next customer is already on LinkedIn.")}
-            </p>
-            <a href="#nx-problems" className="nx-down" data-nx-p="">
-              {t("Scroll")}
-              <svg viewBox="0 0 14 14" aria-hidden="true">
-                <path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </a>
           </div>
+          <p className="nx-title nx-title-2" data-nx-p="">
+            {t("Your next customer is already on LinkedIn.")}
+          </p>
+          <a href="#nx-problems" className="nx-down" data-nx-p="">
+            {t("Scroll")}
+            <svg viewBox="0 0 14 14" aria-hidden="true">
+              <path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </a>
         </div>
       </section>
 
@@ -310,38 +303,37 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
       </section>
 
       <section data-nx-act="" data-nx-steps={4} data-step="0" className="nx-act nx-brand">
-        <div className="nx-pin">
-          <div className="nx-frame nx-above">
-            <p className="nx-intro">{t("So we built")}</p>
-            <div className="nx-markwrap" aria-hidden="true">
-              <span className="nx-mark">
-                Omentir
-                <LogoGlyph className="nx-mark-glyph" />
-              </span>
-            </div>
-            <div className="nx-claim">
-              {/* One idea per line, so it can be read at a glance. */}
-              <p>{t("Omentir finds people who fit your buyer profile.")}</p>
-              {/* The non-breaking space keeps "your" with the rest of the
-                  highlight when a phone wraps the line. */}
-              {locale === "zh" ? (
-                <p>
-                  它用<mark>你自己的 LinkedIn 账号</mark>发出邀请。
-                </p>
-              ) : (
-                <p>
-                  It connects from <mark>your&nbsp;own LinkedIn account</mark>.
-                </p>
-              )}
-              <p>{t("It follows up when they go quiet.")}</p>
-              <p>{t("When someone wants to talk, you book the call.")}</p>
-            </div>
-            {NOTES.map((note, i) => (
-              <span key={note} className={`nx-note nx-note-${i + 1}`} aria-hidden="true">
-                {t(note)}
-              </span>
-            ))}
+        <div className="nx-pin nx-above">
+          <i className="nx-stars" aria-hidden="true" />
+          <p className="nx-intro">{t("So we built")}</p>
+          <div className="nx-markwrap" aria-hidden="true">
+            <span className="nx-mark">
+              Omentir
+              <LogoGlyph className="nx-mark-glyph" />
+            </span>
           </div>
+          <div className="nx-claim">
+            {/* One idea per line, so it can be read at a glance. */}
+            <p>{t("Omentir finds people who fit your buyer profile.")}</p>
+            {/* The non-breaking space keeps "your" with the rest of the
+                highlight when a phone wraps the line. */}
+            {locale === "zh" ? (
+              <p>
+                它用<mark>你自己的 LinkedIn 账号</mark>发出邀请。
+              </p>
+            ) : (
+              <p>
+                It connects from <mark>your&nbsp;own LinkedIn account</mark>.
+              </p>
+            )}
+            <p>{t("It follows up when they go quiet.")}</p>
+            <p>{t("When someone wants to talk, you book the call.")}</p>
+          </div>
+          {NOTES.map((note, i) => (
+            <span key={note} className={`nx-note nx-note-${i + 1}`} aria-hidden="true">
+              {t(note)}
+            </span>
+          ))}
         </div>
       </section>
     </>

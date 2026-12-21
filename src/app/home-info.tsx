@@ -174,11 +174,11 @@ const FEATURES: Array<{ title: string; note: string; href: string; demo: () => R
   },
 ];
 
-const STEPS: Array<[who: string, title: string, note: string]> = [
-  ["Omentir", "Find", "People who fit your buyer profile"],
-  ["Omentir", "Connect", "Invites from your own account"],
-  ["Omentir", "Message", "Follow-ups when they go quiet"],
-  ["You", "Book", "You take the call"],
+const STEPS: Array<[who: string, title: string, note: string, icon: string]> = [
+  ["Omentir", "Find", "People who fit your buyer profile", "M24 14a10 10 0 1 1-20 0 10 10 0 1 1 20 0Zm-3 7 7 7M9 20q5-6 10 0m-2-8a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"],
+  ["Omentir", "Connect", "Invites from your own account", "M3 14 29 4 19 29l-5-10L3 14Zm11 5L29 4"],
+  ["Omentir", "Message", "Follow-ups when they go quiet", "M9 5h14a6 6 0 0 1 6 6v7a6 6 0 0 1-6 6h-9l-8 5v-6q-3-2-3-5v-7a6 6 0 0 1 6-6Zm1 8h12m-12 5h7"],
+  ["You", "Book", "You take the call", "M8 6h16a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Zm2-3v6m12-6v6M4 13h24m-17 7 3 3 7-6"],
 ];
 
 /** [logo slug in integration-logo.tsx, label]. */
@@ -271,10 +271,13 @@ export default function HomeInfo({ locale = "en" }: { locale?: SiteLocale }) {
           {t("Four steps.")} <em>{t("You only do the last one.")}</em>
         </h2>
         <ol className="nx-flow" data-nx-reveal="">
-          {STEPS.map(([who, title, note], i) => (
+          {STEPS.map(([who, title, note, icon], i) => (
             <li key={title} style={{ "--i": i } as CSSProperties}>
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <path d={icon} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
               <small>{t(who)}</small>
-              <b>{i === STEPS.length - 1 ? <mark>{t(title)}</mark> : t(title)}</b>
+              <b>{t(title)}</b>
               <p>{t(note)}</p>
             </li>
           ))}
@@ -327,6 +330,7 @@ export default function HomeInfo({ locale = "en" }: { locale?: SiteLocale }) {
         className="nx-act nx-proof"
       >
         <div className="nx-pin">
+          <i className="nx-stars" aria-hidden="true" />
           <h2 id="nx-results-heading">
             {t("Real customers.")} <em>{t("Real numbers.")}</em>
           </h2>

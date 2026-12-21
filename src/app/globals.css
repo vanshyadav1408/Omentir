@@ -11809,124 +11809,97 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   overflow: hidden;
 }
 
-.nx-frame {
-  position: relative;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 22px;
-  background: var(--site-bg);
+.nx-home {
+  --nx-gold: #ffda72;
+  --nx-ice: #a0bff0;
 }
 
-/* Act 1: photo hero in an inset rounded frame. The headline blurs away, a
+/* Act 1: full-screen winter hero. The headline blurs away, a
    second line takes its place, then the hero scrolls up and act 2 follows. */
 .nx-hero {
   height: 220svh;
 }
 
-.nx-hero .nx-pin,
-.nx-brand .nx-pin {
-  padding: 12px;
+.nx-hero .nx-pin {
+  height: 100dvh;
 }
 
-/* Painted sky, no photo: a deep-to-pale blue ground with a warm glow at the
-   horizon, and soft cloud banks built from blurred radial gradients that
-   drift slowly sideways. */
+/* The trees and hills share a scale so the cabins meet the snow line. */
 .nx-sky {
+  --grove: min(32vw, 52svh);
   position: absolute;
   inset: 0;
   overflow: hidden;
+  pointer-events: none;
   transform-origin: 50% 100%;
-  transform: scale(calc(1 + var(--p) * 0.15));
+  transform: scale(calc(1 + var(--p) * 0.09));
   background:
-    radial-gradient(70% 38% at 50% 104%, rgb(240 246 255 / 0.85) 0%, rgb(240 246 255 / 0) 70%),
-    linear-gradient(#123f8c 0%, #2c66b8 34%, #5f97d6 62%, #a9cbee 84%, #e4eef8 100%);
+    radial-gradient(ellipse 80% 70% at 50% 115%, #285495, transparent),
+    linear-gradient(#060f24, #0a2045);
   will-change: transform;
 }
 
-.nx-cloud {
+.nx-stars {
   position: absolute;
-  display: block;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  width: 2px;
+  height: 2px;
   border-radius: 50%;
-  filter: blur(10px);
-  opacity: 0.95;
-  animation: nx-drift 60s ease-in-out infinite alternate;
+  color: #d4e7ff;
+  box-shadow:
+    4vw 9svh, 18vw 14svh 1px, 25vw 26svh, 37vw 17svh 1px, 53vw 23svh,
+    71vw 15svh, 81vw 21svh 1px, 93vw 10svh, 96vw 34svh, 6vw 32svh 1px,
+    14vw 51svh, 86vw 48svh 1px, 21vw 60svh 1px, 30vw 72svh, 41vw 81svh 1px,
+    58vw 69svh, 65vw 83svh, 74vw 64svh 1px, 82vw 56svh;
 }
 
-.nx-cloud-1 {
-  left: -12%;
-  bottom: -14%;
-  width: 66%;
-  height: 34%;
-  background:
-    radial-gradient(closest-side at 30% 60%, #ffffff 40%, rgb(255 255 255 / 0) 100%),
-    radial-gradient(closest-side at 62% 45%, #f7f9fc 35%, rgb(255 255 255 / 0) 100%),
-    radial-gradient(closest-side at 85% 70%, #eef3fa 30%, rgb(255 255 255 / 0) 100%);
-}
-
-.nx-cloud-2 {
-  right: -14%;
-  bottom: -12%;
-  width: 70%;
-  height: 38%;
-  background:
-    radial-gradient(closest-side at 25% 65%, #f4f7fb 38%, rgb(255 255 255 / 0) 100%),
-    radial-gradient(closest-side at 58% 40%, #ffffff 40%, rgb(255 255 255 / 0) 100%),
-    radial-gradient(closest-side at 82% 60%, #f7f9fc 34%, rgb(255 255 255 / 0) 100%);
-  animation-duration: 75s;
-  animation-direction: alternate-reverse;
-}
-
-.nx-cloud-3 {
-  left: 6%;
-  top: 22%;
-  width: 34%;
-  height: 12%;
-  background: radial-gradient(closest-side, rgb(255 255 255 / 0.7) 20%, rgb(255 255 255 / 0) 100%);
-  filter: blur(16px);
-  animation-duration: 90s;
-}
-
-.nx-cloud-4 {
-  right: 4%;
-  top: 34%;
-  width: 28%;
-  height: 9%;
-  background: radial-gradient(closest-side, rgb(255 255 255 / 0.6) 20%, rgb(255 255 255 / 0) 100%);
-  filter: blur(14px);
-  animation-duration: 80s;
-  animation-direction: alternate-reverse;
-}
-
-@keyframes nx-drift {
-  from {
-    transform: translateX(-3%);
-  }
-  to {
-    transform: translateX(3%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nx-cloud {
-    animation: none;
-  }
-}
-
+.nx-sky::before,
 .nx-sky::after {
   content: "";
   position: absolute;
-  inset: 0;
-  background: linear-gradient(rgb(14 62 150 / 0.35) 0%, rgb(24 86 180 / 0.15) 40%, transparent 65%);
-  mix-blend-mode: multiply;
+  top: 20%;
+  left: 10%;
+  width: clamp(14px, 2vw, 30px);
+  aspect-ratio: 1;
+  background: #ffda78;
+  clip-path: polygon(50% 0, 57% 38%, 62% 43%, 100% 50%, 62% 57%, 57% 62%, 50% 100%, 43% 62%, 38% 57%, 0 50%, 38% 43%, 43% 38%);
 }
 
-.nx-grain {
+.nx-sky::after {
+  top: 26%;
+  left: 90%;
+  scale: .72;
+}
+
+.nx-hills,
+.nx-grove {
   position: absolute;
-  inset: 0;
-  opacity: 0.16;
-  mix-blend-mode: overlay;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  bottom: 0;
+  left: 0;
+}
+
+.nx-hills {
+  width: 100%;
+  height: calc(var(--grove) / 3);
+}
+
+.nx-grove {
+  width: var(--grove);
+  height: auto;
+  overflow: visible;
+}
+
+.nx-grove-right {
+  left: auto;
+  right: 0;
+  transform: scaleX(-1);
+}
+
+@media (orientation: portrait) {
+  .nx-sky {
+    --grove: min(49vw, 40svh);
+  }
 }
 
 .nx-title {
@@ -11974,7 +11947,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 .nx-title-2 {
-  max-width: none;
+  padding-inline: 10%;
   /* Stays up once in, and scrolls away with the hero as act 2 rises. */
   opacity: calc((var(--p) - 0.26) * 6);
   transform: translateY(-50%);
@@ -11992,7 +11965,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   margin-top: 36px;
 }
 
-:root:root:has(.cal-site) .nx-hero-cta .site-btn {
+:root:root:has(.cal-site) :is(.nx-hero-cta, .nx-cta) .site-btn {
   height: 46px;
   padding: 0 24px;
   font-size: 15px;
@@ -12000,27 +11973,25 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 /* Keeps both buttons on one row on a phone. */
 @media (max-width: 480px) {
-  :root:root:has(.cal-site) .nx-hero-cta .site-btn {
+  :root:root:has(.cal-site) :is(.nx-hero-cta, .nx-cta) .site-btn {
     height: 44px;
     padding: 0 18px;
     font-size: 14.5px;
   }
 }
 
-:root:root:has(.cal-site) .nx-hero-cta .site-btn-primary {
-  border-color: #ffffff;
-  background: #ffffff;
+:root:root:has(.cal-site) :is(.nx-hero-cta, .nx-cta) .site-btn-primary {
+  border-color: var(--nx-gold);
+  background: var(--nx-gold);
   color: #0c1a30;
 }
 
-:root:root:has(.cal-site) .nx-hero-cta .site-btn-primary:hover {
-  border-color: #e8eef8;
-  background: #e8eef8;
+:root:root:has(.cal-site) :is(.nx-hero-cta, .nx-cta) .site-btn-primary:hover {
+  border-color: #ffe6a4;
+  background: #ffe6a4;
 }
 
-/* Dark glass, not white: white text on a pale white tint washed out against
-   the light lower sky. */
-:root:root:has(.cal-site) .nx-hero-cta :is(.site-btn-outline, .site-btn-secondary) {
+:root:root:has(.cal-site) :is(.nx-hero-cta, .nx-cta) :is(.site-btn-outline, .site-btn-secondary) {
   border-color: rgb(255 255 255 / 0.35);
   background: rgb(12 30 70 / 0.28);
   -webkit-backdrop-filter: blur(10px);
@@ -12029,7 +12000,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   color: #ffffff;
 }
 
-:root:root:has(.cal-site) .nx-hero-cta :is(.site-btn-outline, .site-btn-secondary):hover {
+:root:root:has(.cal-site) :is(.nx-hero-cta, .nx-cta) :is(.site-btn-outline, .site-btn-secondary):hover {
   background: rgb(12 30 70 / 0.4);
 }
 
@@ -12074,8 +12045,11 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   pointer-events: none;
 }
 
-.nx-problems .nx-pin {
-  background: var(--site-bg);
+.nx-problems .nx-pin,
+.nx-deck .nx-pin {
+  --site-text-3: #a3b6d1;
+  --site-border: #304362;
+  background: radial-gradient(ellipse 42% 53% at 72% 50%, #162f58, transparent), var(--site-bg);
 }
 
 .nx-stage {
@@ -12114,7 +12088,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 .nx-faq .cal-faq-heading em {
   display: block;
   font-style: normal;
-  color: var(--site-text-3);
+  color: var(--nx-ice);
 }
 
 .nx-problems[data-step="0"] .nx-say h2:nth-of-type(1),
@@ -12134,18 +12108,11 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 .nx-ticks i {
-  width: 12px;
-  height: 2px;
+  width: 18px;
+  height: 3px;
   border-radius: 2px;
   background: var(--site-border);
   transition: background-color 300ms ease;
-}
-
-.nx-problems[data-step="0"] .nx-ticks i:nth-child(1),
-.nx-problems[data-step="1"] .nx-ticks i:nth-child(2),
-.nx-problems[data-step="2"] .nx-ticks i:nth-child(3),
-.nx-problems[data-step="3"] .nx-ticks i:nth-child(4) {
-  background: var(--site-text);
 }
 
 .nx-reel {
@@ -12174,7 +12141,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .nx-strip path {
   fill: none;
-  stroke: var(--site-text);
+  stroke: var(--nx-gold);
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -12207,7 +12174,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   border: 1px solid var(--site-border);
   border-radius: 16px;
   background: var(--site-card);
-  box-shadow: 0 1px 0 rgb(0 0 0 / 0.03), 0 30px 60px -30px rgb(12 26 48 / 0.3);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.06), 0 24px 54px -22px rgb(0 6 20 / 0.7);
 }
 
 .nx-hand {
@@ -12218,14 +12185,14 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   font-size: 26px;
   line-height: 1.1;
   white-space: nowrap;
-  color: var(--site-red);
+  color: var(--nx-gold);
   transform: rotate(-7deg);
 }
 
 .nx-ring {
   position: absolute;
   z-index: 3;
-  border: 2.5px solid var(--site-red);
+  border: 2.5px solid var(--nx-gold);
   border-radius: 50%;
   transform: rotate(-4deg);
 }
@@ -12586,7 +12553,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   overflow-wrap: anywhere;
 }
 
-/* Act 4: a pale sky frame. "So we built" alone, then it shrinks to a line
+/* Act 4: "So we built" alone, then it shrinks to a line
    above the wordmark as that fades in, so the two read as one sentence on
    one screen. The wordmark itself does not move. After that: what it does,
    with highlighter marks and four pinned notes. */
@@ -12598,12 +12565,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .nx-above {
   background:
-    radial-gradient(80% 46% at 50% 112%, #ffffff 34%, transparent 72%),
-    linear-gradient(#dfe9f5 0%, #f4f7fb 58%, #ffffff 100%);
-}
-
-:root:not([data-site-theme="light"]) :is(.nx-above, .nx-end) {
-  background: linear-gradient(#1a2b45 0%, #0b1220 78%);
+    radial-gradient(ellipse 65% 58% at 50% 50%, #183967, transparent),
+    var(--site-bg);
 }
 
 .nx-intro,
@@ -12641,10 +12604,10 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     color 600ms var(--site-ease);
 }
 
-/* From step 1 on it is the small grey line above the wordmark. It keeps
+/* From step 1 on it is the small line above the wordmark. It keeps
    that place through the later steps, so it fades out where it stands. */
 .nx-brand:not([data-step="0"]) .nx-intro {
-  color: var(--site-text-3);
+  color: var(--nx-gold);
   transform: translateY(calc(-55% - var(--mark) * 0.7)) scale(0.5);
 }
 
@@ -12693,21 +12656,15 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   margin-top: 0.6em;
 }
 
-.nx-claim mark,
-.nx-end h2 mark {
+.nx-claim mark {
   padding: 0 0.06em;
   border-radius: 3px;
-  background: linear-gradient(var(--site-mark), var(--site-mark)) 0 88% / 0% 46% no-repeat;
+  background: linear-gradient(#ffda7240, #ffda7240) 0 88% / 0% 46% no-repeat;
   color: inherit;
   transition: background-size 700ms var(--site-ease);
 }
 
-:root:not([data-site-theme="light"]) :is(.nx-claim, .nx-end h2) mark {
-  background-image: linear-gradient(rgb(122 167 255 / 0.3), rgb(122 167 255 / 0.3));
-}
-
-.nx-brand:is([data-step="2"], [data-step="3"]) .nx-claim mark,
-.nx-end h2 mark {
+.nx-brand:is([data-step="2"], [data-step="3"]) .nx-claim mark {
   background-size: 100% 46%;
 }
 
@@ -12716,7 +12673,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   z-index: 2;
   display: grid;
   place-items: center;
-  width: clamp(120px, 13vw, 172px);
+  width: clamp(108px, min(13vw, 18svh), 172px);
   aspect-ratio: 1 / 0.92;
   padding: 28px 14px 12px;
   box-shadow: 0 22px 34px -20px rgb(12 26 48 / 0.3);
@@ -12748,10 +12705,10 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   box-shadow: 0 3px 4px rgb(0 0 0 / 0.25);
 }
 
-.nx-note-1 { left: 4%; top: 15%; background: #d6e6ff; --r: -5deg; }
-.nx-note-2 { right: 4%; top: 17%; background: #d3effa; --r: 4deg; transition-delay: 90ms; }
-.nx-note-3 { left: 5%; bottom: 17%; background: #e2e3ff; --r: 4deg; transition-delay: 180ms; }
-.nx-note-4 { right: 5%; bottom: 19%; background: #e9f1ff; --r: -4deg; transition-delay: 270ms; }
+.nx-note-1 { left: 4%; top: 13%; background: #d6e6ff; --r: -5deg; }
+.nx-note-2 { right: 4%; top: 14%; background: #d3effa; --r: 4deg; transition-delay: 90ms; }
+.nx-note-3 { left: 5%; bottom: 10%; background: #e2e3ff; --r: 4deg; transition-delay: 180ms; }
+.nx-note-4 { right: 5%; bottom: 12%; background: var(--nx-gold); --r: -4deg; transition-delay: 270ms; }
 
 /* Plain sections under the story. */
 .nx-info {
@@ -12770,7 +12727,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   font-weight: 600;
   line-height: 1.22;
   letter-spacing: -0.01em;
-  text-align: left;
+  text-align: center;
+  text-wrap: balance;
   color: var(--site-text);
 }
 
@@ -12779,7 +12737,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   align-items: center;
   gap: 4px;
   font-weight: 600;
-  color: var(--site-text);
+  color: var(--nx-gold);
   text-decoration: underline;
   text-decoration-color: var(--site-border);
   text-underline-offset: 4px;
@@ -12787,7 +12745,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 .nx-also a:hover {
-  text-decoration-color: var(--site-text);
+  text-decoration-color: currentColor;
 }
 
 .nx-also svg {
@@ -12802,8 +12760,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   color: var(--site-text-2);
 }
 
-/* FAQ on the homepage: no panel, a left heading and ruled rows with the
-   plus on the right. */
+/* Keep questions and answers in the same reading column. */
 .nx-faq .cal-faq-panel {
   padding: 0;
   border-radius: 0;
@@ -12811,9 +12768,28 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 .nx-faq .cal-faq-list {
-  max-width: none;
-  margin: 44px 0 0;
+  max-width: 760px;
+  margin: 44px auto 0;
   border-bottom: 1px solid var(--site-border);
+}
+
+@media (min-width: 960px) {
+  .nx-faq .cal-faq-panel {
+    display: grid;
+    grid-template-columns: 1fr 1.75fr;
+    gap: 7%;
+    align-items: start;
+  }
+
+  :root:root .nx-home .nx-faq .cal-faq-heading {
+    position: sticky;
+    top: 114px;
+    text-align: left;
+  }
+
+  .nx-faq .cal-faq-list {
+    margin: 0;
+  }
 }
 
 .nx-faq .cal-faq-row {
@@ -12830,7 +12806,14 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 .nx-faq .cal-faq-icon {
-  color: var(--site-text);
+  border-radius: 50%;
+  background: var(--site-card-2);
+  color: var(--nx-ice);
+}
+
+.nx-faq :is(.cal-faq-q:hover, .cal-faq-q[aria-expanded="true"]) .cal-faq-icon {
+  background: var(--nx-gold);
+  color: #0c1a30;
 }
 
 .nx-faq .cal-faq-text {
@@ -12846,28 +12829,44 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   color: var(--site-text-2);
 }
 
-/* Closing call to action on a pale sky. */
+/* Leave a clear band beneath the buttons for the moonlit pass. */
 .nx-end {
+  --range: clamp(150px, 19vw, 34svh);
   position: relative;
   display: grid;
   place-items: center;
-  min-height: 100svh;
-  margin-top: clamp(110px, 15vh, 170px);
-  padding: 120px 24px 150px;
+  min-height: 86svh;
+  padding: clamp(120px, 18svh, 200px) 20px var(--range);
   overflow: hidden;
   background:
-    radial-gradient(90% 40% at 50% 108%, #ffffff 30%, transparent 72%),
-    linear-gradient(var(--site-bg) 0%, #f4f7fb 40%, #dfe9f5 80%, var(--cal-footer) 100%);
+    radial-gradient(ellipse 60% 40% at 50% 103%, #956c68, transparent),
+    linear-gradient(var(--site-bg) 5%, #0e2144 58%, #285596);
   text-align: center;
 }
 
+.nx-range {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: var(--range);
+  pointer-events: none;
+}
+
 .nx-home .nx-end h2 {
-  margin: 0;
-  font-size: clamp(30px, 4.6vw, 58px);
+  max-width: 26ch;
+  margin: 0 auto;
+  font-size: clamp(34px, 5vw, 68px);
   font-weight: 600;
-  line-height: 1.32;
-  letter-spacing: -0.01em;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
   color: var(--site-text);
+  text-wrap: balance;
+}
+
+.nx-end h2 mark {
+  display: inline-block;
+  background: none;
+  color: var(--nx-gold);
 }
 
 .nx-cta {
@@ -12879,13 +12878,9 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 @media (max-width: 820px) {
-  .nx-hero .nx-pin,
-  .nx-brand .nx-pin {
-    padding: 8px;
-  }
-
-  .nx-frame {
-    border-radius: 18px;
+  .nx-problems .nx-pin,
+  .nx-deck .nx-pin {
+    background: var(--site-bg);
   }
 
   .nx-stage {
@@ -12946,6 +12941,36 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     left: 40px !important;
     top: -46px !important;
   }
+}
+
+/* On short screens the notes sit below the claim, clear of the header. */
+@media (max-height: 680px) {
+  .nx-claim {
+    top: 53%;
+    transform: translateY(-50%);
+  }
+
+  .nx-claim p {
+    font-size: clamp(17px, 3.6svh, 22px);
+  }
+
+  .nx-note {
+    top: auto;
+    bottom: 5%;
+    width: 21%;
+    height: clamp(48px, 11svh, 72px);
+    padding: 4px;
+    font-size: clamp(13px, 2.5vw, 18px);
+  }
+
+  .nx-note::before {
+    display: none;
+  }
+
+  .nx-note-1 { left: 2%; }
+  .nx-note-2 { right: 52%; }
+  .nx-note-3 { left: 52%; }
+  .nx-note-4 { right: 2%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -13181,11 +13206,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 }
 
-.nx-home .nx-info > h2,
-:root:root .nx-home .nx-faq .cal-faq-heading {
-  text-align: center;
-}
-
 /* ── Homepage slides ─────────────────────────────────────────────────────
    Under the story every section is a centered slide with the same two-tone
    heading. Features and results are pinned acts that swap one slide per
@@ -13206,7 +13226,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 :is(.nx-deck, .nx-proof, .nx-slide) h2 em {
   display: block;
   font-style: normal;
-  color: var(--site-text-3);
+  color: var(--nx-ice);
 }
 
 .nx-deck,
@@ -13228,6 +13248,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   justify-items: center;
   padding: 112px 24px 116px;
   text-align: center;
+  background: radial-gradient(ellipse 54% 48% at 50% 52%, #16345e, transparent);
 }
 
 .nx-pin > .nx-ticks {
@@ -13241,7 +13262,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 .nx-act[data-step="3"] .nx-pin .nx-ticks i:nth-child(4),
 .nx-act[data-step="4"] .nx-pin .nx-ticks i:nth-child(5),
 .nx-act[data-step="5"] .nx-pin .nx-ticks i:nth-child(6) {
-  background: var(--site-text);
+  background: var(--nx-gold);
 }
 
 /* Stacked slides: only the one for the current step shows. A hidden slide
@@ -13368,9 +13389,9 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
    a dark bubble for what you send, a pale one for what comes in. */
 .nx-demo {
   box-sizing: border-box;
-  width: min(480px, 100%);
+  width: min(510px, 100%);
   margin-top: 26px;
-  padding: 16px;
+  padding: clamp(16px, 2vw, 26px);
   font-family: var(--font-site-sans);
   font-size: 14px;
   text-align: left;
@@ -13448,7 +13469,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--site-text);
+  background: linear-gradient(90deg, #679dfa, #b9daff);
 }
 
 .nx-demo-ok {
@@ -13627,22 +13648,21 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   color: var(--site-text-3);
 }
 
-/* Results: one big number per step; the yellow highlighter sweeps under
-   the label once its number lands. */
+/* Results: one number per step. */
 .nx-proof strong {
   font-size: clamp(88px, 17vw, 220px);
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
-  color: var(--site-text);
+  color: var(--nx-gold);
 }
 
 .nx-proof .nx-swap b {
   justify-self: center;
   margin-top: 18px;
   padding: 0 4px;
-  background: linear-gradient(var(--site-mark), var(--site-mark)) 0 88% / 0% 42% no-repeat;
+  background: linear-gradient(#7aa7ff4d, #7aa7ff4d) 0 88% / 0% 42% no-repeat;
   font-size: clamp(20px, 2.4vw, 30px);
   font-weight: 600;
   color: var(--site-text-2);
@@ -13655,16 +13675,15 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   background-size: 100% 42%;
 }
 
-/* Unpinned slides: a full screen each, content on the center line. */
+/* Unpinned sections use content height between the longer scroll scenes. */
 .nx-slide {
   box-sizing: border-box;
   display: grid;
   align-content: center;
   justify-items: center;
   width: min(100% - 48px, 1140px);
-  min-height: 100svh;
   margin: 0 auto;
-  padding: 120px 0;
+  padding: clamp(80px, 11svh, 128px) 0;
   text-align: center;
   scroll-margin-top: 0;
 }
@@ -13691,15 +13710,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   transform: none;
 }
 
-/* Steps: four words in a row with arrows between. Omentir does the first
-   three; the last one is yours and gets the highlighter. Each column is its
-   word plus an equal share of the spare width, so every gap between words is
-   the same and the arrow on the column edge sits in its middle. */
+/* Workflow: connect the first three actions to the visitor's booking. */
 .nx-flow {
-  --word: clamp(34px, 4.6vw, 60px);
   --stagger: 180ms;
+  --icon: 72px;
   display: grid;
-  grid-template-columns: repeat(4, auto);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   width: 100%;
   margin: 64px 0 0;
   padding: 0;
@@ -13708,100 +13724,92 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .nx-flow li {
   position: relative;
-  padding: 0 12px;
+  padding: 0 10px;
+  color: var(--nx-ice);
+}
+
+.nx-flow li:last-child {
+  color: var(--nx-gold);
+}
+
+.nx-flow svg {
+  width: var(--icon);
+  height: var(--icon);
+  margin: 0 auto 24px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+  border-radius: 50%;
+  background: linear-gradient(150deg, #203b64, #0b1931);
+  box-shadow: 0 0 44px #387dff30;
+}
+
+.nx-flow li:last-child svg {
+  background: var(--nx-gold);
+  box-shadow: 0 0 50px #ffbe4433;
+  color: #0c1a30;
+}
+
+.nx-flow li + li::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--icon) / 2);
+  left: calc(-50% + var(--icon) / 2 + 10px);
+  width: calc(100% - var(--icon) - 20px);
+  border-top: 1px dashed #45628e;
 }
 
 .nx-flow small {
   display: block;
-  margin-bottom: 12px;
-  font-size: 13px;
+  margin-bottom: 8px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 18px;
-  letter-spacing: 0.02em;
-  color: var(--site-text-3);
-}
-
-.nx-flow li:last-child small {
-  color: var(--site-text);
 }
 
 .nx-flow b {
   display: block;
-  font-size: var(--word);
+  font-size: clamp(30px, 3.6vw, 46px);
   font-weight: 600;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
   color: var(--site-text);
 }
 
 .nx-flow p {
-  /* The note wraps to its column and never widens it. */
-  contain: inline-size;
   max-width: 13em;
-  margin: 14px auto 0;
+  margin: 12px auto 0;
   font-size: 16px;
   line-height: 1.45;
+  text-wrap: balance;
   color: var(--site-text-2);
 }
 
-.nx-flow li + li::before {
-  content: "\2192";
-  position: absolute;
-  left: 0;
-  top: calc(30px + var(--word) * 0.525);
-  font-size: calc(var(--word) * 0.5);
-  font-weight: 400;
-  line-height: 1;
-  color: var(--site-text-3);
-  transform: translate(-50%, -50%);
-}
-
-.nx-flow mark {
-  padding: 0 0.08em;
-  background: linear-gradient(var(--site-mark), var(--site-mark)) 0 88% / 0% 40% no-repeat;
-  color: inherit;
-  transition: background-size 700ms var(--site-ease) 1000ms;
-}
-
-.nx-flow[data-in] mark {
-  background-size: 100% 40%;
-}
-
-:root:not([data-site-theme="light"]) :is(.nx-flow mark, .nx-proof .nx-swap b) {
-  background-image: linear-gradient(rgb(122 167 255 / 0.3), rgb(122 167 255 / 0.3));
-}
-
-/* Tools: big names on the center line, building in one by one. No slash
-   separators: centered lines would leave them dangling at the ends. */
-/* Tools: a 3 by 3 grid of tiles, logo over name. */
+/* Integration marks carry their own brand colors. */
 .nx-wall {
   --stagger: 60ms;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  width: min(100%, 720px);
-  margin: 56px 0 0;
+  width: min(100%, 860px);
+  margin: 48px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .nx-wall li {
-  display: grid;
-  justify-items: center;
-  gap: 14px;
-  padding: 30px 12px 24px;
-  border: 1px solid var(--site-border);
-  border-radius: 20px;
-  background: var(--site-card);
-  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px clamp(16px, 3vw, 44px);
+  border: 1px solid #263956;
+  border-radius: 16px;
+  background: linear-gradient(120deg, #15243c, #101b30);
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--site-text);
   white-space: nowrap;
 }
 
-/* IntegrationMark boxes the mono and app-icon logos; inside a tile the
-   tile is the box, so drop it and size every logo the same. */
 .nx-wall-mark > span {
   width: 52px;
   height: 52px;
@@ -13842,6 +13850,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 
   .nx-wall li {
+    flex-direction: column;
     gap: 10px;
     padding: 20px 4px 16px;
     border-radius: 16px;
@@ -13854,13 +13863,29 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 
   .nx-flow {
-    --word: 32px;
+    --icon: 52px;
     grid-template-columns: 1fr;
-    margin-top: 36px;
+    width: min(100%, 370px);
+    margin-top: 44px;
+    text-align: left;
   }
 
   .nx-flow li {
-    padding: 0;
+    padding: 0 0 36px calc(var(--icon) + 20px);
+  }
+
+  .nx-flow li:last-child {
+    padding-bottom: 0;
+  }
+
+  .nx-flow svg {
+    position: absolute;
+    left: 0;
+    padding: 11px;
+  }
+
+  .nx-flow b {
+    font-size: 28px;
   }
 
   .nx-flow small {
@@ -13871,15 +13896,18 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     max-width: none;
     margin-top: 4px;
     font-size: 15px;
+    text-wrap: wrap;
   }
 
   .nx-flow li + li::before {
-    content: "\2193";
-    position: static;
-    display: block;
-    margin: 8px 0;
-    font-size: 20px;
-    transform: none;
+    content: none;
+  }
+
+  .nx-flow li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    inset: calc(var(--icon) + 8px) auto 8px calc(var(--icon) / 2);
+    border-left: 1px dashed #45628e;
   }
 }
 
@@ -13912,7 +13940,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 @media (prefers-reduced-motion: reduce) {
   .nx-swap > li,
   [data-nx-reveal] > li,
-  .nx-flow mark,
   .nx-proof .nx-swap b {
     filter: none;
     transition: none;
@@ -13921,10 +13948,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   [data-nx-reveal] > li {
     opacity: 1;
     transform: none;
-  }
-
-  .nx-flow mark {
-    background-size: 100% 40%;
   }
 }
 
@@ -14775,7 +14798,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* ── Homepage on phones ──────────────────────────────────────────────────
-   Up to 820px the problem scenes, the feature deck and the numbers stop
+   On phones and short screens the problems, features and numbers stop
    pinning. A pinned screen there was mostly empty and took a full swipe per
    step (33 screens in all), so each becomes a plain stacked section: a
    heading, then its card. `display: contents` lifts the headings and the
@@ -14784,7 +14807,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
    on a shorter track. HomeScrollStops does not settle the page here.
    Nothing on a phone animates `filter: blur`: it is repainted on every
    frame and drops frames on mobile GPUs. Fades and slides only. */
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-height: 680px) {
   .nx-hero {
     height: 180svh;
   }
@@ -14853,6 +14876,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     opacity: 1;
     filter: none;
     transform: none;
+    font-size: clamp(24px, 7.2vw, 34px);
     transition: none;
   }
 
@@ -14877,6 +14901,11 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   /* Features: title and note, the sample card, then the link. */
   .nx-deck .nx-swap > li {
     pointer-events: auto;
+  }
+
+  .nx-home .nx-deck h2,
+  .nx-deck .nx-swap > li {
+    text-align: center;
   }
 
   .nx-deck .nx-swap > li > * {
@@ -14911,7 +14940,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   /* Numbers: all three at once, one under the other. */
   .nx-proof .nx-pin {
     display: block;
-    padding: 96px 20px 0;
+    padding: 96px 20px 32px;
   }
 
   .nx-proof .nx-swap {
@@ -14953,6 +14982,22 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   .nx-title {
     padding: 0 12px;
     font-size: clamp(32px, 9.6vw, 38px);
+  }
+}
+
+/* Leave room between the floating header and the snow on short phones. */
+@media (max-height: 420px) and (orientation: landscape) {
+  .nx-title {
+    top: 50%;
+    font-size: min(5vw, 9svh);
+  }
+
+  :root:root:has(.cal-site) .nx-hero-cta > div {
+    margin-top: 16px;
+  }
+
+  .nx-down {
+    bottom: 12px;
   }
 }
 
