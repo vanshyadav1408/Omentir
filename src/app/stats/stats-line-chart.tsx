@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { StatsInterval } from "@/lib/stats-periods";
-import { axisLabel, formatCompact, formatNumber, niceTicks, smoothPath, tooltipLabel } from "./stats-format";
+import { axisLabel, chartTooltipPosition, formatCompact, formatNumber, niceTicks, smoothPath, tooltipLabel } from "./stats-format";
 import { useElementWidth } from "./use-element-width";
 
 export type LineSeries = { key: string; label: string; color: string; values: number[] };
@@ -86,18 +86,11 @@ export function StatsLineChart({
               />
             );
           })}
-          {hover != null && <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + plotH} stroke="#555" strokeDasharray="3 3" />}
+          {hover != null && <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + plotH} stroke="var(--st-faint)" strokeDasharray="3 3" />}
         </svg>
       )}
       {hover != null && rows.length > 0 && (
-        <div
-          className="stats-tooltip"
-          style={{
-            top: 8,
-            left: x(hover) + 14 + 210 > width ? undefined : x(hover) + 14,
-            right: x(hover) + 14 + 210 > width ? width - x(hover) + 14 : undefined,
-          }}
-        >
+        <div className="stats-tooltip" style={{ top: 8, ...chartTooltipPosition(x(hover), width) }}>
           <div className="stats-tooltip-title">{tooltipLabel(buckets[hover], interval)}</div>
           {rows.map((row) => (
             <div key={row.key} className="stats-tooltip-row">

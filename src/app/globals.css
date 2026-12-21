@@ -7800,8 +7800,8 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   border-radius: 16px !important;
 }
 
-/* App palette on the root so portalled menus, dialogs and toasts match. */
-:root:has(.dashboard-shell) {
+/* Stats lives outside the app shell. Both use the app palette, including portals. */
+:root:has(.dashboard-shell, .stats-root) {
   --site-bg: #090f1c;
   --site-card: #141e31;
   --site-card-2: #1a2840;
@@ -7840,7 +7840,8 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   border-right: 0;
 }
 
-:root .dashboard-shell > main > section {
+:root .dashboard-shell > main > section,
+.stats-root {
   background: radial-gradient(ellipse 85% 360px at 72% 0%, rgb(40 84 149 / 0.15), transparent), #0e1626;
 }
 

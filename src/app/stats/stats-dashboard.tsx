@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import LogoMark from "@/app/logo-mark";
 import {
   DEFAULT_STATS_PERIOD,
   STATS_INTERVALS,
@@ -301,14 +302,12 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
   return (
     <div className="stats-root">
       <div className="stats-wrap">
-        <div className="stats-brand">
-          {/* eslint-disable-next-line @next/next/no-img-element -- same-origin app icon */}
-          <img src="/icon.png" alt="" />
-          Omentir
-        </div>
-
-        <div className="stats-toolbar">
-          <Menu className="stats-pill" trigger={<span>{VIEWS.find((v) => v.key === view)?.label}</span>}>
+        <div className="stats-toolbar" data-past={query.offset > 0}>
+          <div className="stats-brand">
+            <LogoMark className="h-6 w-6" />
+            Omentir
+          </div>
+          <Menu className="stats-view-trigger" trigger={<span>{VIEWS.find((v) => v.key === view)?.label}</span>}>
             {(close) =>
               VIEWS.map((v) => (
                 <button key={v.key} type="button" role="menuitemradio" aria-checked={v.key === view}

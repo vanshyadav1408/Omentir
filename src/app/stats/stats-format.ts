@@ -83,6 +83,14 @@ export function tooltipLabel(bucket: string, interval: StatsInterval) {
   return day;
 }
 
+/** Keep the tooltip inside the plot even when neither side of the point has room. */
+export function chartTooltipPosition(x: number, chartWidth: number) {
+  const width = Math.min(210, chartWidth);
+  const gap = 16;
+  const left = x + gap + width <= chartWidth ? x + gap : Math.max(0, x - gap - width);
+  return { left, width };
+}
+
 /** Round a max up to a friendly axis ceiling and return evenly spaced ticks. */
 export function niceTicks(max: number, count = 4) {
   if (!(max > 0)) return [0, 1, 2, 3, 4].slice(0, count + 1);

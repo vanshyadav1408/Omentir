@@ -109,7 +109,10 @@ function McpMainCard({ overview, buckets, interval }: Omit<Props, "lists" | "onF
                 title={`Show ${m.label.toLowerCase()} on the chart`}
                 onClick={() => setMetric(m.key)}
               >
-                <div className="stats-kpi-label">{m.label}</div>
+                <div className="stats-kpi-label">
+                  <span className="stats-kpi-check" style={{ color: m.color }} aria-hidden />
+                  {m.label}
+                </div>
                 <div className="stats-kpi-value">{current ? m.show(m.value(current)) : "·"}</div>
                 <div className={`stats-kpi-change${good == null ? "" : good ? " is-good" : " is-bad"}`}>
                   {change == null ? "" : `${Math.round(Math.abs(change) * 100)}% ${change >= 0 ? "↑" : "↓"}`}

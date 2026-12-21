@@ -71,12 +71,16 @@ export function StatsDonut({
             const x2 = cx + (r + 18) * sin;
             const y2 = cy - (r + 18) * cos;
             const right = sin >= 0;
-            const x3 = x2 + (right ? 14 : -14);
+            const compact = width < 490;
+            const x3 = x2 + (right ? 1 : -1) * (compact ? 7 : 14);
+            const labelX = x3 + (right ? 5 : -5);
+            const label = display(s.row);
+            const lines = compact ? label.split(" ") : [label];
             return (
               <g key={`label-${s.row.value}`} style={{ pointerEvents: "none" }}>
-                <polyline points={`${x1},${y1} ${x2},${y2} ${x3},${y2}`} fill="none" stroke="#8a8a8a" strokeWidth={1} />
-                <text x={x3 + (right ? 5 : -5)} y={y2 + 4} textAnchor={right ? "start" : "end"} fill="var(--st-text)" fontSize={12}>
-                  {display(s.row)}
+                <polyline points={`${x1},${y1} ${x2},${y2} ${x3},${y2}`} fill="none" stroke="var(--st-faint)" strokeWidth={1} />
+                <text y={y2 + 4 - (lines.length - 1) * 7} textAnchor={right ? "start" : "end"} fill="var(--st-text)" fontSize={12}>
+                  {lines.map((line, index) => <tspan key={index} x={labelX} dy={index ? 14 : 0}>{line}</tspan>)}
                 </text>
               </g>
             );

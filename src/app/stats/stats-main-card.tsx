@@ -6,6 +6,7 @@ import type { StatsOverviewData } from "@/lib/stats-types";
 import {
   axisLabel,
   changeRatio,
+  chartTooltipPosition,
   formatCompact,
   formatDuration,
   formatMoney,
@@ -121,6 +122,7 @@ export function StatsMainCard({ data, loading, error, buckets, interval, live }:
             const content = (
               <>
                 <div className="stats-kpi-label">
+                  {kpi.toggle && <span className="stats-kpi-check" style={{ color: `var(--st-${kpi.toggle})` }} aria-hidden />}
                   {kpi.label}
                   {kpi.live && <span className="stats-live-dot" aria-hidden />}
                 </div>
@@ -220,9 +222,9 @@ export function StatsMainCard({ data, loading, error, buckets, interval, live }:
 
               {hover != null && (
                 <>
-                  <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + plotH} stroke="#555" strokeDasharray="3 3" />
+                  <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + plotH} stroke="var(--st-faint)" strokeDasharray="3 3" />
                   {show.visitors && (
-                    <circle cx={x(hover)} cy={yV(points[hover].visitors)} r={4} fill="var(--st-visitors)" stroke="#1d1d1d" strokeWidth={2} />
+                    <circle cx={x(hover)} cy={yV(points[hover].visitors)} r={4} fill="var(--st-visitors)" stroke="var(--st-card)" strokeWidth={2} />
                   )}
                 </>
               )}
@@ -232,14 +234,7 @@ export function StatsMainCard({ data, loading, error, buckets, interval, live }:
           )}
 
           {hovered && hover != null && (
-            <div
-              className="stats-tooltip"
-              style={{
-                top: 18,
-                left: x(hover) + 16 + 200 > width ? undefined : x(hover) + 16,
-                right: x(hover) + 16 + 200 > width ? width - x(hover) + 16 : undefined,
-              }}
-            >
+            <div className="stats-tooltip" style={{ top: 18, ...chartTooltipPosition(x(hover), width) }}>
               <div className="stats-tooltip-title">{tooltipLabel(hovered.bucket, interval)}</div>
               <div className="stats-tooltip-row">
                 <span className="stats-tooltip-key"><i style={{ background: "var(--st-visitors)" }} />Visitors</span>
