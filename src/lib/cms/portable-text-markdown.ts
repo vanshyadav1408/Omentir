@@ -1,4 +1,5 @@
 import type { PortableTextBlock } from "@portabletext/types";
+import { absoluteAssetUrl } from "@/app/seo";
 import { sanityImageUrl } from "@/sanity/lib/image";
 
 type MarkDef = { _key?: string; _type?: string; href?: string };
@@ -39,7 +40,7 @@ export function portableTextToMarkdown(value: PortableTextBlock[] | undefined): 
     }
     if (block._type === "image") {
       const image = block as unknown as { alt?: string };
-      const src = sanityImageUrl(block) || "";
+      const src = absoluteAssetUrl(sanityImageUrl(block) || "");
       const alt = typeof image.alt === "string" ? image.alt : "";
       if (src) lines.push(`![${alt}](${src})`);
       continue;

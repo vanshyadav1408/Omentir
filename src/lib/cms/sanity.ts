@@ -1,20 +1,5 @@
-import { unstable_cache } from "next/cache";
-import { client } from "@/sanity/lib/client";
-import {
-  blogBySlugQuery,
-  blogListQuery,
-  blogSlugsQuery,
-  guideBySlugQuery,
-  guideListQuery,
-  guideSlugsQuery,
-  helpListQuery,
-  legalBySlugQuery,
-  legalListQuery,
-  pageTranslationHeadsQuery,
-  pageTranslationQuery,
-  seoPageBySlugQuery,
-  seoPagesByFamilyQuery,
-} from "@/sanity/lib/queries";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { SeoFamily } from "@/app/seo-content/types";
 import type { HelpPage } from "@/app/help/types";
 import {
@@ -29,65 +14,58 @@ import {
 import { parseTranslationMap, type TranslationMap } from "./translation-units";
 import type { CmsBlogPost, CmsGuidePage, CmsLegalPage, CmsSeoPage } from "./types";
 
-function cached<T>(
-  key: string[],
-  tags: string[],
-  load: () => Promise<T>
-): Promise<T> {
-  return unstable_cache(load, key, { tags, revalidate: 300 })();
+// TEMPORARY, December 2026: the Sanity plan's API quota is used up until it
+// resets on 1 January 2027, so the site reads no Sanity data at all. To go back,
+// `git revert` the commit "Serve every CMS page and image from the repo until
+// Sanity's quota resets"; it holds the whole move and nothing else.
+//
+// Content lives in content/cms/*.json, copied out of Sanity by
+// scripts/export-cms.ts. Each file holds the same rows the old GROQ queries
+// returned, so the mappers below are unchanged. Files are read once per
+// process: a deploy restarts the server, so content changes ship with a deploy.
+type Row = Record<string, unknown>;
+const files = new Map<string, Row[]>();
+
+function load(name: string): Row[] {
+  let rows = files.get(name);
+  if (!rows) {
+    rows = JSON.parse(readFileSync(join(process.cwd(), "content", "cms", `${name}.json`), "utf8")) as Row[];
+    files.set(name, rows);
+  }
+  return rows;
 }
 
-async function groqFetch<T>(query: string, params: Record<string, string> = {}): Promise<T> {
-  return client.fetch<T>(query, params, { stega: false });
-}
+const bySlug = (rows: Row[], slug: string) => rows.find((row) => row.slug === slug);
 
 export async function fetchSeoPages(family: SeoFamily): Promise<CmsSeoPage[]> {
-  return cached(["cms-seo-pages", family, "cdn-v2"], ["cms", "cms:seo", `cms:seo:${family}`], async () => {
-    const rows = await groqFetch<unknown[]>(seoPagesByFamilyQuery, { family });
-    return (rows ?? []).map((row) => mapSeoPage(row, family)).filter((page): page is CmsSeoPage => Boolean(page));
-  });
+  return load("seo")
+    .filter((row) => row.family === family)
+    .map((row) => mapSeoPage(row, family))
+    .filter((page): page is CmsSeoPage => Boolean(page));
 }
 
 export async function fetchSeoPage(family: SeoFamily, slug: string): Promise<CmsSeoPage | undefined> {
-  return cached(
-    ["cms-seo-page", family, slug, "cdn-v2"],
-    ["cms", "cms:seo", `cms:seo:${family}`, `cms:seo:${family}:${slug}`],
-    async () => {
-      const row = await groqFetch<unknown>(seoPageBySlugQuery, { family, slug });
-      return mapSeoPage(row, family) ?? undefined;
-    }
-  );
+  const row = load("seo").find((r) => r.family === family && r.slug === slug);
+  return mapSeoPage(row ?? null, family) ?? undefined;
 }
 
 export async function fetchBlogs(): Promise<Array<Omit<CmsBlogPost, "body" | "faqItems">>> {
-  return cached(["cms-blogs", "cdn-v2"], ["cms", "cms:blog"], async () => {
-    const rows = await groqFetch<unknown[]>(blogListQuery);
-    return (rows ?? [])
-      .map(mapBlogListItem)
-      .filter((item): item is Omit<CmsBlogPost, "body" | "faqItems"> => Boolean(item));
-  });
+  return load("blogs")
+    .map(mapBlogListItem)
+    .filter((item): item is Omit<CmsBlogPost, "body" | "faqItems"> => Boolean(item));
 }
 
 export async function fetchBlog(slug: string): Promise<CmsBlogPost | undefined> {
-  return cached(["cms-blog", slug, "cdn-v2"], ["cms", "cms:blog", `cms:blog:${slug}`], async () => {
-    const row = await groqFetch<unknown>(blogBySlugQuery, { slug });
-    return mapBlogPost(row) ?? undefined;
-  });
+  return mapBlogPost(bySlug(load("blogs"), slug) ?? null) ?? undefined;
 }
 
 export async function fetchBlogSlugs(): Promise<string[]> {
-  return cached(["cms-blog-slugs"], ["cms", "cms:blog"], async () => {
-    const rows = await groqFetch<Array<{ slug?: string }>>(blogSlugsQuery);
-    return (rows ?? []).map((row) => row.slug).filter((slug): slug is string => Boolean(slug));
-  });
+  return load("blogs").map((row) => row.slug).filter((slug): slug is string => typeof slug === "string" && Boolean(slug));
 }
 
 export async function fetchHelpPages(): Promise<HelpPage[]> {
-  return cached(["cms-help"], ["cms", "cms:help"], async () => {
-    const rows = await groqFetch<unknown[]>(helpListQuery);
-    const drafts = (rows ?? []).map(mapHelpDraft).filter((page): page is NonNullable<typeof page> => Boolean(page));
-    return withHelpRelated(drafts);
-  });
+  const drafts = load("help").map(mapHelpDraft).filter((page): page is NonNullable<typeof page> => Boolean(page));
+  return withHelpRelated(drafts);
 }
 
 export async function fetchHelpPage(slug: string): Promise<HelpPage | undefined> {
@@ -96,41 +74,32 @@ export async function fetchHelpPage(slug: string): Promise<HelpPage | undefined>
 }
 
 export async function fetchGuides(): Promise<CmsGuidePage[]> {
-  return cached(["cms-guides", "cdn-v2"], ["cms", "cms:guide"], async () => {
-    const rows = await groqFetch<unknown[]>(guideListQuery);
-    return (rows ?? []).map(mapGuide).filter((page): page is CmsGuidePage => Boolean(page));
-  });
+  return load("guides").map(mapGuide).filter((page): page is CmsGuidePage => Boolean(page));
 }
 
 export async function fetchGuide(slug: string): Promise<CmsGuidePage | undefined> {
-  return cached(["cms-guide", slug, "cdn-v2"], ["cms", "cms:guide", `cms:guide:${slug}`], async () => {
-    const row = await groqFetch<unknown>(guideBySlugQuery, { slug });
-    return mapGuide(row) ?? undefined;
-  });
+  return mapGuide(bySlug(load("guides"), slug) ?? null) ?? undefined;
 }
 
 export async function fetchGuideSlugs(): Promise<string[]> {
-  return cached(["cms-guide-slugs"], ["cms", "cms:guide"], async () => {
-    const rows = await groqFetch<Array<{ slug?: string }>>(guideSlugsQuery);
-    return (rows ?? []).map((row) => row.slug).filter((slug): slug is string => Boolean(slug));
-  });
+  return load("guides").map((row) => row.slug).filter((slug): slug is string => typeof slug === "string" && Boolean(slug));
 }
 
 export async function fetchLegalPage(slug: string): Promise<CmsLegalPage | undefined> {
-  return cached(["cms-legal", slug], ["cms", "cms:legal", `cms:legal:${slug}`], async () => {
-    const row = await groqFetch<unknown>(legalBySlugQuery, { slug });
-    return mapLegalPage(row) ?? undefined;
-  });
+  return mapLegalPage(bySlug(load("legal"), slug) ?? null) ?? undefined;
 }
 
 export async function fetchLegalPages(): Promise<CmsLegalPage[]> {
-  return cached(["cms-legal-list"], ["cms", "cms:legal"], async () => {
-    const rows = await groqFetch<unknown[]>(legalListQuery);
-    return (rows ?? []).map(mapLegalPage).filter((page): page is CmsLegalPage => Boolean(page));
-  });
+  return load("legal").map(mapLegalPage).filter((page): page is CmsLegalPage => Boolean(page));
 }
 
 export type TranslatedType = "seoPage" | "blogPost" | "guide" | "helpArticle" | "legalPage";
+
+function translationRows(locale: string, sourceType: TranslatedType, family: string) {
+  return load("translations").filter(
+    (row) => row.locale === locale && row.sourceType === sourceType && (row.family ?? "") === family
+  );
+}
 
 /** Title and summary translations for every page of one kind, by slug. */
 export async function fetchTranslationHeads(
@@ -138,18 +107,11 @@ export async function fetchTranslationHeads(
   sourceType: TranslatedType,
   family = ""
 ): Promise<Record<string, TranslationMap>> {
-  return cached(["cms-i18n-heads", locale, sourceType, family], ["cms", "cms:i18n"], async () => {
-    const rows = await groqFetch<Array<{ slug?: string; head?: string }>>(pageTranslationHeadsQuery, {
-      locale,
-      sourceType,
-      family,
-    });
-    const heads: Record<string, TranslationMap> = {};
-    for (const row of rows ?? []) {
-      if (row.slug) heads[row.slug] = parseTranslationMap(row.head);
-    }
-    return heads;
-  });
+  const heads: Record<string, TranslationMap> = {};
+  for (const row of translationRows(locale, sourceType, family)) {
+    if (typeof row.slug === "string" && row.slug) heads[row.slug] = parseTranslationMap(row.head as string | undefined);
+  }
+  return heads;
 }
 
 /** The whole translation of one page. Empty when it has none yet. */
@@ -159,13 +121,6 @@ export async function fetchTranslation(
   slug: string,
   family = ""
 ): Promise<TranslationMap> {
-  return cached(["cms-i18n", locale, sourceType, family, slug], ["cms", "cms:i18n"], async () => {
-    const row = await groqFetch<{ head?: string; body?: string } | null>(pageTranslationQuery, {
-      locale,
-      sourceType,
-      family,
-      slug,
-    });
-    return parseTranslationMap(row?.head, row?.body);
-  });
+  const row = translationRows(locale, sourceType, family).find((r) => r.slug === slug);
+  return parseTranslationMap(row?.head as string | undefined, row?.body as string | undefined);
 }

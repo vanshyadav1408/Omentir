@@ -35,11 +35,10 @@ export function isBlogLive(
 }
 
 async function fromSanity<T>(load: () => Promise<T>, empty: T): Promise<T> {
-  if (!isSanityConfigured()) return empty;
   try {
     return await load();
   } catch (error) {
-    console.error("Sanity CMS fetch failed", error);
+    console.error("CMS content read failed", error);
     return empty;
   }
 }
@@ -52,7 +51,7 @@ async function fromSanity<T>(load: () => Promise<T>, empty: T): Promise<T> {
 // already in hand, and showing it beats showing nothing.
 
 function noTranslation(error: unknown): Record<string, never> {
-  console.error("Sanity translation fetch failed", error);
+  console.error("CMS translation read failed", error);
   return {};
 }
 
@@ -100,13 +99,12 @@ export async function getLiveBlogs(now?: Date) {
 }
 
 export async function getBlog(slug: string): Promise<CmsBlogPost | undefined> {
-  if (!isSanityConfigured()) return undefined;
   try {
     const post = await fetchBlog(slug);
     if (post && post.body.length > 0) return pageInPageLanguage(post, "blogPost");
     return undefined;
   } catch (error) {
-    console.error("Sanity blog fetch failed", error);
+    console.error("CMS blog read failed", error);
     return undefined;
   }
 }

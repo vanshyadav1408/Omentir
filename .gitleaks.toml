@@ -25,11 +25,18 @@ disabledRules = ["linkedin-client-id"]
 #   "linkedin" and trip the default linkedin-client-secret rule.
 # - The example license key and API key from AppSumo's licensing docs, used as
 #   fixtures in the AppSumo tests (the signature test reproduces their recipe).
+#
+# `content/cms/*.json` is the site's published page content, exported from
+# Sanity while its quota is used up (temporary, see src/lib/cms/sanity.ts).
+# Sanity's random block ids (`"_key":"..."`) trip generic-api-key about 1,800
+# times and blog keyword lists trip linkedin-client-secret. A full scan of these
+# files on 2026-12-21 found nothing from any other rule.
 [allowlist]
 paths = [
   '''(^|/)node_modules/''',
   '''(^|/)\.next/''',
   '''(^|/)private-infra/''',
+  '''(^|/)content/cms/[^/]+\.json$''',
 ]
 regexes = [
   '''8f3c1a9e6b24d0c75e18a4f2b9d63c07''',

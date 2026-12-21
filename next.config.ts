@@ -76,6 +76,9 @@ const privateIndexingRoutes = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Page content is read from disk at runtime (src/lib/cms/sanity.ts), which
+  // the file tracer cannot see, so ship it in the standalone output.
+  outputFileTracingIncludes: { "/*": ["./content/cms/**/*.json"] },
   // VPS deploys compile into a sidecar directory so the live `.next` keeps
   // serving until the new build is finished. See production-build.sh.
   distDir: process.env.NEXT_DIST_DIR || ".next",

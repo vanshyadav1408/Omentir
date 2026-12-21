@@ -8,7 +8,7 @@ import { MarketingTable, MarketingTd, MarketingTh, MarketingThead, MarketingTr }
 import { dedupeOutboundLinks } from "./dedupe-outbound-links";
 import { isHostLinkLabel, sameSitePath, splitMarkdownLinks } from "./markdown-links";
 import { headingId, headingIdFromBlock } from "./portable-text-toc";
-import { isSanityCdnUrl, sanityImageUrl } from "@/sanity/lib/image";
+import { isCmsImageUrl, sanityImageUrl } from "@/sanity/lib/image";
 
 function MarkdownCell({ text }: { text: string }) {
   return (
@@ -119,7 +119,7 @@ const components: PortableTextComponents = {
             fill
             className="object-cover"
             sizes="(max-width: 768px) 100vw, 768px"
-            unoptimized={isSanityCdnUrl(src)}
+            unoptimized={isCmsImageUrl(src)}
           />
         </span>
       );

@@ -82,7 +82,7 @@ describe("CMS mappers", () => {
       bannerUrl: "https://cdn.sanity.io/images/xatqbx3d/production/banner.jpg",
       bannerHotspotAlt: "Product screenshot",
     });
-    expect(item?.bannerSrc).toBe("https://cdn.sanity.io/images/xatqbx3d/production/banner.jpg?auto=format");
+    expect(item?.bannerSrc).toBe("/cms-images/banner.jpg");
     expect(item?.bannerAlt).toBe("Product screenshot");
   });
 
@@ -102,7 +102,7 @@ describe("CMS mappers", () => {
       "features"
     );
     expect(page?.ogImage).toEqual({
-      url: "https://cdn.sanity.io/images/xatqbx3d/production/lead-finders.avif?auto=format",
+      url: "/cms-images/lead-finders.avif",
       width: 1536,
       height: 1024,
       alt: "Lead finder illustration",
@@ -120,12 +120,26 @@ describe("CMS mappers", () => {
     expect(item?.bannerSrc).toBe("");
   });
 
-  test("asks Sanity CDN to pick a format so the page does not depend on Next decoding AVIF", async () => {
-    const { sanityImageUrl } = await import("@/sanity/lib/image");
-    expect(sanityImageUrl("https://cdn.sanity.io/images/xatqbx3d/production/banner.jpg")).toBe(
-      "https://cdn.sanity.io/images/xatqbx3d/production/banner.jpg?auto=format"
-    );
+  test("serves Sanity images from our own copy so pages make no request to Sanity's CDN", async () => {
+    const { isCmsImageUrl, sanityImageUrl } = await import("@/sanity/lib/image");
+    const src = sanityImageUrl("https://cdn.sanity.io/images/xatqbx3d/production/banner.avif?w=1200");
+    expect(src).toBe("/cms-images/banner.avif");
+    // The Next optimizer stays out of the way, so it never has to decode AVIF.
+    expect(isCmsImageUrl(src!)).toBe(true);
     expect(sanityImageUrl("/find-your-next-10-customers-banner.avif")).toBeUndefined();
+  });
+
+  test("every image the exported content uses is on our server, or the page shows a broken image", async () => {
+    const { existsSync, readdirSync, readFileSync } = await import("node:fs");
+    const files = new Set<string>();
+    for (const name of readdirSync("content/cms")) {
+      const text = readFileSync(`content/cms/${name}`, "utf8");
+      for (const [url] of text.matchAll(/https:\/\/cdn\.sanity\.io\/images\/[^"?\s\\]+/g)) {
+        files.add(url.slice(url.lastIndexOf("/") + 1));
+      }
+    }
+    expect(files.size).toBeGreaterThan(0);
+    expect([...files].filter((file) => !existsSync(`public/cms-images/${file}`))).toEqual([]);
   });
 });
 describe("guide visual blocks", () => {
@@ -211,11 +225,9 @@ describe("blog portable text roundtrip", () => {
     expect(blocks[0]).toMatchObject({ _type: "image", src: "/agent-api-key-creation.avif" });
   });
 
-  test("writes a Sanity CDN image to markdown so .md twins do not point at deleted public files", () => {
+  test("writes a CMS image to markdown as a full URL on our site so .md readers can fetch it", () => {
     const blocks = markdownToPortableText("![API key screen](https://cdn.sanity.io/images/xatqbx3d/production/key.avif)");
-    expect(portableTextToMarkdown(blocks)).toContain(
-      "![API key screen](https://cdn.sanity.io/images/xatqbx3d/production/key.avif?auto=format)"
-    );
+    expect(portableTextToMarkdown(blocks)).toContain("![API key screen](https://omentir.com/cms-images/key.avif)");
   });
 });
 

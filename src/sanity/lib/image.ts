@@ -7,12 +7,21 @@ export function isSanityCdnUrl(src: string) {
   return src.startsWith("https://cdn.sanity.io/") || src.startsWith("http://cdn.sanity.io/");
 }
 
-function withAutoFormat(url: string) {
+// TEMPORARY until Sanity's quota resets on 1 January 2027 (see src/lib/cms/sanity.ts):
+// pages load every CMS image from our own copy in public/cms-images
+// (scripts/download-cms-images.ts), not Sanity's CDN.
+const LOCAL_IMAGES = "/cms-images/";
+
+/** CMS images skip the Next optimizer, so it never has to decode AVIF. */
+export function isCmsImageUrl(src: string) {
+  return src.startsWith(LOCAL_IMAGES) || isSanityCdnUrl(src);
+}
+
+function servedUrl(url: string) {
   if (!isSanityCdnUrl(url)) return url;
   try {
-    const parsed = new URL(url);
-    if (!parsed.searchParams.has("auto")) parsed.searchParams.set("auto", "format");
-    return parsed.toString();
+    const path = new URL(url).pathname;
+    return `${LOCAL_IMAGES}${path.slice(path.lastIndexOf("/") + 1)}`;
   } catch {
     return url;
   }
@@ -22,7 +31,7 @@ export function sanityImageUrl(source: unknown, width = 1200): string | undefine
   if (!source) return undefined;
   if (typeof source === "string") {
     if (source.startsWith("https://") || source.startsWith("http://")) {
-      return withAutoFormat(source);
+      return servedUrl(source);
     }
     return undefined;
   }
@@ -30,7 +39,7 @@ export function sanityImageUrl(source: unknown, width = 1200): string | undefine
   if (builder) {
     try {
       const url = builder.image(source as SanityImageSource).width(width).auto("format").url();
-      if (url) return url;
+      if (url) return servedUrl(url);
     } catch {
       // Source may already be a resolved CDN URL from GROQ (src / url).
     }
@@ -38,7 +47,7 @@ export function sanityImageUrl(source: unknown, width = 1200): string | undefine
   const row = source as Record<string, unknown>;
   for (const value of [row.src, row.url]) {
     if (typeof value === "string" && (value.startsWith("https://") || value.startsWith("http://"))) {
-      return withAutoFormat(value);
+      return servedUrl(value);
     }
   }
   return undefined;
