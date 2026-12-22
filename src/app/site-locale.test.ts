@@ -8,6 +8,7 @@ import CLIENT_ZH from "./site-messages.client.zh.json";
 import AUTO_ZH from "./site-messages.zh.json";
 import { ZH_ROUTES, matchZhRoute } from "./zh/routes";
 import { ZH, siteT } from "./site-messages";
+import { CHRISTMAS_OFFER_ENDS_AT, atTodaysPrice } from "@/lib/whop-plan-selection";
 
 const APP_DIR = import.meta.dir;
 
@@ -133,6 +134,12 @@ describe("Chinese for visitors in China and Taiwan", () => {
       expect(chinesePathFor(path, "CN", undefined)).toBeNull();
     }
   });
+
+  // /zh/human-check needs the check itself, so sending a visitor there loops
+  // between the two addresses and nobody in China can open the site.
+  test("the human check page is never redirected to Chinese", () => {
+    for (const country of ["CN", "TW"]) expect(chinesePathFor("/human-check", country, undefined)).toBeNull();
+  });
 });
 
 describe("Chinese copy", () => {
@@ -162,7 +169,12 @@ describe("Chinese copy", () => {
   // English without any error. This is the only place that notices.
   test("every key still matches English copy somewhere in the site", () => {
     const source = sourceText(APP_DIR);
-    const derived = new Set([defaultTitle, ...planStrings]);
+    // Lines at the regular price are made from the offer's lines once it ends.
+    const afterOffer = Object.keys(ZH)
+      .map((key) => [key, atTodaysPrice(key, new Date(CHRISTMAS_OFFER_ENDS_AT))])
+      .filter(([key, regular]) => regular !== key)
+      .map(([, regular]) => regular);
+    const derived = new Set([defaultTitle, ...planStrings, ...afterOffer]);
     const stale = Object.keys(ZH).filter((key) => !derived.has(key) && !source.includes(key));
     expect(stale).toEqual([]);
   });

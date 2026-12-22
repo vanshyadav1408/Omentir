@@ -7,8 +7,10 @@ export type SiteLocale = "en" | "zh";
 export const SITE_LOCALE_TAG: Record<SiteLocale, string> = { en: "en", zh: "zh-Hans" };
 
 /** Public addresses with no Chinese page: redirects, files, the CMS studio,
- *  the owner's analytics page and the landing page draft. */
-const NOT_TRANSLATED = new Set(["demo", "new-landing", "page-markdown", "stats", "studio", "zh"]);
+ *  the owner's analytics page, the landing page draft and the human check.
+ *  The check must stay here: /zh/human-check itself needs the check, so a
+ *  visitor in China would be sent back and forth forever. */
+const NOT_TRANSLATED = new Set(["demo", "human-check", "new-landing", "page-markdown", "stats", "studio", "zh"]);
 
 /** True for an English address that also exists in Chinese under /zh. That is
  *  every public marketing page: the homepage, pricing, the product pages and
