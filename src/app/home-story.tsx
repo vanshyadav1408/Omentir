@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import HeroCta from "./hero-cta";
 import HomeReelLine from "./home-reel-line";
+import { SlideStops } from "./home-scroll-acts";
 import HomeScrollStops from "./home-scroll-stops";
 import HomeWinterSky from "./home-winter-sky";
 import { LogoGlyph } from "./logo-mark";
@@ -222,6 +223,7 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
       >
         {/* The second line is fully in from 0.43. */}
         <Stop p={0.6} />
+        <SlideStops count={2} />
         <div className="nx-pin">
           <HomeWinterSky />
           <div className="nx-title nx-title-1" data-nx-p="">
@@ -255,6 +257,7 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
         {PROBLEMS.map(([lead], i) => (
           <Stop key={lead} p={(i + 0.5) / PROBLEMS.length} />
         ))}
+        <SlideStops count={PROBLEMS.length} />
         <div className="nx-pin">
           <div className="nx-stage">
             <div className="nx-say">

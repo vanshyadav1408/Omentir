@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
-import CustomerLogoWall from "./customer-logo-wall";
 import HomeAgentDemo from "./home-agent-demo";
+import { SlideStops } from "./home-scroll-acts";
 import { IntegrationMark } from "./integrations/integration-logo";
 import { PROOF_STATS } from "./proof-data";
 import type { SiteLocale } from "./site-locale";
@@ -225,6 +225,7 @@ export default function HomeInfo({ locale = "en" }: { locale?: SiteLocale }) {
         className="nx-act nx-deck"
         style={{ "--n": FEATURES.length } as CSSProperties}
       >
+        <SlideStops count={FEATURES.length} />
         <div className="nx-pin">
           <div className="nx-stage">
             <div className="nx-deck-say">
@@ -329,6 +330,7 @@ export default function HomeInfo({ locale = "en" }: { locale?: SiteLocale }) {
         data-step="0"
         className="nx-act nx-proof"
       >
+        <SlideStops count={PROOF_STATS.length} />
         <div className="nx-pin">
           <i className="nx-stars" aria-hidden="true" />
           <h2 id="nx-results-heading">
@@ -345,7 +347,6 @@ export default function HomeInfo({ locale = "en" }: { locale?: SiteLocale }) {
           <Ticks count={PROOF_STATS.length} />
         </div>
       </section>
-      <CustomerLogoWall locale={locale} />
     </>
   );
 }

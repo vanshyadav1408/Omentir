@@ -14943,9 +14943,17 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* ── Homepage on phones ──────────────────────────────────────────────────
-   Short desktop windows keep the opening pins. Phones and touch tablets
-   read straight through, with no spring, scroll stops or animated blur.
-   Keep the touch breakpoint in sync with HomeScrollActs. */
+   Short desktop windows keep the opening pins. The stacked phone layout
+   doubles as the fallback for short screens, reduced motion and no script.
+   HomeScrollActs enables native slides when there is room. */
+.nx-frames {
+  display: none;
+}
+
+.nx-rest {
+  display: contents;
+}
+
 @media (max-height: 680px) {
   .nx-hero {
     height: 180svh;
@@ -15460,6 +15468,209 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
   .nx-agent {
     font-size: 13px;
+  }
+}
+
+/* The scroll targets move behind a stationary stage. Native snapping lets
+   a swipe advance one slide without cancelling touch events or momentum.
+   The last, oversized target leaves the rest of the page free to scroll. */
+@media (min-height: 560px) and (prefers-reduced-motion: no-preference) {
+  :root:has(.nx-home[data-slides]) {
+    scroll-snap-type: y mandatory;
+  }
+
+  .nx-home[data-slides] {
+    & :is(.nx-frames > i, .nx-why-act, .nx-brand, .nx-slide, .nx-rest) {
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+    }
+
+    & .nx-rest {
+      display: block;
+      padding-top: 36px;
+    }
+
+    & .nx-act:has(.nx-frames) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      overflow: visible;
+    }
+
+    & .nx-frames {
+      display: grid;
+      grid-area: 1 / 1;
+      grid-auto-rows: 100svh;
+      pointer-events: none;
+    }
+
+    & .nx-frames + .nx-pin {
+      grid-area: 1 / 1;
+      align-self: start;
+      position: sticky;
+      top: 0;
+    }
+
+    & :is(.nx-pin, .nx-slide) {
+      min-height: 100svh;
+      align-content: center;
+      padding-block: 80px 24px;
+    }
+
+    & .nx-hero .nx-pin {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      padding-bottom: min(42vw, 27svh);
+    }
+
+    & .nx-hero .nx-title {
+      display: block;
+      grid-area: 1 / 1;
+      margin: 0 auto;
+    }
+
+    & .nx-title-2 {
+      font: 600 clamp(32px, 9vw, 52px) / 1.12 var(--font-cal-display);
+      letter-spacing: -0.024em;
+      color: white;
+    }
+
+    & .nx-hero[data-step="0"] .nx-title-2,
+    & .nx-hero[data-step="1"] :is(.nx-title-1, .nx-down) {
+      visibility: hidden;
+    }
+
+    & .nx-hero[data-step="1"] .nx-title-2 {
+      animation: nx-rise 450ms var(--site-ease);
+    }
+
+    & .nx-sky {
+      animation: none;
+      transition: transform 650ms var(--site-ease);
+    }
+
+    & .nx-hero[data-step="1"] .nx-sky {
+      transform: scale(1.07);
+    }
+
+    /* Overlay matching rows so the tallest sample sets the space for all
+       slides. Shorter cards stay centered and the heading never jumps. */
+    & .nx-stage {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      padding-top: 0;
+      align-items: center;
+    }
+
+    & .nx-say h2,
+    & .nx-deck h2 {
+      grid-area: 1 / 1;
+    }
+
+    & .nx-problems .nx-scene {
+      grid-area: 2 / 1;
+      padding: 64px 0 0;
+    }
+
+    & .nx-deck .nx-swap > li h3 {
+      grid-area: 2 / 1;
+      margin-top: clamp(24px, 5svh, 52px);
+    }
+
+    & .nx-deck-note { grid-area: 3 / 1; }
+    & .nx-deck .nx-scene { grid-area: 4 / 1; }
+    & .nx-deck .nx-also { grid-area: 5 / 1; }
+
+    & .nx-proof .nx-pin,
+    & .nx-proof .nx-swap {
+      display: grid;
+      grid-template-rows: auto;
+    }
+
+    & .nx-proof .nx-swap > li {
+      grid-area: 1 / 1;
+    }
+
+    & .nx-ticks {
+      display: flex;
+      position: static;
+      transform: none;
+      justify-content: center;
+      gap: 7px;
+      order: 100;
+      margin-top: clamp(24px, 5svh, 52px);
+    }
+
+    & .nx-agent-wrap {
+      margin-top: 20px;
+    }
+
+    & .nx-slide .nx-also {
+      margin-top: 12px;
+    }
+
+    & .nx-agent-body {
+      height: clamp(220px, 100svh - 430px, 400px);
+    }
+
+    @media (max-height: 750px) {
+      & :is(.nx-pin, .nx-slide) {
+        padding-block: 74px 14px;
+      }
+
+      & .nx-ticks,
+      & .nx-deck .nx-swap > li h3,
+      & .nx-deck .nx-swap > li:first-child h3 {
+        margin-top: 16px;
+      }
+
+      /* Keep the circled reply in place. Only trim the filler rows after it. */
+      & .nx-scr {
+        min-height: 0;
+        padding-bottom: 12px;
+      }
+
+      & .nx-fav:last-child { display: none; }
+      & .nx-flow, & .nx-wall { margin-top: 24px; }
+      & .nx-flow li:not(:last-child) { padding-bottom: 18px; }
+      & .nx-claim { padding-block: 10px; }
+      & .nx-wall li { padding-block: 8px; }
+      & .nx-agents h2 { font-size: 22px; }
+      & .nx-agent-body { height: calc(100svh - 393px); }
+    }
+
+    @media (max-height: 635px) {
+      & .nx-fav:nth-last-child(2) { display: none; }
+      & .nx-chat { gap: 6px; padding: 10px; }
+      & .nx-chat p { padding: 7px 10px; }
+      & .nx-list p { padding-block: 9px; }
+      & .nx-problems .nx-scene { padding-top: 52px; }
+      & .nx-say h2, & .nx-deck h2 { font-size: 23px; }
+      & .nx-deck h3 { font-size: 20px; }
+      & .nx-deck .nx-scene { padding-top: 6px; }
+      & .nx-demo-rows li { padding-block: 6px; }
+      & .nx-flow { --icon: 44px; }
+      & .nx-flow b { font-size: 23px; }
+      & .nx-brand { --mark: 60px; }
+    }
+
+    & .nx-act[data-step="0"] :is(.nx-say h2, .nx-scene, .nx-swap > li):nth-of-type(1),
+    & .nx-act[data-step="1"] :is(.nx-say h2, .nx-scene, .nx-swap > li):nth-of-type(2),
+    & .nx-act[data-step="2"] :is(.nx-say h2, .nx-scene, .nx-swap > li):nth-of-type(3),
+    & .nx-act[data-step="3"] :is(.nx-say h2, .nx-scene, .nx-swap > li):nth-of-type(4),
+    & .nx-act[data-step="4"] :is(.nx-scene, .nx-swap > li):nth-of-type(5),
+    & .nx-act[data-step="5"] :is(.nx-scene, .nx-swap > li):nth-of-type(6) {
+      --visible: visible;
+      --enter: nx-rise;
+    }
+
+    & :is(.nx-say h2, .nx-scene, .nx-deck .nx-swap > li > *, .nx-proof .nx-swap > li) {
+      visibility: var(--visible, hidden);
+      animation: var(--enter, none) 420ms var(--site-ease);
+    }
+
+    & :is(.nx-prop, .nx-demo, .nx-deck h2, .nx-proof h2) {
+      animation: none;
+    }
   }
 }
 

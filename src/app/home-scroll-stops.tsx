@@ -22,9 +22,8 @@ const snapMs = (distance: number) => Math.min(600, 300 + distance * 0.25);
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
-/** Where the page is left alone. On a phone the story is not pinned
- *  (globals.css, "Homepage on phones"), and on any touch screen moving the
- *  page after the finger lifts fights the browser's own momentum scroll. */
+/** Phones use native snap targets in globals.css. Moving the page after
+ *  a finger lifts would fight the browser's own momentum scroll. */
 const NO_SETTLE = "(max-width: 820px), (max-height: 680px), (pointer: coarse)";
 
 export default function HomeScrollStops() {

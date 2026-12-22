@@ -14,7 +14,8 @@ import { useEffect } from "react";
  *  globals.css does the rest.
  *  Steps read the scroll position itself, not the spring.
  *  Each `[data-nx-reveal]` gets `data-in` as it enters the viewport.
- *  On the stacked homepage only these one-time reveals need script. */
+ *  On mobile the browser handles snapping. Each visible stop selects
+ *  its slide without running the desktop spring on touch scrolls. */
 
 /** Spring stiffness, per second. The written value trails a steady scroll by
  *  2 / PULL seconds and settles about a quarter second after it stops. */
@@ -31,6 +32,15 @@ type Act = {
   speed: number;
   written: string;
 };
+
+/** One native snap target per slide, behind the sticky content. */
+export function SlideStops({ count }: { count: number }) {
+  return (
+    <div className="nx-frames" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => <i key={i} data-slide={i} />)}
+    </div>
+  );
+}
 
 export default function HomeScrollActs() {
   useEffect(() => {
@@ -121,6 +131,7 @@ export default function HomeScrollActs() {
     let observer: IntersectionObserver | undefined;
     const disconnect = () => {
       observer?.disconnect();
+      home?.removeAttribute("data-slides");
       if (pending !== null) window.cancelAnimationFrame(pending);
       pending = null;
       window.removeEventListener("scroll", schedule);
@@ -129,14 +140,24 @@ export default function HomeScrollActs() {
     const connect = () => {
       disconnect();
       if (home && stacked.matches) {
+        home.setAttribute("data-slides", "");
         observer = new IntersectionObserver((entries, self) => {
           for (const entry of entries) {
             if (!entry.isIntersecting) continue;
+            const slide = entry.target.getAttribute("data-slide");
+            if (slide !== null) {
+              // Leave the current slide still until the next one clearly wins.
+              if (entry.intersectionRatio >= 0.6) {
+                entry.target.closest("[data-nx-act]")?.setAttribute("data-step", slide);
+              }
+              continue;
+            }
             entry.target.setAttribute("data-in", "");
             self.unobserve(entry.target);
           }
-        });
+        }, { threshold: [0, 0.6] });
         for (const el of reveals) if (!el.hasAttribute("data-in")) observer.observe(el);
+        for (const el of home.querySelectorAll(".nx-frames > i")) observer.observe(el);
         return;
       }
       loaded = false;

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import CustomerLogoWall from "./customer-logo-wall";
 import FaqSplitSection from "./faq-split-section";
 import HomeInfo from "./home-info";
 import HomeScrollActs from "./home-scroll-acts";
@@ -107,42 +108,45 @@ export default function HomePage({ locale = "en" }: { locale?: SiteLocale }) {
       <HomeStory locale={locale} />
       <HomeInfo locale={locale} />
 
-      <section id="pricing" aria-labelledby="home-pricing-heading" className="nx-info min-w-0">
-        <h2 id="home-pricing-heading">
-          {t("Pricing with a")} <em>{t("booking guarantee")}</em>
-        </h2>
-        <PlanAwarePricingCards site offerLive={isChristmasOfferLive()} className="mx-auto mt-12 w-full max-w-4xl" />
-      </section>
-
-      <FaqSplitSection items={faq} className="nx-faq" widthClass="nx-info" locale={locale} />
-
-      <section aria-labelledby="nx-end-heading" className="nx-end">
-        <i className="nx-stars" aria-hidden="true" />
-        <WinterRange />
-        <div>
-          <h2 id="nx-end-heading">
-            {locale === "zh" ? (
-              <>
-                约到会议，建起你的<mark>销售管道</mark>。
-              </>
-            ) : (
-              <>
-                Book meetings. <br />Build your <mark>revenue pipeline</mark>.
-              </>
-            )}
+      <div className="nx-rest">
+        <CustomerLogoWall locale={locale} />
+        <section id="pricing" aria-labelledby="home-pricing-heading" className="nx-info min-w-0">
+          <h2 id="home-pricing-heading">
+            {t("Pricing with a")} <em>{t("booking guarantee")}</em>
           </h2>
-          <div className="nx-cta">
-            <Link href="/signup" className="site-btn site-btn-primary">
-              {t("Get started")}
-            </Link>
-            <Link href="/demo" className="site-btn site-btn-outline">
-              {t("Book a demo")}
-            </Link>
-          </div>
-        </div>
-      </section>
+          <PlanAwarePricingCards site offerLive={isChristmasOfferLive()} className="mx-auto mt-12 w-full max-w-4xl" />
+        </section>
 
-      <MarketingFooter locale={locale} />
+        <FaqSplitSection items={faq} className="nx-faq" widthClass="nx-info" locale={locale} />
+
+        <section aria-labelledby="nx-end-heading" className="nx-end">
+          <i className="nx-stars" aria-hidden="true" />
+          <WinterRange />
+          <div>
+            <h2 id="nx-end-heading">
+              {locale === "zh" ? (
+                <>
+                  约到会议，建起你的<mark>销售管道</mark>。
+                </>
+              ) : (
+                <>
+                  Book meetings. <br />Build your <mark>revenue pipeline</mark>.
+                </>
+              )}
+            </h2>
+            <div className="nx-cta">
+              <Link href="/signup" className="site-btn site-btn-primary">
+                {t("Get started")}
+              </Link>
+              <Link href="/demo" className="site-btn site-btn-outline">
+                {t("Book a demo")}
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        <MarketingFooter locale={locale} />
+      </div>
     </main>
   );
 }
