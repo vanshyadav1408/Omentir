@@ -332,14 +332,6 @@ async function askModel(
     // (the outreach writer and then its judge) is billed at a tenth of the
     // input price the second time.
     system?: string;
-    // Thinking bills as output, and even at effort low Haiku spent 600-1,200
-    // tokens on it per call. Measured 2026-12-16 with it off: reply
-    // classification matched exactly, and website, setup, preview and profile
-    // output held up, for 40-80% fewer output tokens. Outreach drafting keeps
-    // it: with the writer's off, the judge rejected every candidate for 3 of 12
-    // messages (retries cost more than the thinking saved), and with the
-    // judge's off it passed an invented claim.
-    think?: boolean;
     timeoutMs?: number;
   } = {},
 ) {
@@ -353,7 +345,8 @@ async function askModel(
         ? { system: [{ type: "text", text: options.system, cache_control: { type: "ephemeral" } }] }
         : {}),
       messages: [{ role: "user", content: prompt }],
-      thinking: options.think ? { type: "adaptive" } : { type: "disabled" },
+      // On for every call (Vansh, 2026-12-22). It bills as output tokens.
+      thinking: { type: "adaptive" },
       output_config: { effort: "low" },
     },
     // Callers a user is actively waiting on pass a deadline; without one a
@@ -552,8 +545,7 @@ async function generateJson<T>(
     timeoutMs,
     deadlineAt,
     system,
-    think,
-  }: { timeoutMs?: number; deadlineAt?: number; system?: string; think?: boolean } = {},
+  }: { timeoutMs?: number; deadlineAt?: number; system?: string } = {},
 ) {
   if (!getAIConfig()) return fallback;
   const remainingMs = () => (deadlineAt === undefined ? Infinity : deadlineAt - Date.now());
@@ -566,7 +558,6 @@ async function generateJson<T>(
     try {
       const text = await askModel(prompt, {
         system,
-        think,
         timeoutMs: Number.isFinite(attemptMs) ? attemptMs : undefined,
       });
       return parseJson(text, fallback);
@@ -1244,12 +1235,20 @@ function enumValue<T extends string>(value: unknown, allowed: readonly T[], fall
  * Who a buyer would compare this product with. LinkedIn addresses are left out
  * on purpose: the model guesses them, so competitor-suggestions.ts looks the
  * pages up and checks them instead.
+ *
+ * From the model's own knowledge, on CLAUDE_MODEL (Vansh, 2026-12-22). Measured
+ * on ten products, Haiku led to 34 proven pages and Sonnet 5.6 to 58. Web search
+ * or higher effort took Haiku only to 37.
  */
 export async function findCompetitors(profile: ProductProfile) {
-  const text = await askWithSearch(
+  // generateJson would answer "none", which the form shows as a real result.
+  if (!getAIConfig()) throw new Error("AI is not configured. Set CLAUDE_MODEL and ANTHROPIC_API_KEY.");
+  const parsed = await generateJson<{
+    competitors?: Array<{ name?: unknown; website?: unknown }>;
+  }>(
     `Find direct competitors of this product: companies the same buyer would compare with it before choosing. Match the kind of business, the customer it serves, and the market it sells in. Prefer companies that are active on LinkedIn. Leave out the company itself, marketplaces, review sites, and companies that have shut down.
 
-Return only JSON, closest competitor first: {"competitors": [{"name": "...", "website": "https://..."}]}. List up to 8. website is the company's own homepage as search shows it. Return fewer rather than guess.
+Return only JSON, closest competitor first: {"competitors": [{"name": "...", "website": "https://..."}]}. List up to 8. website is the company's own homepage. Return fewer rather than guess.
 
 Product:
 ${JSON.stringify({
@@ -1261,9 +1260,9 @@ ${JSON.stringify({
   targetBuyers: profile.targetBuyers,
   preferredLocations: profile.preferredLocations,
 })}`,
-    { temperature: 0.2, timeoutMs: 40_000 },
+    {},
+    { deadlineAt: Date.now() + 30_000 },
   );
-  const parsed = parseJson<{ competitors?: Array<{ name?: unknown; website?: unknown }> }>(text, {});
   return (Array.isArray(parsed.competitors) ? parsed.competitors : [])
     .map((item) => ({
       name: String(item?.name || "").trim(),
@@ -1656,7 +1655,7 @@ Return only JSON: {"candidates": [{"message": "..."}, ...]}
 
 ${input.facts}`,
     { candidates: [] },
-    { system: OUTREACH_SYSTEM_PROMPT, think: true },
+    { system: OUTREACH_SYSTEM_PROMPT },
   );
 
   const rejected: string[] = [];
@@ -1694,7 +1693,7 @@ ${survivors.map((message, index) => `${index + 1}. ${message}`).join("\n")}
 
 ${input.facts}`,
     { choice: 1 },
-    { system: OUTREACH_SYSTEM_PROMPT, think: true },
+    { system: OUTREACH_SYSTEM_PROMPT },
   );
   const choice = Math.round(Number(judged.choice));
   if (choice === 0) throw new Error("AI judge found unsupported claims in every draft; retrying later.");
