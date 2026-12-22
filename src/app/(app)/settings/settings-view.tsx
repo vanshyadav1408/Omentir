@@ -1059,10 +1059,7 @@ export default function SettingsView({
 
             {tab === "Restrictions" && (
               <>
-                <SectionHeader
-                  title="Restrictions"
-                  description="Every agent skips these people. Outreach already running to them stops."
-                />
+                <SectionHeader title="Restrictions" />
                 <BlacklistPanel />
               </>
             )}

@@ -70,9 +70,6 @@ export default function BlacklistPanel() {
         <label className="text-[14px] font-semibold text-zinc-900" htmlFor="blocked-country-select">
           Blocked countries
         </label>
-        <p className="text-[13px] leading-5 text-zinc-600">
-          People with no location on their profile are not blocked.
-        </p>
         <div className="relative w-full max-w-xs">
           <select
             id="blocked-country-select"
@@ -92,7 +89,7 @@ export default function BlacklistPanel() {
             }}
             className="h-9 w-full cursor-pointer appearance-none rounded-md border border-zinc-300 bg-white pl-4 pr-10 text-[14px] text-zinc-900 outline-none focus:border-[#ba3871] disabled:opacity-50"
           >
-            <option value="">Choose a country to block</option>
+            <option value="">Choose a country</option>
             {countryOptions
               .filter((country) => !blockedCountryNames.has(country))
               .map((country) => (
@@ -128,24 +125,19 @@ export default function BlacklistPanel() {
               </li>
             ))}
           </ul>
-        ) : entries ? (
-          <p className="text-[13px] text-zinc-600">No countries are blocked.</p>
         ) : null}
       </div>
 
       <div className="grid gap-2 rounded-md border border-zinc-200 bg-white p-4">
         <label className="text-[14px] font-semibold text-zinc-900" htmlFor="blacklist-input">
-          Block people or companies
+          Blocked people and companies
         </label>
-        <p className="text-[13px] leading-5 text-zinc-600">
-          One per line. A company blocks everyone who works there now.
-        </p>
         <textarea
           id="blacklist-input"
           value={text}
           onChange={(event) => setText(event.target.value)}
-          rows={5}
-          placeholder={"https://www.linkedin.com/in/jane-doe\nAcme Inc\nhttps://www.linkedin.com/company/globex"}
+          rows={3}
+          placeholder={"https://www.linkedin.com/in/jane-doe\nAcme Inc"}
           className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-[14px] text-zinc-900 outline-none focus:border-[#ba3871]"
         />
         <div className="flex flex-wrap items-center gap-3">
@@ -176,23 +168,21 @@ export default function BlacklistPanel() {
         </div>
       </div>
 
-      <div className="rounded-md border border-zinc-200 bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 p-3">
-          <span className="text-[14px] font-semibold text-zinc-900">
-            {entries === null ? "Loading..." : `${people.length} people and companies blocked`}
-          </span>
-          {people.length > 8 ? (
-            <input
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              placeholder="Search"
-              className="h-8 w-48 rounded-md border border-zinc-300 px-2 text-[13px] outline-none focus:border-[#ba3871]"
-            />
-          ) : null}
-        </div>
-        {entries && people.length === 0 ? (
-          <p className="p-4 text-[13px] text-zinc-600">Nobody is blocked yet.</p>
-        ) : (
+      {people.length ? (
+        <div className="rounded-md border border-zinc-200 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 p-3">
+            <span className="text-[14px] font-semibold text-zinc-900">
+              {people.length} blocked
+            </span>
+            {people.length > 8 ? (
+              <input
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+                placeholder="Search"
+                className="h-8 w-48 rounded-md border border-zinc-300 px-2 text-[13px] outline-none focus:border-[#ba3871]"
+              />
+            ) : null}
+          </div>
           <ul className="max-h-[420px] divide-y divide-zinc-100 overflow-y-auto">
             {shown.map((entry) => (
               <li key={entry.id} className="flex items-center justify-between gap-3 px-3 py-2">
@@ -224,8 +214,8 @@ export default function BlacklistPanel() {
               </li>
             ))}
           </ul>
-        )}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
