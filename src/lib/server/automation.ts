@@ -40,6 +40,7 @@ import {
   hasDailyQuotaRemaining,
   loadSchedulingContext,
   ownerWasEmailedAboutRequest,
+  bringQueuedMessagesForward,
   planActionSlots,
   type SchedulingContext,
   enrollNewLeadsInCampaign,
@@ -148,6 +149,7 @@ import {
   inviteCooldownPark,
   isWithinSendWindow,
   SPACING_MINUTES,
+  type ReservedSend,
   type SendActionKind,
 } from "./send-schedule";
 import { listActiveOwnSessionAccountIds } from "./linkedin-own/session-store";
@@ -244,6 +246,12 @@ const LINKEDIN_BILLING_PURGE_INTERVAL_MS = 30 * 60 * 1000;
 // repeat of a one-time cleanup rather than a per-tick read.
 const LEGACY_ACCOUNT_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const PROXY_RESTOCK_INTERVAL_MS = 5 * 60_000;
+// One pass over messages booked behind invites before invites stopped holding
+// them back (bringQueuedMessagesForward). New ones are planned right already,
+// so this runs once: the interval only has to outlive the code, which can go
+// after the pass has run.
+const QUEUED_MESSAGE_PASS_TASK = "bring-queued-messages-forward";
+const QUEUED_MESSAGE_PASS_INTERVAL_MS = 400 * 24 * 60 * 60 * 1000;
 const LINKEDIN_WORKSPACE_PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 // Paused/draft campaigns park their enrollments a full day (marked with
 // pausedDeferredAt) because resumeCampaign wakes them explicitly - shorter
@@ -322,12 +330,12 @@ type TickBudget = {
   // Only one enrollment per account per tick is allowed to be the cooldown
   // probe candidate, so the rest of the queue does not burn profile views.
   inviteProbeUsed?: boolean;
-  // Slots handed out by the planner earlier in this same tick. They are already
+  // Sends the planner placed earlier in this same tick. They are already
   // written to their enrollments, but a Firestore query issued moments later
   // may not see them yet, so they ride along as additionalReserved to stop two
   // enrollments in one tick being planned onto the same minute.
-  slotsPlannedThisTick: number[];
-  // Reserved slots + spent quota, read once per account per tick. Without this
+  slotsPlannedThisTick: ReservedSend[];
+  // Queued sends + spent quota, read once per account per tick. Without this
   // every deferred enrollment re-ran two Firestore queries on every tick.
   // The quota snapshot goes stale as this tick sends, which can only make the
   // planner optimistic about today; hasDailyQuotaRemaining is still checked
@@ -443,7 +451,7 @@ async function reserveSendSlot(input: {
     });
     const slot = plan.get(input.enrollmentId);
     if (slot === undefined) return addMinutes(PACING_FALLBACK_MINUTES);
-    budget.slotsPlannedThisTick.push(slot);
+    budget.slotsPlannedThisTick.push({ id: input.enrollmentId, at: slot, kind: input.kind });
     return new Date(slot).toISOString();
   } catch (error) {
     // Planning is a read-heavy path; a Firestore hiccup must not strand the
@@ -2057,6 +2065,34 @@ async function previewEnrollment(
   return step.messageTemplate.trim() ? "would-send-message" : "would-draft-and-send-message";
 }
 
+async function runQueuedMessagePass(mode: AutomationSafetyMode, workspaceIds: string[]) {
+  if (mode.dryRun || !workspaceIds.length) return;
+  if (!(await claimSystemTask(QUEUED_MESSAGE_PASS_TASK, QUEUED_MESSAGE_PASS_INTERVAL_MS))) return;
+  for (const workspaceId of workspaceIds) {
+    if (isWorkspaceAutomationPaused(mode, workspaceId)) continue;
+    try {
+      const moved = await bringQueuedMessagesForward(workspaceId);
+      if (!moved) continue;
+      await safeLogAutomationRun({
+        workspaceId,
+        kind: "campaign",
+        status: "completed",
+        message: `Moved ${moved} queued message${moved === 1 ? "" : "s"} ahead of queued invites.`,
+      });
+    } catch (error) {
+      // Not retried: these messages still go out at the time they already had.
+      await safeLogAutomationRun({
+        workspaceId,
+        kind: "campaign",
+        status: "error",
+        message: `Moving queued messages forward failed: ${
+          error instanceof Error ? error.message : "unknown error"
+        }`,
+      });
+    }
+  }
+}
+
 async function runCampaigns(mode: AutomationSafetyMode) {
   // Workspaces with outreach switched off in Settings. A failed read throws,
   // so a tick that cannot tell who is switched off sends nothing.
@@ -2085,6 +2121,9 @@ async function runCampaigns(mode: AutomationSafetyMode) {
   const activeCampaigns = (campaigns || []).filter((campaign) => campaign.status === "active");
   const workspaceIds = Array.from(new Set(activeCampaigns.map((campaign) => campaign.workspaceId)))
     .filter((workspaceId) => !outreachOff.has(workspaceId));
+  await runQueuedMessagePass(mode, workspaceIds).catch((error) => {
+    console.error("[automation] queued message pass failed:", error);
+  });
   // With no workspace ids the due queries look everywhere, at every signup's
   // enrollments. That stays the fallback for a failed campaign read, as it
   // always was. When the read worked and no paying workspace has an active
