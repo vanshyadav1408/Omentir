@@ -61,7 +61,7 @@ describe("CMS snapshot", () => {
 
   test("keeps every page when the quota is used up", async () => {
     const before = await loadCmsRows("blogs");
-    failWith = new Error("402 plan_limit_reached");
+    failWith = new Error("402: request quota used up");
     expect(await loadCmsRows("blogs")).toEqual(before);
     expect(before.length).toBeGreaterThan(0);
   });
