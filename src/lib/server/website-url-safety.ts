@@ -1,36 +1,51 @@
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
+const PRIVATE_IPV4: [network: string, prefix: number][] = [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10], // shared carrier space, also used by Tailscale
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 3],
+];
+
+const PRIVATE_IPV6: [network: string, prefix: number][] = [
+  ["::", 96], // unspecified, loopback and the old IPv4-compatible form
+  ["64:ff9b:1::", 48], // NAT64 inside one network
+  ["100::", 64], // discard only
+  ["2001::", 32], // Teredo, which hides an IPv4 address
+  ["2001:db8::", 32],
+  ["2002::", 16], // 6to4, which hides an IPv4 address
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["fec0::", 10],
+  ["ff00::", 8],
+];
+
+const blocked = new BlockList();
+for (const [network, prefix] of PRIVATE_IPV4) {
+  blocked.addSubnet(network, prefix, "ipv4");
+  // The same address written as IPv6: IPv4-mapped, and through public NAT64.
+  // NAT64 to a public address stays allowed, or an IPv6-only server could not
+  // reach any IPv4 website.
+  blocked.addSubnet(`::ffff:${network}`, 96 + prefix, "ipv6");
+  blocked.addSubnet(`64:ff9b::${network}`, 96 + prefix, "ipv6");
+}
+for (const [network, prefix] of PRIVATE_IPV6) blocked.addSubnet(network, prefix, "ipv6");
+
+/** True for any address the server must not be sent to, and for anything that is not an address. */
 export function isPrivateOrReservedIp(address: string): boolean {
-  const normalized = address.toLowerCase().split("%")[0];
-
-  if (isIP(normalized) === 4) {
-    const [a, b, c] = normalized.split(".").map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 0 && c === 0) ||
-      (a === 192 && b === 0 && c === 2) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      (a === 198 && b === 51 && c === 100) ||
-      (a === 203 && b === 0 && c === 113) ||
-      a >= 224
-    );
-  }
-
-  if (isIP(normalized) === 6) {
-    if (normalized === "::" || normalized === "::1") return true;
-    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
-    if (/^fe[89ab]/.test(normalized)) return true;
-    if (normalized.startsWith("ff")) return true;
-    const mappedIpv4 = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)?.[1];
-    return mappedIpv4 ? isPrivateOrReservedIp(mappedIpv4) : false;
-  }
-
-  return true;
+  const bare = address.split("%")[0];
+  const version = isIP(bare);
+  if (!version) return true;
+  return blocked.check(bare, version === 4 ? "ipv4" : "ipv6");
 }
 
 export function validatePublicWebsiteUrl(url: URL) {
@@ -41,7 +56,8 @@ export function validatePublicWebsiteUrl(url: URL) {
     throw new Error("Website URLs cannot contain credentials.");
   }
 
-  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  // A URL writes an IPv6 address in brackets, which isIP does not accept.
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "").replace(/^\[(.*)\]$/, "$1");
   if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost")) {
     throw new Error("Private network addresses are not supported.");
   }
