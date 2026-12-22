@@ -46,14 +46,27 @@ describe("suggestCompetitorPages", () => {
       { name: "Rival", website: "https://rival.com" },
     ];
     answers = [page("rival", "rival.com")];
-    expect(await suggestCompetitorPages(profile)).toEqual(["https://www.linkedin.com/company/rival"]);
+    expect((await suggestCompetitorPages(profile)).map((item) => item.url)).toEqual([
+      "https://www.linkedin.com/company/rival",
+    ]);
     expect(calls).toBe(1);
   });
 
   test("a busy search provider is tried again instead of silently losing that competitor", async () => {
     competitors = [{ name: "Rival", website: "https://rival.com" }];
     answers = [new Response("busy", { status: 429 }), page("rival", "rival.com")];
-    expect(await suggestCompetitorPages(profile)).toEqual(["https://www.linkedin.com/company/rival"]);
+    expect((await suggestCompetitorPages(profile)).map((item) => item.url)).toEqual([
+      "https://www.linkedin.com/company/rival",
+    ]);
+  });
+
+  test("two names that lead to one page show up once, so nobody ticks the same company twice", async () => {
+    competitors = [
+      { name: "Rival", website: "https://rival.com" },
+      { name: "Rival App", website: "https://app.rival.com" },
+    ];
+    answers = [page("rival", "rival.com"), page("rival", "rival.com")];
+    expect(await suggestCompetitorPages(profile)).toHaveLength(1);
   });
 
   test("an outage is reported as an outage, not as 'you have no competitors'", async () => {

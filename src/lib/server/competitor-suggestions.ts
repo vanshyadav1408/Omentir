@@ -9,7 +9,6 @@ import { findCompetitors } from "./ai";
 import type { ProductProfile } from "./types";
 
 const EXA_SEARCH_URL = "https://api.exa.ai/search";
-const MAX_SUGGESTIONS = 5;
 const LOOKUP_FAILED =
   "Could not look up competitor pages. Try again in a minute, or add them yourself.";
 
@@ -52,7 +51,7 @@ export async function suggestCompetitorPages(profile: ProductProfile | null) {
 
   const ownSite = websiteHost(profile.websiteUrl || "");
   const found = await findCompetitors(profile).catch((error) => {
-    console.error("[competitors] web search failed:", error);
+    console.error("[competitors] naming competitors failed:", error);
     throw new Error(LOOKUP_FAILED);
   });
   const competitors = found.filter(
@@ -60,7 +59,7 @@ export async function suggestCompetitorPages(profile: ProductProfile | null) {
   );
   const lookups = await Promise.allSettled(
     competitors.map(async ({ name, website }) =>
-      verifiedCompetitorPage(website, await companyPageResults(name, website, apiKey)),
+      verifiedCompetitorPage({ name, website }, await companyPageResults(name, website, apiKey)),
     ),
   );
   const failed = lookups.filter((lookup) => lookup.status === "rejected");
@@ -72,5 +71,6 @@ export async function suggestCompetitorPages(profile: ProductProfile | null) {
   const pages = lookups.flatMap((lookup) =>
     lookup.status === "fulfilled" && lookup.value ? [lookup.value] : [],
   );
-  return [...new Set(pages)].slice(0, MAX_SUGGESTIONS);
+  // Two names can lead to one page (a product and the company that owns it).
+  return pages.filter((page, index) => pages.findIndex((other) => other.url === page.url) === index);
 }
