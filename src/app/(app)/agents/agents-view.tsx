@@ -743,8 +743,8 @@ export default function AgentsView({
             </h2>
             <p className="m3-dialog-body">
               {leadsOnlyTarget.leadsOnly
-                ? `${agentTitle(leadsOnlyTarget.agent)} keeps finding leads, but Omentir stops contacting anyone it found, in every lead group. Sequences and AI replies already running for those people end, and they do not restart if you allow outreach again later.`
-                : `People ${agentTitle(leadsOnlyTarget.agent)} finds can be contacted again by outreach on their lead group. If the agent has no outreach sequence yet, edit it to add one.`}
+                ? `${agentTitle(leadsOnlyTarget.agent)} keeps finding leads, but outreach and AI replies end for everyone it found. They do not restart for those people if you allow outreach later.`
+                : `People ${agentTitle(leadsOnlyTarget.agent)} finds can be contacted again. If it has no outreach sequence yet, edit the agent to add one.`}
             </p>
             <div className="m3-dialog-actions">
               <button
@@ -789,8 +789,7 @@ export default function AgentsView({
               Delete agent?
             </h2>
             <p className="m3-dialog-body">
-              Are you sure you want to delete {deleteAgent.name}? This stops outreach, deletes its
-              lead group and campaigns, and permanently deletes the leads in that group.
+              This stops {deleteAgent.name} and permanently deletes its lead group, campaigns and leads.
             </p>
             <div className="m3-dialog-actions">
               <button

@@ -134,20 +134,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const showAgentStarted = useCallback(
     (agentName?: string, kind: AgentStartedKind = "full") => {
       const label = agentName?.trim() || "Your agent";
-      const detail =
-        kind === "leads_only"
-          ? "Discovery will continue in the background."
-          : kind === "outreach_only"
-            ? "Outreach will continue in the background."
-            : kind === "steal_customers"
-              ? "Competitor comment discovery and outreach will continue in the background."
-              : kind === "resume"
-                ? "It is active again and will keep working in the background."
-                : "Discovery and outreach will continue in the background.";
       pushToast({
         tone: "agent",
         title: kind === "resume" ? "Agent resumed" : "Agent started",
-        message: `${label} is running. ${detail}`,
+        message: `${label} is running in the background.`,
         durationMs: AGENT_STARTED_DISMISS_MS,
       });
     },

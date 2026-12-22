@@ -71,7 +71,7 @@ export default function BlacklistPanel() {
           Blocked countries
         </label>
         <p className="text-[13px] leading-5 text-zinc-600">
-          Agents skip people whose LinkedIn location is in a country you block, and any outreach already running to them stops before the next invite or message. People with no location on their profile are not blocked.
+          People with no location on their profile are not blocked.
         </p>
         <div className="relative w-full max-w-xs">
           <select
@@ -138,7 +138,7 @@ export default function BlacklistPanel() {
           Block people or companies
         </label>
         <p className="text-[13px] leading-5 text-zinc-600">
-          One per line. A LinkedIn profile link blocks that person. A company name or LinkedIn company link blocks everyone whose current company matches. Blocked people are skipped by every agent, and any outreach already running to them stops before the next invite or message.
+          One per line. A company blocks everyone who works there now.
         </p>
         <textarea
           id="blacklist-input"

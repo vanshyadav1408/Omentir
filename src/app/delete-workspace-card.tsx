@@ -65,8 +65,8 @@ export default function DeleteWorkspaceCard({
           </p>
           <p className="mt-1 text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
             {keepsAccountWorkspace
-              ? "Deletes the company profile, agents, leads, and campaigns. Your account and billing stay, so an empty workspace remains."
-              : "Removes this workspace from the switcher, along with its agents and leads. LinkedIn is kept on your other workspaces."}
+              ? "Deletes the company profile, agents, leads and campaigns. Your account and billing stay."
+              : "Deletes its agents and leads. LinkedIn stays on your other workspaces."}
           </p>
         </div>
         <button

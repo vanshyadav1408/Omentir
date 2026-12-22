@@ -1673,6 +1673,30 @@ html.dark .m3-ai-loading-surface {
   stroke-width: 6;
 }
 
+/* Small loading circle (ui/spinner.tsx), in the text color. */
+.app-spinner {
+  flex-shrink: 0;
+  overflow: visible;
+  animation: m3-ai-progress-rotate 1800ms linear infinite;
+}
+
+.app-spinner circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 6;
+}
+
+.app-spinner__track {
+  opacity: 0.2;
+}
+
+.app-spinner__arc {
+  stroke-linecap: round;
+  stroke-dasharray: 8 92;
+  animation: m3-ai-progress-sweep var(--md-sys-motion-duration-skeleton)
+    var(--md-sys-motion-easing-standard) infinite;
+}
+
 @keyframes m3-ai-progress-rotate {
   to {
     transform: rotate(360deg);
@@ -1696,8 +1720,14 @@ html.dark .m3-ai-loading-surface {
 
 @media (prefers-reduced-motion: reduce) {
   .m3-ai-loading-indicator,
-  .m3-ai-loading-indicator__active {
+  .m3-ai-loading-indicator__active,
+  .app-spinner,
+  .app-spinner__arc {
     animation: none;
+  }
+
+  .app-spinner__arc {
+    stroke-dasharray: 64 36;
   }
 }
 
@@ -2054,23 +2084,6 @@ html[data-theme="dark"] .recommended-badge {
 .m3-dialog-btn[data-loading="true"] {
   pointer-events: none;
   opacity: 0.38;
-}
-
-/* 18px circular progress inside loading primary button */
-.m3-dialog-btn__spinner {
-  box-sizing: border-box;
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: m3-dialog-spin 0.75s linear infinite;
-}
-@keyframes m3-dialog-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* Optional top linear progress (4px under title edge) */

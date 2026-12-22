@@ -38,8 +38,8 @@ export default function OutreachSwitch({
       title="Outreach"
       description={
         on
-          ? `On for ${name}. Turn it off to pause every invite, message and AI reply from this workspace. Other workspaces keep running.`
-          : `Off for ${name}. No invites, messages or AI replies go out from this workspace, whatever its agents are set to. Agents still find leads and replies still show up in Messages. Other workspaces keep running.`
+          ? `Turning this off pauses every invite, message and AI reply from ${name}.`
+          : `Nothing is sent from ${name}. Agents still find leads.`
       }
       enabled={on}
       onChange={toggle}

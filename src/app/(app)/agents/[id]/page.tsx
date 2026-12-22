@@ -334,7 +334,7 @@ async function AgentOverview({
         ))}
       </section>
 
-      <Panel title="Results" subtitle="Counted from the leads this agent found.">
+      <Panel title="Results">
         <div className={`grid grid-cols-2 gap-x-6 gap-y-5 ${sends ? "sm:grid-cols-3 lg:grid-cols-5" : ""}`}>
           {results.map((item) => (
             <div key={item.label} className="min-w-0">
@@ -424,10 +424,6 @@ function LeadFinding({ agent, timezone }: { agent: Agent; timezone?: string }) {
         <Fact label="Schedule">{searchSchedule(agent, timezone)}</Fact>
         <Fact label="Saves leads to">{agent.targetGroupName || "No group"}</Fact>
       </Facts>
-      {/* The refill in runAgents: short days get up to 4 runs, 30 minutes apart. */}
-      <p className="text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-        If a search finds fewer leads than the day&apos;s target, it searches again 30 minutes later, up to 4 times a day.
-      </p>
     </div>
   );
 }

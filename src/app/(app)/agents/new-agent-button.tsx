@@ -68,9 +68,6 @@ export default function NewAgentButton({
               <h2 id="new-agent-choice-title" className="m3-dialog-title">
                 What should this agent do?
               </h2>
-              <p className="m3-dialog-body">
-                Pick how this agent finds people and whether it runs outreach.
-              </p>
 
               <div className="mt-5 grid gap-2 md:gap-3">
                 <Link
@@ -92,8 +89,7 @@ export default function NewAgentButton({
                       </span>
                     </span>
                     <span className="mt-0.5 hidden text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)] md:block">
-                      Find people who comment under competitor posts and AI-reach out with that
-                      post and comment context.
+                      Messages people who comment on competitor posts.
                     </span>
                   </span>
                 </Link>
@@ -114,8 +110,7 @@ export default function NewAgentButton({
                       Only Lead
                     </span>
                     <span className="mt-0.5 hidden text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)] md:block">
-                      Discovers and scores matching people into a lead group. You review them in
-                      Leads and contact them yourself.
+                      Finds and scores people. You contact them yourself.
                     </span>
                   </span>
                 </Link>
@@ -137,8 +132,7 @@ export default function NewAgentButton({
                       <span className="recommended-badge">Recommended</span>
                     </span>
                     <span className="mt-0.5 hidden text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)] md:block">
-                      Also runs your LinkedIn connect and message sequence on the leads
-                      automatically.
+                      Finds people, then invites and messages them.
                     </span>
                   </span>
                 </Link>
@@ -159,7 +153,7 @@ export default function NewAgentButton({
                       Outreach Only <span className="font-normal">(Bring your own CSV)</span>
                     </span>
                     <span className="mt-0.5 hidden text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)] md:block">
-                      Upload LinkedIn profiles and set up messaging without lead discovery.
+                      Messages people you upload.
                     </span>
                   </span>
                 </Link>

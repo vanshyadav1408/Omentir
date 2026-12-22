@@ -44,17 +44,15 @@ const sizes: Array<[string, string]> = [
   ["500+", "🌐"],
 ];
 
-/** One question: heading, hint, and a native dropdown (compact, keyboard
+/** One question: heading and a native dropdown (compact, keyboard
  *  friendly, and required-validation comes for free). */
 function ChoiceGroup({
   title,
-  hint,
   name,
   options,
   heading = false,
 }: {
   title: string;
-  hint: string;
   name: string;
   options: Array<[string, string]>;
   /** The step's first question doubles as its page heading. */
@@ -69,7 +67,6 @@ function ChoiceGroup({
   return (
     <div className="cal-onboard-question">
       {heading ? <h1 className="m-0">{label}</h1> : label}
-      <p className="cal-onboard-q-hint">{hint}</p>
       <select id={id} name={name} required defaultValue="" className="auth-input">
         <option value="" disabled>
           Choose one
@@ -130,19 +127,17 @@ export default function StepQuestions() {
         <input type="hidden" name="surveySubmissionId" value={submissionId} />
         <ChoiceGroup
           title="What is your job?"
-          hint="Your answers help Omentir shape the buyer profile and outreach around your team."
           name="role"
           options={roles}
           heading
         />
-        <ChoiceGroup title="How big is your company?" hint="Count everyone, not just sales." name="companySize" options={sizes} />
-        <ChoiceGroup title="Where did you hear about us?" hint="Pick one." name="source" options={sources} />
+        <ChoiceGroup title="How big is your company?" name="companySize" options={sizes} />
+        <ChoiceGroup title="Where did you hear about us?" name="source" options={sources} />
 
         <div className="cal-onboard-question">
           <label htmlFor="onboarding-goal" className="cal-onboard-q-title">
             What do you want Omentir to help with?
           </label>
-          <p className="cal-onboard-q-hint">A sentence is enough.</p>
           <div className="cal-onboard-panel">
             <textarea
               id="onboarding-goal"

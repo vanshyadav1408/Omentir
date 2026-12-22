@@ -33,7 +33,6 @@ type ConnectMethod = {
   icon: string;
   title: string;
   blurb: string;
-  details?: string[];
   steps: ConnectStep[];
   troubleshooting?: string[];
 };
@@ -42,45 +41,25 @@ const CONNECT_METHODS: ConnectMethod[] = [
   {
     icon: "bolt",
     title: "Claude, ChatGPT, Grok & other chat apps",
-    blurb:
-      "Paste one URL and sign in. These apps have no place to put an API key, so Omentir issues one for them after you approve the connection.",
-    details: [
-      "No key to create, copy, or paste - approving the prompt is the whole setup.",
-      "Approving adds the app to Connected assistants on this page. Disconnect it there to cut it off at once.",
-      "Included with every paid Omentir plan, the same as every other API connection.",
-    ],
+    blurb: "No API key needed.",
     steps: [
       {
         text: "In Claude: Settings → Connectors → Add custom connector. In ChatGPT: Settings → Connectors → Add. In Grok: Settings → Connectors. Paste this URL:",
         code: `${siteUrl}/api/agent/v1/mcp`,
       },
-      {
-        text: "The app sends you to Omentir. Sign in if you are not already, then choose Connect workspace.",
-      },
-      {
-        text: "You land back in the app with Omentir connected. Ask it \"what's my Omentir context?\" to confirm.",
-      },
-      {
-        text: "Turn the connector on in that specific chat - most apps keep account-level connection and per-chat use separate.",
-      },
+      { text: "Sign in to Omentir and choose Connect workspace." },
+      { text: "Turn the connector on in your chat." },
     ],
     troubleshooting: [
       "No tools after connecting: switch the connector on in the chat's tools menu, then send a new message.",
-      "Sent back with an error: your plan may not include API access. Check the plan, then add the connector again.",
-      "Stuck on the Omentir sign-in page: open omentir.com, sign in there first, then retry adding the connector.",
-      "To disconnect, press Disconnect next to the app under Connected assistants.",
+      "Sent back with an error: your plan may not include API access.",
+      "Stuck on the sign-in page: sign in at omentir.com first, then add the connector again.",
     ],
   },
   {
     icon: "terminal",
     title: "Claude Code, Cursor & other MCP clients",
-    blurb:
-      "Clients that support headers keep your key out of the URL - the safer option when it's available.",
-    details: [
-      "Use the header-based setup whenever your client supports it.",
-      "The MCP endpoint is hosted by Omentir; you do not need to install or run a local server.",
-      "Store the key in the client config or environment secret store your team already uses.",
-    ],
+    blurb: "Needs a key from the API Keys tab.",
     steps: [
       {
         text: "Add Omentir to the client's MCP config (Cursor: Settings → MCP; Claude Code: ~/.claude/mcp.json or `claude mcp add`):",
@@ -95,63 +74,36 @@ const CONNECT_METHODS: ConnectMethod[] = [
   }
 }`,
       },
-      {
-        text: "Reload the client, then ask it to run get_context - a successful reply means you're connected.",
-      },
-      {
-        text: "If your client shows raw MCP tool names, choose omentir_get_context first, then omentir_get_stats.",
-      },
+      { text: "Reload the client, then ask it to run omentir_get_context." },
     ],
     troubleshooting: [
-      "If no Omentir tools appear, reload the MCP client or restart the editor/terminal session.",
-      "If tools appear but calls fail, confirm the Authorization header is exactly Bearer <your-key>.",
-      "If your client has no place for headers, use the connector URL on its own - it will walk you through signing in instead.",
+      "No Omentir tools: reload the MCP client or restart the editor.",
+      "Tools appear but calls fail: check the Authorization header is exactly Bearer <your-key>.",
+      "No place for headers: use the URL on its own and sign in when asked.",
     ],
   },
   {
     icon: "smart_toy",
     title: "OpenClaw, Hermes & autonomous agents",
-    blurb:
-      "Hand your agent the agents.md guide, then give it the key when it asks. It manages lead discovery from chat.",
-    details: [
-      "Use this when an autonomous agent is coordinating the workflow instead of a built-in MCP connector.",
-      "The agent should read /agents.md and /api/agent/v1/openapi.json before calling workspace tools.",
-      "Keep approval boundaries explicit before creating, changing, pausing, resuming, or deleting a lead finder, or switching workspaces.",
-    ],
+    blurb: "Needs a key from the API Keys tab.",
     steps: [
-      {
-        text: "Give the agent the machine guide as its first instruction. It should read that page, then ask for your token.",
-        code: `${siteUrl}/agents.md`,
-      },
-      {
-        text: "The agent reads agents.md, then stops and asks for your Omentir token. Paste a key you created under API keys on this page; do not give it your Omentir password.",
-      },
-      {
-        text: "It runs get_context + get_stats and briefs you on readiness before touching anything. Say \"find buyers\" when you're ready.",
-      },
-      {
-        text: "Ask it to list existing agents before creating one, then use list_activity and list_leads to report discovery progress without guessing.",
-      },
+      { text: "Give the agent this guide as its first instruction:", code: `${siteUrl}/agents.md` },
+      { text: "Paste your key when it asks. Never give it your Omentir password." },
+      { text: "Say \"find buyers\" when you're ready." },
     ],
     troubleshooting: [
-      "If the agent invents data, tell it to call Omentir tools again and cite the returned fields.",
-      "If it creates duplicate lead finders after a timeout, remind it to list existing agents before retrying.",
-      "If it cannot use MCP, have it call the REST endpoints with the Bearer token instead.",
+      "It invents data: tell it to call the Omentir tools again and cite the returned fields.",
+      "It creates duplicate agents: tell it to list existing agents before retrying.",
+      "It cannot use MCP: have it call the REST endpoints with your key instead.",
     ],
   },
   {
     icon: "code",
     title: "Scripts & the REST API",
-    blurb:
-      "Core workspace reads and setup actions are available as plain REST endpoints under /api/agent/v1 - no MCP client required.",
-    details: [
-      "Use REST for server scripts, internal dashboards, cron jobs, or custom agent frameworks.",
-      "Send JSON request bodies with Content-Type: application/json for POST, PUT, PATCH, and DELETE calls.",
-      "The OpenAPI schema is the source of truth for paths, parameters, and request shapes.",
-    ],
+    blurb: "Needs a key from the API Keys tab.",
     steps: [
       {
-        text: "Send your key as a Bearer token on each request. Quick test:",
+        text: "Send your key as a Bearer token:",
         code: `curl ${siteUrl}/api/agent/v1/context \\
   -H "Authorization: Bearer <your-key>"`,
       },
@@ -165,14 +117,11 @@ const CONNECT_METHODS: ConnectMethod[] = [
         code: `curl "${siteUrl}/api/agent/v1/leads?groupId=<group-id>&minFitScore=80&sortBy=fit_score_desc&limit=100" \\
   -H "Authorization: Bearer <your-key>"`,
       },
-      {
-        text: "See every endpoint, parameter, and response shape in the OpenAPI schema linked below.",
-      },
     ],
     troubleshooting: [
       "401 Bearer token required: add the Authorization header.",
       "400 Invalid payload: compare your JSON body with the OpenAPI schema.",
-      "After a creation timeout, list existing agents before retrying to avoid duplicates.",
+      "Creation timed out: list existing agents before retrying to avoid duplicates.",
     ],
   },
 ];
@@ -180,22 +129,22 @@ const CONNECT_METHODS: ConnectMethod[] = [
 const DOCS = [
   {
     title: "Agent API and MCP",
-    description: "Connect Claude, ChatGPT, or any MCP agent without sharing your LinkedIn password.",
+    description: "What connected assistants can do.",
     href: "/features/agent-api-and-mcp",
   },
   {
     title: "MCP integration",
-    description: "The hosted MCP endpoint, who connects how, and tool groups.",
+    description: "Endpoint and tools.",
     href: "/integrations/mcp",
   },
   {
     title: "agents.md",
-    description: "Machine-readable guide: call order, tools, and guardrails.",
+    description: "Guide for AI agents.",
     href: "/agents.md",
   },
   {
     title: "OpenAPI schema",
-    description: "Full REST reference for scripts and custom integrations.",
+    description: "REST reference.",
     href: "/api/agent/v1/openapi.json",
   },
 ];
@@ -391,10 +340,7 @@ export default function ApiKeysView({
           <div className="max-w-5xl pb-8 pt-1 sm:pb-10 sm:pt-2 md:pb-3">
             {tab === "Connected Assistants" && (
               <>
-                <SectionHeader
-                  title="Connected assistants"
-                  description="AI apps and scripts that can use this workspace. Disconnect removes an assistant's access to Omentir. It stays set up in the app itself until you remove it there."
-                />
+                <SectionHeader title="Connected assistants" />
 
                 <div className="relative">
                   <div
@@ -465,10 +411,7 @@ export default function ApiKeysView({
 
             {tab === "How to Connect" && (
               <>
-                <SectionHeader
-                  title="How to connect"
-                  description="Pick the app you're connecting. If it asks for a key, create one in the API Keys tab."
-                />
+                <SectionHeader title="How to connect" />
 
                 <div className="relative mb-4 max-w-sm">
                   <select
@@ -511,16 +454,6 @@ export default function ApiKeysView({
                       <p className="mt-1 text-[13px] font-medium leading-relaxed text-zinc-700">
                         {method.blurb}
                       </p>
-                      {method.details?.length ? (
-                        <ul className="mt-3 space-y-1.5 rounded-md bg-zinc-50 px-3 py-2.5">
-                          {method.details.map((detail) => (
-                            <li key={detail} className="flex gap-2 text-[13px] font-medium leading-relaxed text-zinc-700">
-                              <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-zinc-400" aria-hidden="true" />
-                              <span>{detail}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
                       <ol className="mt-3 space-y-2.5">
                         {method.steps.map((step, index) => (
                           <li key={index} className="flex gap-2.5">
@@ -537,13 +470,13 @@ export default function ApiKeysView({
                         ))}
                       </ol>
                       {method.troubleshooting?.length ? (
-                        <div className="mt-4 rounded-md border border-zinc-200 bg-[#fbfaf6] px-3 py-2.5">
-                          <div
+                        <details className="mt-4 rounded-md border border-zinc-200 bg-[#fbfaf6] px-3 py-2.5">
+                          <summary
                             style={{ fontFamily: "var(--font-varta)" }}
-                            className="text-[13px] font-semibold text-zinc-900"
+                            className="cursor-pointer text-[13px] font-semibold text-zinc-900"
                           >
                             Common issues
-                          </div>
+                          </summary>
                           <ul className="mt-1.5 space-y-1.5">
                             {method.troubleshooting.map((item) => (
                               <li key={item} className="flex gap-2 text-[13px] font-medium leading-relaxed text-zinc-700">
@@ -554,7 +487,7 @@ export default function ApiKeysView({
                               </li>
                             ))}
                           </ul>
-                        </div>
+                        </details>
                       ) : null}
                     </div>
                   ))}
@@ -566,7 +499,7 @@ export default function ApiKeysView({
               <>
                 <SectionHeader
                   title="API keys"
-                  description="Cursor, Claude Code and scripts need a key. Name the assistant and create one. Chat apps like Claude and ChatGPT connect by signing in, with no key."
+                  description="For Cursor, Claude Code and scripts. Claude and ChatGPT do not need one."
                 />
 
                 {/* Locked plans see the upgrade prompt here too; the form stays unusable. */}
@@ -597,10 +530,7 @@ export default function ApiKeysView({
 
             {tab === "Endpoints" && (
               <>
-                <SectionHeader
-                  title="Endpoints"
-                  description="Point any MCP client at the MCP server, or call the REST API directly."
-                />
+                <SectionHeader title="Endpoints" />
 
                 <div className="divide-y divide-zinc-100 rounded-md border border-zinc-200 bg-white">
                   {ENDPOINTS.map((endpoint) => (
@@ -623,10 +553,7 @@ export default function ApiKeysView({
 
             {tab === "Documentation" && (
               <>
-                <SectionHeader
-                  title="Documentation"
-                  description="Guides for connecting agents and building on the API."
-                />
+                <SectionHeader title="Documentation" />
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   {DOCS.map((doc) => (

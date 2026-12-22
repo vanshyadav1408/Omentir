@@ -54,7 +54,7 @@ function TaskRow({
   step: number;
   done: boolean;
   title: string;
-  body: string;
+  body?: string;
   action: ReactNode;
 }) {
   return (
@@ -63,9 +63,11 @@ function TaskRow({
         <StatusMark done={done} step={step} />
         <div className="min-w-0">
           <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">{title}</p>
-          <p className="mt-0.5 text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)]">
-            {body}
-          </p>
+          {body ? (
+            <p className="mt-0.5 text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)]">
+              {body}
+            </p>
+          ) : null}
         </div>
       </div>
       <div className="w-full shrink-0 sm:w-40 sm:self-center">{action}</div>
@@ -179,10 +181,6 @@ export default function OverviewSetup({
           <h1 className="text-2xl font-medium tracking-tight text-[var(--md-sys-color-on-surface)]">
             Get set up
           </h1>
-          <p className="mt-1.5 text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
-            Four things Omentir needs before it can find buyers and send
-            outreach. The dashboard shows up after these are done.
-          </p>
           <p className="mt-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
             {doneCount} of 4 done
           </p>
@@ -192,7 +190,6 @@ export default function OverviewSetup({
               step={1}
               done={hasSubscription}
               title="Active Omentir subscription"
-              body="Omentir needs an active plan to find buyers and send messages."
               action={
                 hasSubscription ? (
                   <TaskDone label="Subscribed" />
@@ -211,8 +208,8 @@ export default function OverviewSetup({
                 linkedInError && !linkedInConnected
                   ? "LinkedIn didn't connect. Try again."
                   : needsLinkedInReconnect
-                    ? "LinkedIn got disconnected. Connect it again so Omentir can find people and send messages."
-                    : "Link the account Omentir should use to find people and send messages."
+                    ? "LinkedIn got disconnected."
+                    : undefined
               }
               action={
                 linkedInConnected ? (
@@ -229,7 +226,6 @@ export default function OverviewSetup({
                 step={3}
                 done
                 title="Add a booking link"
-                body="Paste any meeting scheduler URL. Agents that book demos use this link."
                 action={<TaskDone />}
               />
             ) : (
@@ -241,8 +237,7 @@ export default function OverviewSetup({
                       Add a booking link
                     </p>
                     <p className="mt-0.5 text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)]">
-                      Paste any meeting scheduler URL. Agents that book demos
-                      use this link.
+                      Agents send this link to book demos.
                     </p>
                     <BookingLinkForm
                       initialValue={schedulingLink}
@@ -256,7 +251,6 @@ export default function OverviewSetup({
               step={4}
               done={hasAgent}
               title="Start an AI agent"
-              body="Create an agent that finds matching buyers and can run outreach from your LinkedIn."
               action={
                 hasAgent ? (
                   <TaskDone />

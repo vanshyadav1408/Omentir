@@ -8,7 +8,7 @@ export function ToggleRow({
   disabled = false,
 }: {
   title: string;
-  description: string;
+  description?: string;
   enabled: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
@@ -22,7 +22,9 @@ export function ToggleRow({
         >
           {title}
         </div>
-        <div className="mt-0.5 text-[13px] font-medium text-zinc-700">{description}</div>
+        {description ? (
+          <div className="mt-0.5 text-[13px] font-medium text-zinc-700">{description}</div>
+        ) : null}
       </div>
       <button
         type="button"

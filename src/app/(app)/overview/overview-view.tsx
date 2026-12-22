@@ -25,6 +25,7 @@ import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
 import { formatZonedDate, zonedDayKey, zonedMonthStart } from "@/lib/time-zone";
 import ActivityHeatmap, { heatmapTotal } from "./activity-heatmap";
 import { LeadAvatar } from "@/app/lead-avatar";
+import Spinner from "@/app/ui/spinner";
 
 type OverviewViewProps = {
   linkedInThreads: LinkedInInboxThread[];
@@ -296,9 +297,6 @@ export default function OverviewView({
       <h2 className="section-title text-[var(--md-sys-color-on-surface)]">
         Your activity
       </h2>
-      <p className="mt-1 text-sm font-normal text-[var(--md-sys-color-on-surface-variant)]">
-        Leads, outreach, and replies for this range.
-      </p>
     </div>
   );
 
@@ -439,7 +437,7 @@ export default function OverviewView({
               Connect an assistant
             </p>
             <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              Claude, ChatGPT, and Cursor can run this workspace from chat.
+              Claude, ChatGPT or Cursor
             </p>
           </div>
           <span className="m3-btn m3-btn-outlined h-7 shrink-0 px-2.5 text-[11px]">
@@ -646,7 +644,7 @@ export default function OverviewView({
                       className="m3-dialog-btn m3-dialog-btn--filled"
                     >
                       {savingTicket ? (
-                        <span className="m3-dialog-btn__spinner" aria-hidden />
+                        <Spinner className="h-[18px] w-[18px]" />
                       ) : null}
                       Save
                     </button>

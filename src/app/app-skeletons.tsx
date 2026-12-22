@@ -332,13 +332,9 @@ function FieldSkeleton({
 // Same markup as the SectionHeader in the Settings, Workspace and API views.
 function SectionHeaderSkeleton({
   title,
-  description,
-  descriptionClassName = "mt-2 text-[13px] leading-relaxed text-zinc-600",
   className = "mb-5",
 }: {
   title: string;
-  description: string;
-  descriptionClassName?: string;
   className?: string;
 }) {
   return (
@@ -347,7 +343,6 @@ function SectionHeaderSkeleton({
         {title}
       </h2>
       <span className="mt-1.5 block h-0.5 w-8 rounded-full bg-[#ba3871]/60" aria-hidden />
-      <p className={descriptionClassName}>{description}</p>
     </div>
   );
 }
@@ -492,9 +487,6 @@ export function OverviewPageSkeleton() {
 
         <div className="m3-card m3-card-outlined mt-5 min-w-0 px-5 py-4 sm:px-6 sm:py-5">
           <h2 className="section-title text-[var(--md-sys-color-on-surface)]">Your activity</h2>
-          <p className="mt-1 text-sm font-normal text-[var(--md-sys-color-on-surface-variant)]">
-            Leads, outreach, and replies for this range.
-          </p>
           <div className="analysis-chart mt-4">
             <Skeleton className="h-[240px] w-full rounded-lg" />
           </div>
@@ -514,7 +506,7 @@ export function OverviewPageSkeleton() {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">Connect an assistant</p>
             <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              Claude, ChatGPT, and Cursor can run this workspace from chat.
+              Claude, ChatGPT or Cursor
             </p>
           </div>
           <span className="m3-btn m3-btn-outlined h-7 shrink-0 px-2.5 text-[11px]">Connect</span>
@@ -698,7 +690,7 @@ export function SettingsPageSkeleton() {
         "Subscription",
         "Data Controls",
       ]}>
-      <SectionHeaderSkeleton title="Profile" description="Your personal information and workspace preferences." />
+      <SectionHeaderSkeleton title="Profile" />
       <div className="m3-card m3-card-outlined flex min-w-0 items-center gap-3 p-3">
         <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
         <div className="min-w-0 flex-1">
@@ -711,9 +703,7 @@ export function SettingsPageSkeleton() {
         <div>
           <FieldSkeleton label="Time zone" />
           <p className="mt-1.5 text-[11px] font-medium text-zinc-600">
-            Every date and time in Omentir is shown in this zone, and your daily
-            sending limits reset at its midnight. Send windows follow each lead&apos;s
-            own zone, falling back to this one when their location is unknown.
+            Daily sending limits reset at midnight in this zone.
           </p>
         </div>
         <FieldSkeleton label="Date format" />
@@ -732,9 +722,7 @@ export function WorkspacePageSkeleton() {
     >
       <SectionHeaderSkeleton
         title="Company Information"
-        description="These details power outreach from this workspace. Update them when the offer changes."
         className="mb-8"
-        descriptionClassName="mt-2 text-sm leading-relaxed text-zinc-600"
       />
       <div className="grid gap-x-6 gap-y-6 md:grid-cols-2">
         <FieldSkeleton label="Company Name" />
@@ -765,10 +753,7 @@ export function ApiKeysPageSkeleton() {
       title="Assistants"
       tabs={["Connected Assistants", "How to Connect", "API Keys", "Endpoints", "Documentation"]}
     >
-      <SectionHeaderSkeleton
-        title="Connected assistants"
-        description="AI apps and scripts that can use this workspace. Disconnect removes an assistant's access to Omentir. It stays set up in the app itself until you remove it there."
-      />
+      <SectionHeaderSkeleton title="Connected assistants" />
       <div className="rounded-md border border-zinc-200 bg-white">
         <ApiKeyRowsSkeleton />
       </div>
@@ -862,9 +847,6 @@ export function AgentSetupPageSkeleton({
                   <h2 style={{ fontFamily: "var(--font-varta)" }} className="text-[20px] font-semibold tracking-tight text-zinc-950">
                     Define your ideal customer profile
                   </h2>
-                  <p className="mt-1 text-[14px] font-medium text-zinc-700">
-                    Tell us who your perfect customers are so Omentir can find the right people.
-                  </p>
                 </div>
                 <button
                   type="button"

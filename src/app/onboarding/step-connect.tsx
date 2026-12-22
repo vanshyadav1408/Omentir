@@ -15,7 +15,6 @@ export default function StepConnect({
     <div className="w-full">
       <AuthHeading
         title="Connect LinkedIn"
-        subtitle="Link the LinkedIn account Omentir should use for lead discovery and outreach. You'll be taken through a secure login flow."
       />
 
       {hasError ? (

@@ -8,6 +8,7 @@ import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import { clearSidebarResourceCache } from "@/app/use-sidebar-resource";
 import { clearStoredResources } from "@/app/sidebar-resource-store";
 import { TextField } from "@/app/ui/text-field";
+import Spinner from "@/app/ui/spinner";
 
 const ACCOUNT_CONFIRM_WORD = "DELETE";
 
@@ -85,7 +86,7 @@ function ConfirmDialog({
             aria-busy={pending}
             className="m3-dialog-btn m3-dialog-btn--destructive"
           >
-            {pending ? <span className="m3-dialog-btn__spinner" aria-hidden /> : null}
+            {pending ? <Spinner className="h-[18px] w-[18px]" /> : null}
             {pending ? "Deleting..." : confirmLabel}
           </button>
         </div>
@@ -204,7 +205,7 @@ export default function DataControlsPanel({
       <div className="space-y-3">
         <DeleteCard
           title="Delete my data"
-          description="Disconnects your LinkedIn accounts and deletes what Omentir stored about them. Your Omentir account, workspaces, leads and messages stay."
+          description="Disconnects LinkedIn and deletes its stored data. Leads and messages stay."
           buttonLabel="Delete my data"
           onClick={() => open("data")}
         />
@@ -213,8 +214,8 @@ export default function DataControlsPanel({
             title="Delete my Omentir account"
             description={
               subscriptionStillRenews
-                ? "You still have an active Whop subscription. Cancel it in the Subscription tab. Once the paid period ends, you can delete your account here."
-                : "Deletes your login and every workspace you own, with all their agents, leads, campaigns and messages."
+                ? "Cancel your plan in the Subscription tab first. You can delete this once the paid period ends."
+                : "Deletes your login and every workspace you own."
             }
             buttonLabel="Delete my Omentir account"
             disabled={subscriptionStillRenews}

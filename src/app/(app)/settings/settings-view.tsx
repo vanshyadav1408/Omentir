@@ -37,6 +37,7 @@ import CancelPlanDialog from "./cancel-plan-dialog";
 import DataControlsPanel from "./data-controls-panel";
 import PaymentHistory from "./payment-history";
 import ThemePicker from "./theme-picker";
+import Spinner from "@/app/ui/spinner";
 
 type SettingsViewProps = {
   workspace: Workspace;
@@ -177,7 +178,6 @@ function SubscriptionCard({
   detail,
   status,
   manageHref,
-  manageHint,
   onCancel,
 }: {
   name: string;
@@ -185,7 +185,6 @@ function SubscriptionCard({
   detail: React.ReactNode;
   status: { label: string; cls: string };
   manageHref: string;
-  manageHint?: string;
   onCancel?: () => void;
 }) {
   return (
@@ -231,9 +230,6 @@ function SubscriptionCard({
           >
             Cancel plan
           </button>
-        ) : null}
-        {manageHint ? (
-          <span className="text-[11px] font-medium text-zinc-700">{manageHint}</span>
         ) : null}
       </div>
     </div>
@@ -677,10 +673,7 @@ export default function SettingsView({
             {tab === "Profile" && (
               <>
                 {/* Profile section */}
-                <SectionHeader
-                  title="Profile"
-                  description="Your personal information and workspace preferences."
-                />
+                <SectionHeader title="Profile" />
 
                 <div className="m3-card m3-card-outlined flex min-w-0 items-center gap-3 p-3">
                   <input
@@ -723,7 +716,7 @@ export default function SettingsView({
                       }`}
                     >
                       {uploadingPhoto ? (
-                        <span className="h-3 w-3 animate-spin rounded-full border border-white/30 border-t-white" />
+                        <Spinner className="h-3 w-3" />
                       ) : (
                         <svg
                           className="h-3.5 w-3.5"
@@ -768,9 +761,7 @@ export default function SettingsView({
                       placeholder="Search timezone, city, or region..."
                     />
                     <p className="mt-1.5 text-[11px] font-medium text-zinc-600">
-                      Every date and time in Omentir is shown in this zone, and your daily
-                      sending limits reset at its midnight. Send windows follow each lead&apos;s
-                      own zone, falling back to this one when their location is unknown.
+                      Daily sending limits reset at midnight in this zone.
                     </p>
                   </div>
                   <SelectField
@@ -785,10 +776,7 @@ export default function SettingsView({
                   <>
                     <div className="my-8 h-px bg-zinc-200" />
 
-                    <SectionHeader
-                      title="Account session"
-                      description="Manage your signed-in session on this device."
-                    />
+                    <SectionHeader title="Account session" />
                     <SignOutButton localMode={workspace.id === "local"} />
                   </>
                 ) : null}
@@ -797,10 +785,7 @@ export default function SettingsView({
 
             {tab === "Appearance" && (
               <>
-                <SectionHeader
-                  title="Color theme"
-                  description="Your theme applies across your workspaces. Teammates keep their own colors."
-                />
+                <SectionHeader title="Color theme" />
                 <ThemePicker />
               </>
             )}
@@ -810,7 +795,7 @@ export default function SettingsView({
                 {/* Automation limits */}
                 <SectionHeader
                   title="Automation limits"
-                  description="Control how aggressively your agents and campaigns reach out. The daily invite and message limits apply to each connected LinkedIn account on its own."
+                  description="Daily limits apply to each LinkedIn account."
                 />
 
                 <div className="mb-4">
@@ -850,7 +835,7 @@ export default function SettingsView({
                 <div className="mt-2">
                   <ToggleRow
                     title="AI follow-up"
-                    description="Let AI write personalized follow-up messages when no reply has come in."
+                    description="AI writes to leads who have not replied."
                     enabled={aiFollowUp}
                     onChange={setAiFollowUp}
                   />
@@ -861,14 +846,11 @@ export default function SettingsView({
             {tab === "Notifications" && (
               <>
                 {/* Notifications */}
-                <SectionHeader
-                  title="Notifications"
-                  description="Choose what to get emailed about and where."
-                />
+                <SectionHeader title="Notifications" />
 
                 {!notificationsEnabled ? (
                   <p className="mb-4 rounded-lg bg-[var(--md-sys-color-surface-container)] p-4 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                    Email notifications are disabled. Configure POSTHOG_PROJECT_SECRET_API_KEY and EMAIL_FROM, then restart Omentir to enable operational alerts.
+                    Email is off. Set POSTHOG_PROJECT_SECRET_API_KEY and EMAIL_FROM, then restart Omentir.
                   </p>
                 ) : null}
 
@@ -878,7 +860,6 @@ export default function SettingsView({
                   label="Notification email"
                   value={notifEmail}
                   onChange={(event) => setNotifEmail(event.target.value)}
-                  supportingText="We'll send important updates to this email."
                 />
 
                 <div className="mt-2">
@@ -886,7 +867,7 @@ export default function SettingsView({
                     title="Daily outreach summary"
                     description={
                       subscriptionActive
-                        ? "Email the last 24 hours of invites, messages, and replies. Off until you turn it on."
+                        ? undefined
                         : "Requires an active subscription."
                     }
                     enabled={dailyDigest && subscriptionActive}
@@ -902,7 +883,7 @@ export default function SettingsView({
                       clearable={false}
                     />
                     <p className="mt-1.5 text-[11px] font-medium text-zinc-600">
-                      Uses your workspace time zone ({timezoneName(timezone)}).
+                      Time zone: {timezoneName(timezone)}
                     </p>
                   </div>
                 </div>
@@ -910,8 +891,8 @@ export default function SettingsView({
                 <div className="mt-4 divide-y divide-zinc-100 rounded-md border border-zinc-200 bg-white px-4">
                   {(
                     [
-                      ["campaign", "Campaign activity", "New replies, accepts, and important events"],
-                      ["product", "Product updates", "New features and product announcements"],
+                      ["campaign", "Campaign activity", "Replies and accepted invites"],
+                      ["product", "Product updates", undefined],
                     ] as const
                   ).map(([id, title, sub]) => (
                     <ToggleRow
@@ -957,9 +938,6 @@ export default function SettingsView({
                               Connected
                             </span>
                           </div>
-                          <div className="mt-0.5 truncate text-[13px] font-medium text-zinc-700">
-                            LinkedIn account
-                          </div>
                           <div className="text-[11px] font-medium text-zinc-600">
                             Connected on {formatZonedDate(account.createdAt, timeZone)}
                           </div>
@@ -1003,9 +981,6 @@ export default function SettingsView({
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="text-[14px] font-semibold text-zinc-950">Not connected</div>
-                        <div className="mt-0.5 truncate text-[13px] font-medium text-zinc-700">
-                          Connect to send messages from your account
-                        </div>
                       </div>
                     </div>
                   )}
@@ -1032,10 +1007,7 @@ export default function SettingsView({
                 {loadedLinkedInAccounts.length ? (
                   <>
                     <div className="my-8 h-px bg-zinc-200" />
-                    <SectionHeader
-                      title="Account health"
-                      description="LinkedIn restricts accounts that pile up unanswered invites or get few accepts. These numbers show how close you are."
-                    />
+                    <SectionHeader title="Account health" />
                     {linkedInHealthResource.loading ? (
                       <LinkedInAccountsSkeleton />
                     ) : (
@@ -1066,7 +1038,7 @@ export default function SettingsView({
                         clearable={false}
                       />
                       <p className="mt-1.5 text-[11px] font-medium text-zinc-600">
-                        {INVITE_WITHDRAW_HELP} Save settings to apply.
+                        {INVITE_WITHDRAW_HELP}
                       </p>
                     </div>
                   </>
@@ -1089,7 +1061,7 @@ export default function SettingsView({
               <>
                 <SectionHeader
                   title="Restrictions"
-                  description="Countries, people and companies Omentir must never contact, across every agent in this workspace."
+                  description="Every agent skips these people. Outreach already running to them stops."
                 />
                 <BlacklistPanel />
               </>
@@ -1097,10 +1069,7 @@ export default function SettingsView({
 
             {tab === "Subscription" && (
               <>
-                <SectionHeader
-                  title="Subscriptions"
-                  description="Manage your subscriptions and billing details."
-                />
+                <SectionHeader title="Subscriptions" />
 
                 <div className="flex flex-col gap-4">
                   <SubscriptionCard
@@ -1108,13 +1077,6 @@ export default function SettingsView({
                     price={planPrice}
                     status={billing}
                     manageHref={appSumoTier ? APPSUMO_PRODUCTS_URL : "/billing/manage"}
-                    manageHint={
-                      appSumoTier
-                        ? "Change tier or request a refund on AppSumo"
-                        : planRenewsOnWhop
-                          ? undefined
-                          : "Cancel or upgrade anytime"
-                    }
                     onCancel={planRenewsOnWhop && !cancelledPlan ? () => setCancelPlanOpen(true) : undefined}
                     detail={
                       appSumoTier ? (
@@ -1164,11 +1126,6 @@ export default function SettingsView({
                       )}
                       status={billing}
                       manageHref={WHOP_MEMBERSHIPS_URL}
-                      manageHint={
-                        appSumoTier
-                          ? "Cancel extra seats without touching your license"
-                          : undefined
-                      }
                       detail={
                         <>
                           {extraLinkedInSeats} extra LinkedIn{" "}
@@ -1232,10 +1189,7 @@ export default function SettingsView({
 
                 <div className="my-8 h-px bg-zinc-200" />
 
-                <SectionHeader
-                  title="Payment history"
-                  description="Every charge on your plan and extra seats, including failed ones. Download a PDF receipt for any paid charge."
-                />
+                <SectionHeader title="Payment history" />
                 <PaymentHistory appSumo={Boolean(appSumoTier)} />
               </>
             )}

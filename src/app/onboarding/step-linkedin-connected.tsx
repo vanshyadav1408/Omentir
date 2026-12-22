@@ -8,7 +8,6 @@ export default function StepLinkedInConnected() {
     <div className="w-full">
       <AuthHeading
         title="LinkedIn connected"
-        subtitle="Your account is linked. Omentir can now find your potential customers and contact them."
       />
       <Link href="/overview" className="auth-btn">
         Go to main app

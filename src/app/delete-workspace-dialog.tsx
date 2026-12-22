@@ -2,6 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { TextField } from "@/app/ui/text-field";
+import Spinner from "@/app/ui/spinner";
 
 export default function DeleteWorkspaceDialog({
   open,
@@ -82,7 +83,7 @@ export default function DeleteWorkspaceDialog({
             aria-busy={pending}
             className="m3-dialog-btn m3-dialog-btn--destructive"
           >
-            {pending ? <span className="m3-dialog-btn__spinner" aria-hidden /> : null}
+            {pending ? <Spinner className="h-[18px] w-[18px]" /> : null}
             {pending ? "Deleting..." : "Delete workspace"}
           </button>
         </div>

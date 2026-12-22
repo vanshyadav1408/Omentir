@@ -41,6 +41,7 @@ import {
   resultMessage,
 } from "@/app/(app)/actions/action-details";
 import { LeadAvatar } from "@/app/lead-avatar";
+import Spinner from "@/app/ui/spinner";
 
 type LeadsViewProps = {
   groups: Group[];
@@ -442,7 +443,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
               <CloseButton onClose={onClose} label="Close outreach preview" />
             </div>
           ) : null}
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--md-sys-color-outline-variant)] border-t-[var(--md-sys-color-on-surface)]" />
+          <Spinner className="h-5 w-5 text-[var(--md-sys-color-on-surface)]" />
         </div>
       );
     }
@@ -912,9 +913,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
               Export lead group?
             </h2>
             <p className="m3-dialog-body">
-              Download the leads in {exportGroup.name} as a CSV file, including
-              names, LinkedIn profiles, companies, AI fit scores, and why each
-              lead is a great fit.
+              Download {exportGroup.name} as a CSV file.
             </p>
             <div className="m3-dialog-actions">
               <button
@@ -953,8 +952,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
               Delete lead group?
             </h2>
             <p className="m3-dialog-body">
-              Delete {deleteGroup.name}? Every lead in this group is permanently deleted
-              from your workspace, including outreach history for those leads.
+              This permanently deletes {deleteGroup.name}, its leads and their outreach history.
             </p>
             <div className="m3-dialog-actions">
               <button

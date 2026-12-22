@@ -6,13 +6,14 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from "react";
+import Spinner from "@/app/ui/spinner";
 
 export const AUTH_TAGLINE = "Find buyers and book meetings on LinkedIn";
 
 export function AuthLoadingLabel({ text = "Please wait" }: { text?: string }) {
   return (
     <span role="status" className="inline-flex items-center gap-2">
-      <span aria-hidden="true" className="size-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
+      <Spinner />
       {text}
     </span>
   );

@@ -242,10 +242,6 @@ export default function WorkspaceSwitcher({
               <h2 id="new-workspace-title" className="m3-dialog-title">
                 New workspace
               </h2>
-              <p className="m3-dialog-body">
-                Each workspace has its own company profile, agents, and leads. Paid
-                plans can add as many as you need.
-              </p>
               <form onSubmit={handleCreate} className="mt-4 grid gap-3">
                 <TextField
                   name="websiteUrl"

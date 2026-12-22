@@ -30,7 +30,7 @@ function SectionHeader({
   className = "mb-8",
 }: {
   title: string;
-  description: string;
+  description?: string;
   className?: string;
 }) {
   return (
@@ -42,7 +42,7 @@ function SectionHeader({
         {title}
       </h2>
       <span className="mt-1.5 block h-0.5 w-8 rounded-full bg-[#ba3871]/60" aria-hidden />
-      <p className="mt-2 text-sm leading-relaxed text-zinc-600">{description}</p>
+      {description ? <p className="mt-2 text-sm leading-relaxed text-zinc-600">{description}</p> : null}
     </div>
   );
 }
@@ -443,10 +443,7 @@ export default function ProductView({
 
             {/* Every tab stays mounted: Save reads all fields from the form. */}
             <div data-tab="Company" hidden={tab !== "Company"}>
-              <SectionHeader
-                title="Company Information"
-                description="These details power outreach from this workspace. Update them when the offer changes."
-              />
+              <SectionHeader title="Company Information" />
 
               {/* Company Name + Website */}
               <div className="grid gap-x-6 gap-y-6 md:grid-cols-2">
@@ -532,10 +529,7 @@ export default function ProductView({
             </div>
 
             <div data-tab="Product" hidden={tab !== "Product"}>
-              <SectionHeader
-                title="Product"
-                description="What you sell and the problems it solves."
-              />
+              <SectionHeader title="Product" />
 
               {/* Pain Points */}
               <div>
@@ -577,10 +571,7 @@ export default function ProductView({
             </div>
 
             <div data-tab="Sales" hidden={tab !== "Sales"}>
-              <SectionHeader
-                title="Sales"
-                description="Your pricing, deal size, and the link leads use to book a demo."
-              />
+              <SectionHeader title="Sales" />
 
               {/* Average Ticket Size */}
               <div className="md:max-w-xs">
@@ -593,7 +584,7 @@ export default function ProductView({
                   placeholder="5,000"
                   className="average-ticket-size-field"
                   leadingIcon={<span className="text-[16px] font-medium">$</span>}
-                  supportingText="Your typical deal value per customer, used to estimate pipeline generated."
+                  supportingText="Your typical deal value per customer."
                 />
               </div>
 
@@ -607,7 +598,7 @@ export default function ProductView({
                   rows={3}
                 />
                 <p className="mt-1.5 text-[12px] font-medium text-zinc-600">
-                  AI uses only these pricing facts when a lead asks about cost.
+                  AI only quotes what you write here.
                 </p>
               </div>
 
@@ -625,9 +616,7 @@ export default function ProductView({
                 />
                 {!schedulingError ? (
                   <p className="mt-1.5 text-[12px] font-medium text-zinc-600">
-                    Paste any meeting scheduler URL. Agents that continue until a demo is
-                    booked use this link by default. You can override it per agent during
-                    setup.
+                    Agents send this link to book demos.
                   </p>
                 ) : null}
               </div>
@@ -636,7 +625,6 @@ export default function ProductView({
             <div data-tab="Outreach" hidden={tab !== "Outreach"}>
               <SectionHeader
                 title="Outreach"
-                description="Pause sending for this workspace without touching its agents or your other workspaces."
                 className="mb-2"
               />
 
@@ -652,8 +640,8 @@ export default function ProductView({
                   title="Team"
                   description={
                     team.role === "owner"
-                      ? "Teammates use their own Omentir login. They share your LinkedIn accounts and inbox, not your billing."
-                      : "People in this workspace. The owner decides who joins."
+                      ? "Teammates share your LinkedIn accounts and inbox, not your billing."
+                      : undefined
                   }
                   className="mb-5"
                 />
@@ -665,7 +653,6 @@ export default function ProductView({
             <div data-tab="Delete Workspace" hidden={tab !== "Delete Workspace" || team?.role === "member"}>
               <SectionHeader
                 title="Delete workspace"
-                description="Delete this workspace and everything in it."
                 className="mb-5"
               />
 

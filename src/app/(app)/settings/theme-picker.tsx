@@ -74,7 +74,7 @@ export default function ThemePicker() {
         ))}
       </div>
       <p role="status" className="mt-4 text-xs text-[var(--site-text-2)]">
-        {saving ? "Saving theme..." : "Omentir saves your choice automatically."}
+        {saving ? "Saving theme..." : null}
       </p>
     </fieldset>
   );

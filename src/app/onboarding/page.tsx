@@ -103,7 +103,7 @@ export default async function OnboardingPage({
             <>
               <AuthHeading
                 title="Fetch your website"
-                subtitle="Omentir will read your public pages, summarize the product, and prepare the buyer profile before proceeding."
+                subtitle="Omentir reads it to work out what you sell and who buys it."
               />
               <div className="cal-onboard-panel">
                 <WebsiteFetchPanel website={website} isSignedIn />

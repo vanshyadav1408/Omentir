@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ALL_TOOLS, type FreeTool } from "./tools-data";
+import Spinner from "@/app/ui/spinner";
 
 /** White card on the cream hero, same surface as the site's link cards. */
 export const TOOL_CARD =
@@ -12,10 +13,7 @@ export function ToolLoadingRow({ label, seconds }: { label: string; seconds: num
       role="status"
       className="mt-5 flex items-center gap-3 text-sm text-[var(--cal-muted)]"
     >
-      <span
-        className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[var(--cal-blue-soft)] border-t-[var(--cal-blue)]"
-        aria-hidden="true"
-      />
+      <Spinner className="h-4 w-4 text-[var(--cal-blue)]" />
       <span>
         <span className="font-medium text-[var(--site-text)]">{label}.</span> Wait for a moment
         ({seconds} seconds).

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import { clearStoredResources } from "@/app/sidebar-resource-store";
+import Spinner from "@/app/ui/spinner";
 
 export default function SignOutButton({ localMode = false }: { localMode?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -71,9 +72,6 @@ export default function SignOutButton({ localMode = false }: { localMode?: boole
               <h2 id="sign-out-title" className="m3-dialog-title">
                 Sign out?
               </h2>
-              <p className="m3-dialog-body">
-                You will be signed out of Omentir on this device and returned to the home page.
-              </p>
               {error ? (
                 <p className="mt-3 text-sm text-[var(--md-sys-color-error)]" role="alert">
                   {error}
@@ -95,7 +93,7 @@ export default function SignOutButton({ localMode = false }: { localMode?: boole
                   aria-busy={loading}
                   className="m3-dialog-btn m3-dialog-btn--destructive"
                 >
-                  {loading ? <span className="m3-dialog-btn__spinner" aria-hidden /> : null}
+                  {loading ? <Spinner className="h-[18px] w-[18px]" /> : null}
                   {loading ? "Signing out…" : "Sign out"}
                 </button>
               </div>
@@ -111,9 +109,6 @@ export default function SignOutButton({ localMode = false }: { localMode?: boole
         <div className="min-w-0">
           <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
             Sign out of this device
-          </p>
-          <p className="mt-1 text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
-            End your session on this browser. You can sign back in anytime.
           </p>
         </div>
         <button

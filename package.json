@@ -11,7 +11,7 @@
     "lint": "bun --bun eslint && bun run lint:copy",
     "lint:copy": "bun scripts/lint-marketing-copy.ts",
     "translate:zh": "bun scripts/translate-zh.ts",
-    "test": "bun test --isolate src",
+    "test": "bun test --isolate src scripts",
     "postinstall": "if [ ! -f .env.production ]; then rm -rf .next; else rm -rf .next/types .next/dev/types; fi"
   },
   "dependencies": {

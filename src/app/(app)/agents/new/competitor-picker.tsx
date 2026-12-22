@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
+import { Skeleton } from "@/app/app-skeletons";
+import Spinner from "@/app/ui/spinner";
 import { TextField } from "@/app/ui/text-field";
 import { WorkspaceAvatar } from "@/app/workspace-switcher";
 import { linkedInSource, sameLinkedInPage, type CompetitorPage } from "@/lib/competitor-pages";
@@ -56,8 +57,7 @@ export default function CompetitorPicker({
             Pick your competitors
           </h2>
           <p className="mt-1 text-[14px] font-medium text-zinc-700">
-            Omentir reads the comments on their LinkedIn posts and messages the people likely to buy
-            from you.
+            Omentir messages likely buyers who comment on their LinkedIn posts.
           </p>
           {stepError ? (
             <p role="alert" className="mt-2 text-[12px] font-light text-red-600">{stepError}</p>
@@ -75,7 +75,14 @@ export default function CompetitorPicker({
         ) : null}
       </div>
 
-      {competitors.length ? (
+      {loading ? (
+        <p role="status" className="flex items-center gap-3 text-[14px] font-semibold text-[var(--md-sys-color-on-surface)]">
+          <Spinner className="h-6 w-6 text-[var(--md-sys-color-primary)]" />
+          Finding your competitors (15 seconds)
+        </p>
+      ) : null}
+
+      {competitors.length || loading ? (
         <ul className="grid gap-2 sm:grid-cols-2">
           {competitors.map((item) => {
             const on = selected.includes(item.url);
@@ -121,18 +128,25 @@ export default function CompetitorPicker({
               </li>
             );
           })}
+          {/* Results land in these spots, so the wait looks like a search. */}
+          {loading
+            ? Array.from({ length: competitors.length ? 2 : 6 }, (_, index) => (
+                <li
+                  key={`loading-${index}`}
+                  aria-hidden="true"
+                  className="flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] p-3"
+                >
+                  <Skeleton className="h-8 w-8 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <Skeleton className="h-3.5 w-2/5" />
+                    <Skeleton className="mt-2 h-3 w-3/5" />
+                  </span>
+                </li>
+              ))
+            : null}
         </ul>
       ) : null}
 
-      {loading ? (
-        <p role="status" className="flex items-center gap-2.5 text-[13px] font-medium text-zinc-700">
-          <span
-            aria-hidden="true"
-            className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[#ba3871] border-t-transparent"
-          />
-          Finding your competitors on LinkedIn (15 seconds)
-        </p>
-      ) : null}
       {lookupError ? (
         <p role="alert" className="text-[13px] font-medium text-red-600">{lookupError}</p>
       ) : null}
@@ -170,17 +184,6 @@ export default function CompetitorPicker({
           <p role="alert" className="mt-2 text-[12px] font-light text-red-600">{linkError}</p>
         ) : null}
       </div>
-
-      <p className="text-[12px] font-medium leading-5 text-zinc-600">
-        We suggest competitors, and decide who is likely to buy, from your product details in{" "}
-        <Link
-          href="/workspace"
-          className="font-semibold text-zinc-900 underline decoration-zinc-400 underline-offset-2 hover:text-zinc-950"
-        >
-          Workspace
-        </Link>
-        .
-      </p>
     </div>
   );
 }

@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  ACCEPTANCE_GRACE_DAYS,
-  ACCEPTANCE_WINDOW_DAYS,
   INVITE_WITHDRAW_AFTER_DAYS_OPTIONS,
   MAX_DAILY_INVITE_WITHDRAWALS,
   PENDING_INVITES_WARN,
@@ -27,14 +25,14 @@ function Metric({
 }: {
   label: string;
   value: string;
-  caption: string;
+  caption?: string;
   level?: HealthLevel;
 }) {
   return (
     <div>
       <p className="text-[11px] font-bold uppercase tracking-wide text-zinc-600">{label}</p>
       <p className={`mt-1 text-2xl font-semibold leading-none ${LEVEL_TEXT[level]}`}>{value}</p>
-      <p className="mt-1.5 text-[11px] font-medium leading-snug text-zinc-700">{caption}</p>
+      {caption ? <p className="mt-1.5 text-[11px] font-medium leading-snug text-zinc-700">{caption}</p> : null}
     </div>
   );
 }
@@ -102,20 +100,14 @@ export default function LinkedInHealthCard({
           caption={
             rate === null
               ? "Not enough invites yet to measure."
-              : `${health.acceptedInWindow} of ${health.invitesSentInWindow} invites sent in the ${ACCEPTANCE_WINDOW_DAYS} days before this week. Aim for 30% or more.`
+              : `${health.acceptedInWindow} of ${health.invitesSentInWindow} accepted. Aim for 30% or more.`
           }
         />
         <Metric
           label="Profile views today"
           value={`${health.profileViewsToday} / ${health.profileViewLimit}`}
-          caption={`Omentir stops at ${health.profileViewLimit} a day. Heavy profile viewing is one of the things LinkedIn flags.`}
         />
       </div>
-      {rate !== null ? (
-        <p className="mt-3 text-[11px] font-medium text-zinc-600">
-          Invites from the last {ACCEPTANCE_GRACE_DAYS} days are left out because people have not had time to answer.
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -128,4 +120,4 @@ export const INVITE_WITHDRAW_SELECT_OPTIONS = [
   })),
 ];
 
-export const INVITE_WITHDRAW_HELP = `On by default at 4 weeks. Omentir withdraws up to ${MAX_DAILY_INVITE_WITHDRAWALS} a day, oldest first. LinkedIn will not let you invite a withdrawn person again for about 3 weeks.`;
+export const INVITE_WITHDRAW_HELP = "LinkedIn blocks inviting a withdrawn person again for about 3 weeks.";

@@ -39,6 +39,7 @@ import {
   LOCATION_SUGGESTIONS,
   TITLE_SUGGESTIONS,
 } from "./suggestions";
+import Spinner from "@/app/ui/spinner";
 
 type CompanyProfile = {
   companyName: string;
@@ -558,7 +559,7 @@ function CompanyInfoCard({
             ? description.length > 200
               ? description.slice(0, 200) + "..."
               : description
-            : "Add a company description to help AI personalize messages. You can edit it at the workspace level or just for your account."}
+            : "Add a company description so AI can personalize messages."}
         </p>
       </div>
     </div>
@@ -656,9 +657,6 @@ function CompanyEditModal({
             <h3 id="agent-edit-company-title" className="m3-dialog-title text-[17px]">
               Edit company info
             </h3>
-            <p className="mt-0.5 text-[12px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
-              These details help AI personalize outreach.
-            </p>
           </div>
           <button
             type="button"
@@ -755,7 +753,7 @@ function CompanyEditModal({
             aria-busy={isWorking}
             className="m3-dialog-btn m3-dialog-btn--filled"
           >
-            {saving ? <span className="m3-dialog-btn__spinner" aria-hidden /> : null}
+            {saving ? <Spinner className="h-[18px] w-[18px]" /> : null}
             {saving ? "Saving" : "Save"}
           </button>
         </div>
@@ -1409,9 +1407,6 @@ export default function AgentSetup({
               >
                 Define your ideal customer profile
               </h2>
-              <p className="mt-1 text-[14px] font-medium text-zinc-700">
-                Tell us who your perfect customers are so Omentir can find the right people.
-              </p>
               {draftError ? (
                 <p className="mt-2 text-[12px] font-light text-red-600">{draftError}</p>
               ) : null}
@@ -1475,13 +1470,11 @@ export default function AgentSetup({
             >
               {outreachOnly ? "Upload LinkedIn profiles" : "Set filters & scoring"}
             </h2>
-            <p className="mt-1 text-[14px] font-medium text-zinc-700">
-              {outreachOnly
-                ? "Upload a CSV or paste a LinkedIn search link with the people you want to contact. Importing does not send messages."
-                : stealCustomers
-                  ? "Name the lead group for people found in competitor comments."
-                  : "Choose where qualified leads should go and how strict the agent should be."}
-            </p>
+            {outreachOnly ? (
+              <p className="mt-1 text-[14px] font-medium text-zinc-700">
+                Importing does not send messages.
+              </p>
+            ) : null}
           </div>
           <TextInput
             label="New lead group name"
@@ -1501,7 +1494,7 @@ export default function AgentSetup({
             <label className="grid cursor-pointer gap-2 rounded-md border border-dashed border-zinc-300 bg-zinc-50 p-5 hover:border-[#ba3871]">
               <span className="text-[14px] font-semibold text-zinc-900">LinkedIn profiles CSV</span>
               <span className="text-[13px] leading-5 text-zinc-600">
-                Each row needs a LinkedIn profile URL (linkedin.com/in/...). Name, title, company, and location are optional. Up to 500 unique profiles.
+                One LinkedIn profile URL per row, up to 500.
               </span>
               <input
                 type="file"
@@ -1553,7 +1546,7 @@ export default function AgentSetup({
             <div className="grid gap-2 rounded-md border border-zinc-200 bg-white p-5">
               <span className="text-[14px] font-semibold text-zinc-900">Or paste a LinkedIn search link</span>
               <span className="text-[13px] leading-5 text-zinc-600">
-                Run a people search on LinkedIn with any filters, copy the link from your browser and paste it here. Omentir imports up to 100 people from it using your connected LinkedIn account.
+                Imports up to 100 people from a LinkedIn people search.
               </span>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
@@ -1589,7 +1582,7 @@ export default function AgentSetup({
               </div>
               {searchingLink ? (
                 <span className="text-[12px] font-medium text-zinc-600">
-                  Reading up to 10 result pages on LinkedIn. This can take a minute.
+                  This can take a minute.
                 </span>
               ) : null}
               {csvFromSearch && csvImport.leads ? (
@@ -1605,8 +1598,7 @@ export default function AgentSetup({
               for new ones. */}
           {!outreachOnly && !isEditing ? (
             <p className="text-[13px] leading-5 text-zinc-600">
-              This agent starts finding leads as soon as you create it, then looks for new
-              ones every day at that same time.
+              Starts finding leads right away, then daily at the same time.
             </p>
           ) : null}
           {discoveryError ? (
@@ -1640,38 +1632,9 @@ export default function AgentSetup({
           >
             Review your agent
           </h2>
-          <p className="mt-1 text-[14px] font-medium text-zinc-700">
-            Take a quick look and stay in control at every step.
-          </p>
           {submitError ? (
             <p className="mt-2 text-[13px] font-light text-red-600">{submitError}</p>
           ) : null}
-        </div>
-
-        {/* Always-in-control banner */}
-        <div className="flex items-start gap-3 rounded-md border border-[#f6c6d3] bg-[#fff5f6] px-4 py-3.5">
-          <span className="mt-0.5 text-[#e85e6b]">
-            <svg
-              className="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-            </svg>
-          </span>
-          <p
-            style={{ fontFamily: "var(--font-varta)" }}
-            className="text-[13px] font-semibold text-[#ba3871]"
-          >
-            You&apos;re always in control.{" "}
-            <span className="font-light">
-              You can pause or readjust your agent at any time.
-            </span>
-          </p>
         </div>
 
         {outreachOnly ? (
@@ -1698,7 +1661,7 @@ export default function AgentSetup({
                 </p>
               ) : null}
               <p className="text-[13px] font-medium text-zinc-600">
-                This agent messages the people you imported. It does not find new leads.
+                Only these people get messaged.
               </p>
             </div>
           </div>
@@ -1711,14 +1674,6 @@ export default function AgentSetup({
               Steal Customers
             </div>
             <div className="mt-3 grid gap-2 text-[14px] leading-6 text-zinc-700">
-              <p>
-                Scans competitor post comments and AI-reaches out with post +
-                comment context. Likely buyers are judged from{" "}
-                <Link href="/workspace" className="font-semibold text-[#ba3871] underline">
-                  Workspace
-                </Link>
-                , not a separate ICP form.
-              </p>
               {competitorUrls.length ? (
                 <p>
                   <span className="font-semibold text-zinc-900">Competitors: </span>
@@ -1823,28 +1778,6 @@ export default function AgentSetup({
           </div>
         </div>
 
-        {/* What happens after launch */}
-        <div className="rounded-md border border-[#f6c6d3] bg-[#fff5f6] px-5 py-4">
-          <div className="flex items-center gap-2">
-            <span className="text-[#e85e6b]">-&gt;</span>
-            <span
-              style={{ fontFamily: "var(--font-varta)" }}
-              className="text-[14px] font-semibold text-[#ba3871]"
-            >
-              What will happen after launch
-            </span>
-          </div>
-          <ul className="mt-2 grid gap-1.5 text-[13px] font-light text-[#ba3871]">
-            <li>
-              {outreachOnly
-                ? "Outreach starts on the people in your CSV. This agent does not find new leads."
-                : stealCustomers
-                  ? "New leads will come from people commenting under competitor posts."
-                  : "New leads will be added continuously from automatic sources."}
-            </li>
-            <li>You can pause your agent anytime, edit sources, targeting, and outreach.</li>
-          </ul>
-        </div>
       </div>
     );
   }
@@ -1859,13 +1792,6 @@ export default function AgentSetup({
           >
             Outreach settings
           </h2>
-          <p className="mt-1 text-[14px] font-medium text-zinc-700">
-            {stealCustomers
-              ? "AI writes every message using the lead profile plus the competitor post and their comment. Manual templates are not available here."
-              : outreachMode === "automatic"
-                ? "Fine-tune how AI crafts and sends your messages."
-                : "Build the LinkedIn sequence your agent will run."}
-          </p>
         </div>
 
         {/* Send window. Sits at the top of outreach settings because it governs
@@ -1879,10 +1805,7 @@ export default function AgentSetup({
             When should outreach go out?
           </div>
           <p className="mt-1 text-[13px] font-medium text-zinc-700">
-            Interpreted in each lead&apos;s own timezone, read from their profile location, so nobody
-            is messaged at 3am local. Leads whose location we can&apos;t place fall back to your
-            workspace timezone{sendWindowTimeZone ? ` (${sendWindowTimeZone})` : ""}. Messages that
-            come due outside these hours wait for the next opening instead of sending overnight.
+            In each lead&apos;s own time zone{sendWindowTimeZone ? `, or ${sendWindowTimeZone} if unknown` : ""}.
           </p>
           {/* A dropdown, not three cards: one field at the same height as every
               other control on this step, and the choice stays legible when
@@ -1912,7 +1835,7 @@ export default function AgentSetup({
               Also send from
             </div>
             <p className="mt-1 text-[13px] font-medium text-zinc-700">
-              New leads are split across the accounts you tick here and the one above. Each lead gets the invite and every message from the same account, and each account keeps its own daily limits.
+              New leads are split across these accounts. Each keeps its own daily limits.
             </p>
             <div className="mt-3 grid gap-2">
               {linkedInAccounts
@@ -1957,7 +1880,6 @@ export default function AgentSetup({
               <div style={{ fontFamily: "var(--font-varta)" }} className="text-[15px] font-semibold text-zinc-950">
                 AI writes outreach
               </div>
-              <div className="mt-1 text-[13px] font-medium text-zinc-700">Generate messages from lead context.</div>
             </button>
             <button
               type="button"
@@ -1972,13 +1894,11 @@ export default function AgentSetup({
               <div style={{ fontFamily: "var(--font-varta)" }} className="text-[15px] font-semibold text-zinc-950">
                 Manual messages
               </div>
-              <div className="mt-1 text-[13px] font-medium text-zinc-700">Use exact messages you write.</div>
             </button>
           </div>
         ) : (
           <div className="rounded-md border border-[#f6c6d3] bg-[#fff5f6] px-4 py-3.5 text-[13px] font-medium text-[#ba3871]">
-            AI outreach only. Each message uses the commenter&apos;s profile plus the
-            competitor post and their comment. Manual sequences cannot carry that context.
+            AI writes every message from the lead&apos;s profile and their comment.
           </div>
         )}
 
@@ -2011,12 +1931,10 @@ export default function AgentSetup({
                 {
                   id: "warm",
                   title: "Start conversations with warm prospects",
-                  desc: "Build relationships through personalized conversations",
                 },
                 {
                   id: "demo",
                   title: "Book qualified sales calls/demos",
-                  desc: "Direct approach to schedule meetings",
                 },
               ] as const
             ).map((option) => {
@@ -2048,9 +1966,6 @@ export default function AgentSetup({
                     >
                       {option.title}
                     </span>
-                    <span className="mt-0.5 block text-[13px] font-medium text-zinc-700">
-                      {option.desc}
-                    </span>
                   </span>
                 </button>
               );
@@ -2072,8 +1987,7 @@ export default function AgentSetup({
                 Add an AI-written note to each invite
               </div>
               <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
-                AI writes it from the lead&apos;s profile. Free LinkedIn accounts can only send a few notes a month, so
-                once those run out, invites go out without one.
+                Free LinkedIn accounts get a few notes a month. After that, invites go out without one.
               </div>
             </div>
             <button
@@ -2103,17 +2017,17 @@ export default function AgentSetup({
                 {
                   id: "handoff",
                   title: "Stop after the first reply",
-                  desc: "Omentir stops the sequence and hands the conversation to you as soon as the lead replies.",
+                  desc: "You take over once they reply.",
                 },
                 {
                   id: "ai_until_interest",
                   title: "Continue until interest",
-                  desc: "Omentir answers ordinary replies and hands the conversation to you when qualified interest is detected.",
+                  desc: "AI answers until they show interest, then you take over.",
                 },
                 {
                   id: "ai_until_booked",
                   title: "Continue until booked",
-                  desc: "Omentir answers questions, shares your scheduling link once qualified interest is detected, and stops after the lead confirms a meeting.",
+                  desc: "AI answers, shares your booking link and stops once a meeting is confirmed.",
                   recommended: true,
                 },
               ] as const
@@ -2170,8 +2084,8 @@ export default function AgentSetup({
               placeholder="https://cal.com/your-name/intro"
               supportingText={
                 profile?.schedulingLink
-                  ? "Defaults from Workspace. Override only if this agent should use a different calendar."
-                  : "Add this here, or save a demo booking link in Workspace for all until-booked agents."
+                  ? "From Workspace. Changes here apply only to this agent."
+                  : "Save it in Workspace to use it for every agent."
               }
               required={!normalizeSchedulingLink(profile?.schedulingLink || "")}
             />
@@ -2252,10 +2166,7 @@ export default function AgentSetup({
               style={{ fontFamily: "var(--font-varta)" }}
               className="block text-[14px] font-semibold text-zinc-950"
             >
-              Automatically exclude first degree connections from your campaign
-            </span>
-            <span className="mt-0.5 block text-[13px] font-medium text-zinc-700">
-              Skip people you&apos;re already connected with on LinkedIn.
+              Skip people you&apos;re already connected with
             </span>
           </span>
         </button>
@@ -2540,7 +2451,7 @@ export default function AgentSetup({
             Stop after the first reply
           </p>
           <p className="mt-1 text-[13px] font-medium text-zinc-700">
-            Omentir blocks every remaining sequence message so you can take over the conversation.
+            You take over once they reply.
           </p>
         </div>
 
@@ -2577,10 +2488,6 @@ export default function AgentSetup({
               className="block text-[14px] font-semibold text-zinc-950"
             >
               Email me when a lead replies
-            </span>
-            <span className="mt-0.5 block text-[13px] font-medium text-zinc-700">
-              Your sequence stops at the first reply either way, so you write every message
-              yourself. Turn this off if you would rather catch replies in LinkedIn.
             </span>
           </span>
         </button>
@@ -2622,7 +2529,6 @@ export default function AgentSetup({
                   <div className="flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3">
                     <div>
                       <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">Include note with invitation</div>
-                      <div className="text-[12px] font-medium text-zinc-700">Add a personalised note to your connection request</div>
                     </div>
                     <button
                       type="button"
@@ -2667,7 +2573,7 @@ export default function AgentSetup({
                         <div className="flex items-center justify-between gap-3">
                           <div>
                             <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">A/B test this message</div>
-                            <div className="text-[12px] font-medium text-zinc-700">Half your leads get version A above, half get version B. Reply rates for each show on the agent page.</div>
+                            <div className="text-[12px] font-medium text-zinc-700">Half your leads get each version.</div>
                           </div>
                           <button
                             type="button"

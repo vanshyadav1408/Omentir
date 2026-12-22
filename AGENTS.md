@@ -79,6 +79,19 @@ Use no em dash ever.
 
 Nested `src/AGENTS.md` applies when working under `src/`. Do not ship marketing copy without this pass.
 
+## No filler text in the product (all coding agents)
+
+**Mandatory** for anything after login (`src/app/(app)`) and onboarding. The app kept filling up with grey explainer lines nobody reads, such as "Manage your subscriptions and billing details." under a "Subscriptions" heading.
+
+1. The default is no helper text. The heading, label and button must do the job. If they do not, fix them instead of explaining them.
+2. Keep a line only if a user without it would lose money, data or access, or get stuck. Then write one short sentence.
+3. Never restate the heading, describe what the screen obviously does, reassure, or explain how Omentir works inside.
+4. Errors, empty states and delete confirmations may explain, but stay short.
+5. When you remove or change a line, do the same in its loading skeleton (`src/app/app-skeletons.tsx`).
+6. `bun run lint:copy` fails on helper text over 100 characters. Passing it is not permission to add a line under 100.
+
+For a wait, show `src/app/ui/spinner.tsx` with a short label. Do not build another spinner.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

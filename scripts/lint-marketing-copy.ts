@@ -3,6 +3,7 @@
  * Usage: bun scripts/lint-marketing-copy.ts
  *
  * Strict mode (full word list): SEO data files, guides, homepage, marketing shell, blogs.
+ * App screens (after login, onboarding): helper text over 100 characters fails.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -293,12 +294,54 @@ function lintFile(path: string, strict: boolean): Violation[] {
   return violations;
 }
 
+const APP_ROOTS = ["src/app/(app)", "src/app/onboarding"];
+const MAX_HELPER_TEXT = 100;
+
+/** Long helper text in the product: a description-like prop, or a paragraph of
+ *  plain text. Confirm dialogs may explain what a delete does, so they are exempt. */
+export function findLongHelperText(source: string): Array<{ index: number; text: string }> {
+  // Blanked, not removed, so line numbers stay right.
+  const content = source.replace(/<ConfirmDialog\b[\s\S]*?<\/ConfirmDialog>/g, (dialog) =>
+    dialog.replace(/[^\n]/g, " "),
+  );
+  const patterns = [
+    /\b(?:description|supportingText|subtitle|hint|blurb)(?:=|:)\s*\{?\s*["`]([^"`]+)["`]/g,
+    /<p\b(?![^>]*m3-dialog-body)[^>]*>([^<{]+)/g,
+  ];
+  return patterns.flatMap((pattern) =>
+    [...content.matchAll(pattern)]
+      .map((match) => ({ index: match.index, text: (match[1] ?? "").replace(/\$\{[^}]*\}/g, "").replace(/\s+/g, " ").trim() }))
+      .filter(({ text }) => text.length > MAX_HELPER_TEXT),
+  );
+}
+
+function lintAppScreens(): { count: number; violations: Violation[] } {
+  const files: string[] = [];
+  for (const root of APP_ROOTS) walk(join(ROOT, root), files);
+  // A page.tsx description is search metadata, not text on the screen.
+  const screens = files.filter((file) => file.endsWith(".tsx") && !file.endsWith("/page.tsx"));
+  const violations = screens.flatMap((path) => {
+    const content = readFileSync(path, "utf8");
+    return findLongHelperText(content).map(({ index, text }) => ({
+      file: relative(ROOT, path),
+      line: content.slice(0, index).split("\n").length,
+      rule: "too-much-text",
+      excerpt: `${text.slice(0, 77)}...`,
+    }));
+  });
+  return { count: screens.length, violations };
+}
+
 function main() {
   const files = collectFiles();
-  const violations = files.flatMap(({ path, strict }) => lintFile(path, strict));
+  const app = lintAppScreens();
+  const violations = [
+    ...files.flatMap(({ path, strict }) => lintFile(path, strict)),
+    ...app.violations,
+  ];
 
   if (violations.length === 0) {
-    console.log(`lint:copy OK (${files.length} files)`);
+    console.log(`lint:copy OK (${files.length + app.count} files)`);
     return;
   }
 
