@@ -7816,6 +7816,35 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   border-radius: 16px !important;
 }
 
+@property --theme-radius {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+:root:active-view-transition-type(theme) {
+  view-transition-name: none;
+}
+
+:root:active-view-transition-type(theme)::view-transition {
+  pointer-events: none;
+}
+
+:root:active-view-transition-type(theme)::view-transition-old(root) {
+  animation: none;
+  /* Hide the snapshot when the animated mask expires. */
+  opacity: 0;
+  mask-image: radial-gradient(
+    circle at var(--theme-origin),
+    transparent var(--theme-radius),
+    black calc(var(--theme-radius) + 1px)
+  );
+}
+
+:root:active-view-transition-type(theme) .dashboard-shell * {
+  transition: none !important;
+}
+
 /* Stats uses the default palette. App themes sit on :root so dialogs and
    mobile actions portaled to body inherit the same colors as the shell. */
 :root:has(.dashboard-shell, .stats-root),

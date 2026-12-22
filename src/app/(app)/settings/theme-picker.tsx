@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { APP_THEMES, DEFAULT_APP_THEME, type AppTheme } from "@/lib/app-theme";
 import { useAppTheme } from "../app-theme-shell";
 
@@ -37,6 +38,40 @@ function ThemePreview({ id }: { id: AppTheme }) {
 
 export default function ThemePicker() {
   const { theme, selectTheme, saving } = useAppTheme();
+
+  function changeTheme(id: AppTheme, event: React.ChangeEvent<HTMLInputElement>) {
+    if (
+      !document.startViewTransition ||
+      !CSS.supports("selector(:active-view-transition-type(theme))") ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      selectTheme(id);
+      return;
+    }
+
+    const click = event.nativeEvent;
+    const pointer = click instanceof MouseEvent && click.detail > 0;
+    const card = event.currentTarget.getBoundingClientRect();
+    const x = pointer ? click.clientX : card.left + card.width / 2;
+    const y = pointer ? click.clientY : card.top + card.height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+
+    const transition = document.startViewTransition(() => {
+      // Capture only the old palette so the live picker still accepts clicks.
+      transition.types.add("theme");
+      flushSync(() => selectTheme(id));
+    });
+    void transition.ready.then(() => {
+      const origin = `${x}px ${y}px`;
+      document.documentElement.animate(
+        { opacity: [1, 1], "--theme-origin": [origin, origin], "--theme-radius": ["0px", `${radius + 1}px`] },
+        { duration: 480, easing: "ease", pseudoElement: "::view-transition-old(root)" },
+      );
+    }, () => {
+      // Another selection can skip this transition before it starts.
+    });
+  }
+
   return (
     <fieldset className="min-w-0 max-w-4xl">
       <legend className="sr-only">Color theme</legend>
@@ -49,7 +84,7 @@ export default function ThemePicker() {
               name="appTheme"
               value={id}
               checked={theme === id}
-              onChange={() => selectTheme(id)}
+              onChange={(event) => changeTheme(id, event)}
             />
             <span className="block overflow-hidden rounded-xl border border-[var(--site-border)] bg-[var(--site-card)] transition-colors peer-hover:border-[var(--site-text-3)] peer-checked:border-[var(--site-primary)] peer-checked:ring-1 peer-checked:ring-[var(--site-primary)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-[var(--site-primary)]">
               <ThemePreview id={id} />
