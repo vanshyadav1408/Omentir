@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { isLocalMode } from "@/lib/runtime-mode";
+import { AuthLoadingLabel } from "./auth-ui";
 import LogoMark from "./logo-mark";
 import OnboardingHeader from "./onboarding-header";
 
@@ -24,7 +26,7 @@ export default function AuthShell({
       // marker the header used to carry: it switches on the marketing theme.
       <main className="site-theme cal-site cal-auth flex min-h-screen flex-col">
         <div className="cal-auth-stage">
-          <Link href="/" className="cal-auth-logo" aria-label="Omentir home">
+          <Link href="/" prefetch={false} className="cal-auth-logo" aria-label="Omentir home">
             <LogoMark className="h-6 w-6" />
             Omentir
           </Link>
@@ -73,12 +75,12 @@ export default function AuthShell({
 
 export function AuthLegalFooter() {
   const terms = (
-    <Link href="/terms-of-service" className="auth-link">
+    <Link href="/terms-of-service" prefetch={false} className="auth-link">
       Terms of Service
     </Link>
   );
   const privacy = (
-    <Link href="/privacy-policy" className="auth-link">
+    <Link href="/privacy-policy" prefetch={false} className="auth-link">
       Privacy Policy
     </Link>
   );
@@ -87,5 +89,20 @@ export function AuthLegalFooter() {
     <p>
       {terms} and {privacy}
     </p>
+  );
+}
+
+export function AuthPageLoading({ signup = false }: { signup?: boolean }) {
+  return (
+    <AuthShell marketing={!isLocalMode()} footer={<AuthLegalFooter />}>
+      <AuthLoadingLabel text={signup ? "Loading signup" : "Loading login"} />
+      <div aria-hidden="true" className="mt-8 grid gap-5 motion-safe:animate-pulse">
+        {signup ? <div className="h-12 rounded-2xl bg-current opacity-10" /> : null}
+        <div className="h-12 rounded-2xl bg-current opacity-10" />
+        <div className="h-12 rounded-2xl bg-current opacity-10" />
+        <div className="mt-4 h-12 rounded-2xl bg-current opacity-20" />
+        <div className="mt-12 h-12 rounded-2xl border border-current opacity-20" />
+      </div>
+    </AuthShell>
   );
 }

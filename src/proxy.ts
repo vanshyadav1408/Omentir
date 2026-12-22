@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { LOCAL_SESSION_COOKIE, verifyLocalSession } from "./lib/local-session";
 import { isLocalMode } from "./lib/runtime-mode";
 import { isAuthPagePostToRedirect } from "./lib/auth-form-post";
+import { STATS_HOST } from "./lib/auth-return";
 import { isClerkSessionKeyMismatch } from "./lib/clerk-errors";
 import { captureAiPageFetch } from "./lib/ai-page-fetch";
 import { isPublishedBotIp } from "./lib/published-bot-ip";
@@ -77,14 +78,18 @@ const hostedMiddleware = clerkMiddleware(async (auth, req) => {
 
 // stats.omentir.com serves only the owner analytics page (/stats) and its API.
 // Clerk still runs so the page can check who is signed in.
-const STATS_HOST = "stats.omentir.com";
 const statsHostMiddleware = clerkMiddleware(async (_auth, req) => {
   const path = req.nextUrl.pathname;
-  if (path === "/api/stats" || path === "/stats") return NextResponse.next();
-  if (path === "/") {
+  if (path === "/api/stats") return NextResponse.next();
+  if (path === "/" || path === "/stats") {
+    // The internal rewrite can replace x-forwarded-host with the server's
+    // loopback address. Preserve which login link the signed-out page needs.
+    const headers = new Headers(req.headers);
+    headers.set("x-omentir-stats", "1");
+    if (path === "/stats") return NextResponse.next({ request: { headers } });
     const destination = req.nextUrl.clone();
     destination.pathname = "/stats";
-    return NextResponse.rewrite(destination);
+    return NextResponse.rewrite(destination, { request: { headers } });
   }
   return new NextResponse("Not found\n", {
     status: 404,
@@ -159,6 +164,18 @@ async function localMiddleware(request: NextRequest) {
   return NextResponse.next();
 }
 
+async function runClerk(request: NextRequest, event: NextFetchEvent, middleware: typeof hostedMiddleware) {
+  const response = await middleware(request, event);
+  // Clerk rewrites a pass-through request to itself. Next normalizes 127.0.0.1
+  // to localhost, which a server bound to the IP then proxies back to itself.
+  // Keep Clerk's request headers and let Next serve the original route.
+  if (request.nextUrl.hostname === "localhost" && response?.headers.get("x-middleware-rewrite") === request.url) {
+    response.headers.delete("x-middleware-rewrite");
+    response.headers.set("x-middleware-next", "1");
+  }
+  return response;
+}
+
 export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (isLocalMode()) return localMiddleware(request);
 
@@ -166,7 +183,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
 
   const hostname = requestHostname(request);
 
-  if (hostname === STATS_HOST) return statsHostMiddleware(request, event);
+  if (hostname === STATS_HOST) return runClerk(request, event, statsHostMiddleware);
 
   if (isSanityStudioHost(hostname)) {
     const path = request.nextUrl.pathname;
@@ -273,7 +290,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
     return NextResponse.next();
   }
 
-  return hostedMiddleware(request, event);
+  return runClerk(request, event, hostedMiddleware);
 }
 
 export const config = {

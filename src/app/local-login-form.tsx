@@ -17,19 +17,25 @@ export default function LocalLoginForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError("");
-    const response = await fetch("/api/local-auth/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    if (response.ok) {
-      window.location.assign(safeReturnPath(returnTo));
-      return;
+    try {
+      const response = await fetch("/api/local-auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) {
+        window.location.replace(safeReturnPath(returnTo));
+        return;
+      }
+      const result = (await response.json().catch(() => null)) as { error?: string } | null;
+      setError(result?.error || "Could not sign in.");
+    } catch {
+      setError("Check your connection and try again.");
     }
-    const result = (await response.json().catch(() => null)) as { error?: string } | null;
-    setError(result?.error || "Could not sign in.");
     setLoading(false);
   }
 
@@ -43,7 +49,7 @@ export default function LocalLoginForm({
             : AUTH_TAGLINE
         }
       />
-      <form onSubmit={submit} className="grid gap-4">
+      <form method="post" onSubmit={submit} className="grid gap-4">
         {passwordRequired ? (
           <AuthField
             label="Password"
@@ -55,7 +61,7 @@ export default function LocalLoginForm({
             autoComplete="current-password"
           />
         ) : null}
-        {error ? <p className="auth-error">{error}</p> : null}
+        {error ? <p className="auth-error" role="alert">{error}</p> : null}
         <button type="submit" disabled={loading} className="auth-btn">
           {loading ? <AuthLoadingLabel text="Opening" /> : passwordRequired ? "Continue" : "Continue to dashboard"}
         </button>

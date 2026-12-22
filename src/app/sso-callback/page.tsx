@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useAuth, useClerk } from "@clerk/nextjs";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AuthHeading } from "../auth-ui";
+import { authPath, authReturnUrl } from "@/lib/auth-return";
+import { authErrorMessage } from "@/lib/clerk-errors";
+import { AuthHeading, AuthLoadingLabel } from "../auth-ui";
+import { getLoadedClerk } from "../auth-choice";
 
 /**
  * OAuth return URL. Handle the redirect with the Clerk JS API only, no
@@ -12,38 +15,49 @@ import { AuthHeading } from "../auth-ui";
  * AuthenticateWithRedirectCallback can still touch when captcha/tasks load.
  */
 export default function SsoCallbackPage() {
-  const { isLoaded } = useAuth();
-  const clerk = useClerk();
+  const next = useSearchParams().get("next");
   const started = useRef(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!isLoaded || !clerk.loaded || started.current) return;
-    started.current = true;
-
-    void clerk
-      .handleRedirectCallback({
+    if (error) return;
+    const timer = window.setTimeout(() => {
+      setError("Sign-in is taking too long. Check your connection and try again.");
+    }, 20_000);
+    let canceled = false;
+    // Use the browser SDK directly. The React wrapper swallows callback
+    // rejections, leaving a canceled Google sign-in on the loading screen.
+    void getLoadedClerk().then(async (clerk) => {
+      if (canceled || started.current) return;
+      started.current = true;
+      const returnTo = authReturnUrl(next, "");
+      await clerk.handleRedirectCallback({
+        signInUrl: authPath("/login", next),
+        signUpUrl: authPath("/signup", next),
         signInFallbackRedirectUrl: "/overview",
         signUpFallbackRedirectUrl: "/onboarding",
-      })
-      .catch((err: unknown) => {
-        const message =
-          err instanceof Error ? err.message : "Could not complete sign-in.";
-        setError(message);
+        ...(returnTo && { signInForceRedirectUrl: returnTo, signUpForceRedirectUrl: returnTo }),
       });
-  }, [isLoaded, clerk]);
+    }).catch((err: unknown) => {
+      if (!canceled) setError(authErrorMessage(err, "google"));
+    });
+    return () => {
+      canceled = true;
+      window.clearTimeout(timer);
+    };
+  }, [error, next]);
 
   return (
     <div className="w-full">
       {error ? (
         <>
           <AuthHeading title="Could not complete sign-in" subtitle={error} />
-          <Link href="/login" className="auth-btn">
+          <Link href={authPath("/login", next)} className="auth-btn">
             Back to login
           </Link>
         </>
       ) : (
-        <AuthHeading title="Welcome to Omentir" subtitle="Completing sign-in..." />
+        <AuthLoadingLabel text="Finishing Google sign-in" />
       )}
     </div>
   );

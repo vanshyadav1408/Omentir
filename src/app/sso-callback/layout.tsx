@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import AuthShell, { AuthLegalFooter } from "../auth-shell";
+import { AuthLoadingLabel } from "../auth-ui";
 import { createPageMetadata } from "../seo";
 
 export const metadata = createPageMetadata({
@@ -15,7 +17,9 @@ export default function SsoCallbackLayout({
 }) {
   return (
     <AuthShell marketing footer={<AuthLegalFooter />}>
-      {children}
+      <Suspense fallback={<AuthLoadingLabel text="Finishing Google sign-in" />}>
+        {children}
+      </Suspense>
     </AuthShell>
   );
 }

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import AuthChoice from "../auth-choice";
 import AuthShell, { AuthLegalFooter } from "../auth-shell";
 import { createPageMetadata } from "../seo";
-import { safeReturnPath } from "@/lib/safe-return-path";
+import { authReturnUrl } from "@/lib/auth-return";
 
 export const metadata = createPageMetadata({
   title: "Sign Up - Omentir",
@@ -17,14 +17,13 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ website?: string | string[]; next?: string | string[] }>;
 }) {
-  const { userId } = await authOrSignedOut();
-  const params = await searchParams;
+  const [{ userId }, params] = await Promise.all([authOrSignedOut(), searchParams]);
   const website = Array.isArray(params.website) ? params.website[0] : params.website;
   // `next` carries a flow that needs an account first (redeeming an AppSumo
   // license) back to where it started, as it does on /login.
   const next = Array.isArray(params.next) ? params.next[0] : params.next;
   const postSignupUrl = next
-    ? safeReturnPath(next, "/onboarding")
+    ? authReturnUrl(next, "/onboarding")
     : website
       ? `/onboarding?website=${encodeURIComponent(website)}`
       : "/onboarding";
@@ -35,12 +34,7 @@ export default async function SignupPage({
 
   return (
     <AuthShell marketing footer={<AuthLegalFooter />}>
-      <AuthChoice
-        primary="signup"
-        initialWebsite={website || ""}
-        signupReturnUrl={postSignupUrl}
-        switchReturnUrl={next ? postSignupUrl : undefined}
-      />
+      <AuthChoice primary="signup" returnTo={postSignupUrl} next={next} />
     </AuthShell>
   );
 }

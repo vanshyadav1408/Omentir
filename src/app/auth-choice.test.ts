@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { getLoadedClerk, resetPasswordEverywhere } from "./auth-choice";
+import { authErrorMessage } from "../lib/clerk-errors";
+import { getLoadedClerk, prepareSignInCode, resetPasswordEverywhere, signInWithPassword } from "./auth-choice";
 
 const globals = globalThis as unknown as { window?: { Clerk?: unknown } };
 globals.window ??= globalThis as unknown as { Clerk?: unknown };
@@ -10,6 +11,56 @@ function setClerk(clerk: unknown) {
 
 afterEach(() => {
   setClerk(undefined);
+});
+
+describe("password sign-in", () => {
+  test("attempts the password once, preserving spaces in the password and avoiding an automatic second failure", async () => {
+    const calls: unknown[] = [];
+    const signIn = {
+      create: async (params: unknown) => {
+        calls.push(params);
+        return { status: "needs_first_factor", createdSessionId: null, supportedFirstFactors: [{ strategy: "password" }] };
+      },
+    };
+    await expect(signInWithPassword(signIn, " user@example.com ", " pass ")).rejects.toThrow("Incorrect email or password");
+    expect(calls).toEqual([{ strategy: "password", identifier: "user@example.com", password: " pass " }]);
+  });
+
+  test("wrong passwords, unknown addresses and invalid strategies give the same recovery options", () => {
+    const cases = [
+      { errors: [{ code: "form_password_incorrect" }] },
+      { errors: [{ code: "form_identifier_not_found" }] },
+      { errors: [{ code: "strategy_for_user_invalid", message: "Invalid verification strategy" }] },
+      { errors: [{ code: "verification_strategy_invalid" }] },
+      { errors: [{ message: "Invalid strategy" }] },
+      new Error("Wrong password"),
+    ];
+    for (const error of cases) {
+      expect(authErrorMessage(error, "password")).toBe("Incorrect email or password. Try again, reset your password, or use Google.");
+    }
+    expect(authErrorMessage(cases[2], "code")).not.toMatch(/password|strategy/i);
+    expect(authErrorMessage({ status: 429 }, "password")).toContain("Too many attempts");
+    expect(authErrorMessage(new Error("internal detail"), "signup")).not.toContain("internal detail");
+  });
+
+  test("a new device uses the offered second factor, without resending the password", async () => {
+    const calls: unknown[] = [];
+    const waiting = { status: "needs_client_trust", createdSessionId: null };
+    const signIn = {
+      prepareFirstFactor: async () => { throw new Error("password already accepted"); },
+      prepareSecondFactor: async (params: unknown) => {
+        calls.push(params);
+        return waiting;
+      },
+    };
+    expect(await prepareSignInCode(signIn, {
+      ...waiting, supportedSecondFactors: [{ strategy: "email_code", email_address_id: "id" }],
+    })).toBe("email_code");
+    expect(await prepareSignInCode(signIn, {
+      status: "needs_second_factor", createdSessionId: null, supportedSecondFactors: [{ strategy: "totp" }],
+    })).toBe("totp");
+    expect(calls).toEqual([{ strategy: "email_code", emailAddressId: "id" }]);
+  });
 });
 
 describe("getLoadedClerk", () => {
@@ -87,5 +138,12 @@ describe("resetPasswordEverywhere", () => {
 
     expect(await resetPasswordEverywhere(signIn, "000000", "new-pass")).toBeNull();
     expect(calls.reset).toEqual([]);
+  });
+
+  test("after a weak password is rejected, a verified reset code isn't submitted twice", async () => {
+    const { signIn, calls } = fakeSignIn("needs_first_factor");
+    expect(await resetPasswordEverywhere({ ...signIn, status: "needs_new_password" }, "123456", "stronger-pass")).toBe("sess_new");
+    expect(calls.attempt).toEqual([]);
+    expect(calls.reset).toEqual([{ password: "stronger-pass", signOutOfOtherSessions: true }]);
   });
 });

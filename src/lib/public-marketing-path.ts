@@ -93,6 +93,7 @@ const ROOT_APP_SEGMENTS = new Set([
   "setup",
   "signup",
   "sso-callback",
+  "stats",
   "subscription-creation-successful",
   "upgrade",
   "api",

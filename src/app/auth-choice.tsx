@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import type { useClerk } from "@clerk/nextjs";
 import { FormEvent, useEffect, useState } from "react";
+import { authPath, STATS_HOST } from "@/lib/auth-return";
+import { AuthFormError, authErrorMessage, INVALID_CREDENTIALS } from "@/lib/clerk-errors";
 import { AuthField, AuthHeading, AuthLoadingLabel, AUTH_TAGLINE, AuthSwitchLine, GoogleMark } from "./auth-ui";
 
 /**
  * Clerk bot-protection host. Only mount after hydration so clerk-js does not
  * call into @clerk/ui while Next/Turbopack is still hydrating (that race logs
  * "Component renderer did not mount within 10s"). Must exist by the time
- * signUp.create / signIn.create run — render it inside those forms.
+ * signUp.create / signIn.create run. Render it inside those forms.
  */
 function ClerkCaptcha() {
   const [mounted, setMounted] = useState(false);
@@ -25,7 +28,7 @@ function ClerkCaptcha() {
       id="clerk-captcha"
       data-cl-theme="dark"
       data-cl-size="flexible"
-      className="mx-auto w-full"
+      className="mx-auto w-full empty:hidden"
     />
   );
 }
@@ -49,8 +52,10 @@ type ClerkSignInResult = {
 
 type ClerkBrowser = {
   loaded?: boolean;
+  handleRedirectCallback: ReturnType<typeof useClerk>["handleRedirectCallback"];
   client?: {
     signIn: {
+      status?: string | null;
       authenticateWithRedirect: (params: {
         strategy: "oauth_google";
         redirectUrl: string;
@@ -58,7 +63,7 @@ type ClerkBrowser = {
       }) => Promise<void>;
       create: (
         params:
-          | { identifier: string; password: string }
+          | { strategy: "password"; identifier: string; password: string }
           | { strategy: "reset_password_email_code"; identifier: string },
       ) => Promise<ClerkSignInResult>;
       prepareFirstFactor: (params: {
@@ -73,7 +78,6 @@ type ClerkBrowser = {
       attemptFirstFactor: (
         params:
           | { strategy: "email_code"; code: string }
-          | { strategy: "password"; password: string }
           | { strategy: "reset_password_email_code"; code: string },
       ) => Promise<ClerkSignInResult>;
       resetPassword: (params: {
@@ -129,39 +133,9 @@ declare global {
 
 type AuthChoiceProps = {
   primary: "login" | "signup";
-  initialWebsite?: string;
-  signupReturnUrl?: string;
-  // Where a completed login goes, e.g. back to an OAuth consent screen. Must
-  // already be a safe same-origin path (see safeReturnPath).
-  loginReturnUrl?: string;
-  // Set when the page was opened with ?next=. The link that switches between
-  // login and signup carries it over, so the flow that sent the visitor here
-  // still gets them back.
-  switchReturnUrl?: string;
+  returnTo: string;
+  next?: string;
 };
-
-function getErrorMessage(error: unknown) {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "errors" in error &&
-    Array.isArray(error.errors) &&
-    error.errors[0]?.message
-  ) {
-    const message = String(error.errors[0].message);
-    return message.toLowerCase().includes("wrong password")
-      ? "Wrong password. Click Forgot password to reset it."
-      : message;
-  }
-
-  if (error instanceof Error) {
-    return error.message.toLowerCase().includes("wrong password")
-      ? "Wrong password. Click Forgot password to reset it."
-      : error.message;
-  }
-
-  return "Something went wrong. Please try again.";
-}
 
 const CLERK_LOAD_TIMEOUT_MS = 15_000;
 
@@ -179,14 +153,14 @@ export async function getLoadedClerk(
   while (Date.now() < deadline) {
     const clerk = window.Clerk;
     if (clerk?.status === "error") {
-      throw new Error("Sign in failed to start. Refresh the page and try again.");
+      throw new AuthFormError("Sign in failed to start. Refresh the page and try again.");
     }
     if (clerk?.loaded && clerk.client && clerk.setActive) {
       return clerk as LoadedClerkBrowser;
     }
     await new Promise((resolve) => window.setTimeout(resolve, 50));
   }
-  throw new Error(
+  throw new AuthFormError(
     window.Clerk
       ? "Sign in is taking too long to start. Check your connection and refresh the page."
       : "Sign in could not load. An ad blocker or network filter may be blocking it. Refresh the page or try another network.",
@@ -212,7 +186,7 @@ async function activateSession(
       clerk.setActive({ session }),
       new Promise<never>((_, reject) => {
         timer = window.setTimeout(
-          () => reject(new Error("Sign in is taking too long. Check your connection and try again.")),
+          () => reject(new AuthFormError("Sign in is taking too long. Check your connection and try again.")),
           SESSION_ACTIVATE_TIMEOUT_MS,
         );
       }),
@@ -220,7 +194,7 @@ async function activateSession(
   } finally {
     window.clearTimeout(timer);
   }
-  window.location.assign(redirectUrl);
+  window.location.replace(redirectUrl);
 }
 
 function emailAddressIdFromFactor(factor: ClerkFactor | undefined) {
@@ -244,530 +218,322 @@ function isCompleteSignIn(
  * attemptFirstFactor (the old flow) left other browsers signed in.
  */
 export async function resetPasswordEverywhere(
-  signIn: Pick<LoadedClerkBrowser["client"]["signIn"], "attemptFirstFactor" | "resetPassword">,
+  signIn: Pick<LoadedClerkBrowser["client"]["signIn"], "attemptFirstFactor" | "resetPassword" | "status">,
   code: string,
   password: string,
 ) {
-  const verified = await signIn.attemptFirstFactor({ strategy: "reset_password_email_code", code });
-  if (verified.status !== "needs_new_password") return null;
+  // A rejected new password leaves the code verified. Do not spend it twice.
+  if (signIn.status !== "needs_new_password") {
+    const verified = await signIn.attemptFirstFactor({ strategy: "reset_password_email_code", code });
+    if (verified.status !== "needs_new_password") return null;
+  }
 
   const result = await signIn.resetPassword({ password, signOutOfOtherSessions: true });
   return isCompleteSignIn(result) ? result.createdSessionId : null;
 }
 
-type VerifyMode = "signup" | "signin-first" | "signin-second";
-type FormMode = "default" | "reset-request" | "reset-verify";
+type SignIn = LoadedClerkBrowser["client"]["signIn"];
+type FormMode = "default" | "reset-request" | "reset-verify" | "signup-code" | "signin-first" | "signin-second";
 
-export default function AuthChoice({
-  primary,
-  initialWebsite = "",
-  signupReturnUrl,
-  loginReturnUrl = "/overview",
-  switchReturnUrl,
-}: AuthChoiceProps) {
+export async function signInWithPassword(signIn: Pick<SignIn, "create">, email: string, password: string) {
+  // The password is already attempted in create. Retrying it as a first factor
+  // can count a second failed attempt or surface "invalid strategy".
+  const result = await signIn.create({ strategy: "password", identifier: email.trim(), password });
+  if (result.status === "needs_first_factor" && result.supportedFirstFactors?.some((f) => f.strategy === "password")) {
+    throw new AuthFormError(INVALID_CREDENTIALS);
+  }
+  return result;
+}
+
+export async function prepareSignInCode(
+  signIn: Pick<SignIn, "prepareFirstFactor" | "prepareSecondFactor">,
+  result: ClerkSignInResult,
+): Promise<ClerkSignInCodeStrategy> {
+  if (result.status === "needs_first_factor") {
+    const emailAddressId = emailAddressIdFromFactor(result.supportedFirstFactors?.find((f) => f.strategy === "email_code"));
+    if (emailAddressId) {
+      await signIn.prepareFirstFactor({ strategy: "email_code", emailAddressId });
+      return "email_code";
+    }
+  }
+  if (result.status === "needs_second_factor" || result.status === "needs_client_trust") {
+    const factors = result.supportedSecondFactors ?? [];
+    const emailAddressId = emailAddressIdFromFactor(factors.find((f) => f.strategy === "email_code"));
+    if (emailAddressId) {
+      await signIn.prepareSecondFactor({ strategy: "email_code", emailAddressId });
+      return "email_code";
+    }
+    const phoneNumberId = phoneNumberIdFromFactor(factors.find((f) => f.strategy === "phone_code"));
+    if (phoneNumberId) {
+      await signIn.prepareSecondFactor({ strategy: "phone_code", phoneNumberId });
+      return "phone_code";
+    }
+    if (factors.some((f) => f.strategy === "totp")) return "totp";
+    if (factors.some((f) => f.strategy === "backup_code")) return "backup_code";
+  }
+  if (result.status === "needs_new_password") {
+    throw new AuthFormError("Use Forgot password to set a new password before logging in.");
+  }
+  throw new AuthFormError("We couldn't verify your account. Try logging in with Google.");
+}
+
+const codeInstructions = {
+  email_code: "Enter the code we sent to your email.",
+  phone_code: "Enter the code we sent to your phone.",
+  totp: "Enter the code from your authenticator app.",
+  backup_code: "Enter one of your unused backup codes.",
+};
+
+export default function AuthChoice({ primary, returnTo, next }: AuthChoiceProps) {
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [verifyingEmail, setVerifyingEmail] = useState(false);
-  const [verifyMode, setVerifyMode] = useState<VerifyMode>("signup");
-  const [signInCodeStrategy, setSignInCodeStrategy] =
-    useState<ClerkSignInCodeStrategy>("email_code");
-  const [formMode, setFormMode] = useState<FormMode>("default");
-  const [resetEmail, setResetEmail] = useState("");
-  const [stage, setStage] = useState<"identity" | "password">("identity");
-
+  const [pending, setPending] = useState<"email" | "google" | "redirect" | null>(null);
+  const [mode, setMode] = useState<FormMode>("default");
+  const [strategy, setStrategy] = useState<ClerkSignInCodeStrategy>("email_code");
+  const [email, setEmail] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const isSignup = primary === "signup";
-  const postSignupUrl =
-    signupReturnUrl ||
-    (initialWebsite ? `/onboarding?website=${encodeURIComponent(initialWebsite)}` : "/onboarding");
+  const disabled = pending !== null;
 
-  const handleGoogle = async () => {
+  useEffect(() => {
+    // Going back from Google can restore the disabled buttons from memory.
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) setPending(null);
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
+
+  function showStep(step: FormMode) {
     setError("");
-    setLoading(true);
+    setShowPassword(false);
+    setMode(step);
+    setPending(null);
+  }
+
+  async function handleGoogle() {
+    if (disabled) return;
+    setError("");
+    setPending("google");
+    try {
+      const { client } = await getLoadedClerk();
+      const flow = isSignup ? client.signUp : client.signIn;
+      await flow.authenticateWithRedirect({
+        strategy: "oauth_google",
+        redirectUrl: authPath("/sso-callback", next),
+        redirectUrlComplete: returnTo,
+      });
+    } catch (err) {
+      setError(authErrorMessage(err, "google"));
+      setPending(null);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled) return;
+    const data = new FormData(event.currentTarget);
+    const identifier = String(data.get("email") || "").trim();
+    const password = String(data.get("password") || "");
+    const code = String(data.get("code") || "").trim();
+    setError("");
+    setPending("email");
+    let step: Parameters<typeof authErrorMessage>[1] = "code";
 
     try {
       const clerk = await getLoadedClerk();
+      const { signIn, signUp } = clerk.client;
+      let result: ClerkSignInResult;
 
-      if (isSignup) {
-        await clerk.client.signUp.authenticateWithRedirect({
-          strategy: "oauth_google",
-          redirectUrl: "/sso-callback",
-          redirectUrlComplete: postSignupUrl,
-        });
+      if (mode === "reset-request") {
+        step = "reset";
+        await signIn.create({ strategy: "reset_password_email_code", identifier });
+        showStep("reset-verify");
         return;
       }
-
-      await clerk.client.signIn.authenticateWithRedirect({
-        strategy: "oauth_google",
-        redirectUrl: "/sso-callback",
-        redirectUrlComplete: loginReturnUrl,
-      });
-    } catch (err) {
-      setError(getErrorMessage(err));
-      setLoading(false);
-    }
-  };
-
-  const prepareSignInCodeStep = async (
-    clerk: LoadedClerkBrowser,
-    result: ClerkSignInResult,
-  ) => {
-    const emailFactor = result.supportedSecondFactors?.find(
-      (factor) => factor.strategy === "email_code",
-    );
-    const emailAddressId = emailAddressIdFromFactor(emailFactor);
-    if (emailAddressId) {
-      await clerk.client.signIn.prepareSecondFactor({
-        strategy: "email_code",
-        emailAddressId,
-      });
-      setSignInCodeStrategy("email_code");
-      setVerifyMode("signin-second");
-      setVerifyingEmail(true);
-      setError("");
-      return true;
-    }
-
-    const phoneFactor = result.supportedSecondFactors?.find(
-      (factor) => factor.strategy === "phone_code",
-    );
-    const phoneNumberId = phoneNumberIdFromFactor(phoneFactor);
-    if (phoneNumberId) {
-      await clerk.client.signIn.prepareSecondFactor({
-        strategy: "phone_code",
-        phoneNumberId,
-      });
-      setSignInCodeStrategy("phone_code");
-      setVerifyMode("signin-second");
-      setVerifyingEmail(true);
-      setError("");
-      return true;
-    }
-
-    if (result.supportedSecondFactors?.some((factor) => factor.strategy === "totp")) {
-      setSignInCodeStrategy("totp");
-      setVerifyMode("signin-second");
-      setVerifyingEmail(true);
-      setError("");
-      return true;
-    }
-
-    if (result.supportedSecondFactors?.some((factor) => factor.strategy === "backup_code")) {
-      setSignInCodeStrategy("backup_code");
-      setVerifyMode("signin-second");
-      setVerifyingEmail(true);
-      setError("");
-      return true;
-    }
-
-    return false;
-  };
-
-  const completeSignIn = async (
-    clerk: LoadedClerkBrowser,
-    initialResult: ClerkSignInResult,
-    password: string,
-  ) => {
-    let result = initialResult;
-
-    if (isCompleteSignIn(result)) {
-      await activateSession(clerk, result.createdSessionId, loginReturnUrl);
-      return true;
-    }
-
-    if (result.status === "needs_first_factor") {
-      const passwordSupported = result.supportedFirstFactors?.some(
-        (factor) => factor.strategy === "password",
-      );
-      if (passwordSupported) {
-        result = await clerk.client.signIn.attemptFirstFactor({
-          strategy: "password",
+      if (mode === "reset-verify") {
+        step = "reset";
+        const session = await resetPasswordEverywhere(signIn, code, password);
+        if (!session) throw new AuthFormError("We couldn't reset your password. Try requesting a new code.");
+        result = { status: "complete", createdSessionId: session };
+      } else if (mode === "signup-code") {
+        result = await signUp.attemptEmailAddressVerification({ code });
+      } else if (mode === "signin-first") {
+        result = await signIn.attemptFirstFactor({ strategy: "email_code", code });
+      } else if (mode === "signin-second") {
+        result = await signIn.attemptSecondFactor({ strategy, code });
+      } else if (isSignup) {
+        step = "signup";
+        const signup = await signUp.create({
+          firstName: String(data.get("firstName") || "").trim(),
+          lastName: String(data.get("lastName") || "").trim(),
+          emailAddress: identifier,
           password,
         });
-        if (isCompleteSignIn(result)) {
-          await activateSession(clerk, result.createdSessionId, loginReturnUrl);
-          return true;
-        }
-      }
-
-      if (result.status === "needs_second_factor") {
-        return prepareSignInCodeStep(clerk, result);
-      }
-
-      const emailFactor = result.supportedFirstFactors?.find(
-        (factor) => factor.strategy === "email_code",
-      );
-      const emailAddressId = emailAddressIdFromFactor(emailFactor);
-      if (emailAddressId) {
-        await clerk.client.signIn.prepareFirstFactor({
-          strategy: "email_code",
-          emailAddressId,
-        });
-        setSignInCodeStrategy("email_code");
-        setVerifyMode("signin-first");
-        setVerifyingEmail(true);
-        setError("");
-        return true;
-      }
-    }
-
-    if (result.status === "needs_second_factor") {
-      return prepareSignInCodeStep(clerk, result);
-    }
-
-    return false;
-  };
-
-  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    setError("");
-    setLoading(true);
-
-    try {
-      const clerk = await getLoadedClerk();
-
-      const password = String(formData.get("password") || "");
-      const result = await clerk.client.signIn.create({
-        identifier: String(formData.get("email") || ""),
-        password,
-      });
-
-      if (await completeSignIn(clerk, result, password)) {
-        return;
-      }
-
-      setError("This sign in needs another security step. Try the verification code or Google sign in.");
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSignup = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    setError("");
-    setLoading(true);
-
-    try {
-      const clerk = await getLoadedClerk();
-
-      const result = await clerk.client.signUp.create({
-        firstName: String(formData.get("firstName") || ""),
-        lastName: String(formData.get("lastName") || ""),
-        emailAddress: String(formData.get("email") || ""),
-        password: String(formData.get("password") || ""),
-      });
-
-      if (result.status === "complete" && result.createdSessionId) {
-        await activateSession(clerk, result.createdSessionId, postSignupUrl);
-        return;
-      }
-
-      if (result.unverifiedFields.includes("email_address")) {
-        await clerk.client.signUp.prepareEmailAddressVerification({
-          strategy: "email_code",
-        });
-        setVerifyMode("signup");
-        setVerifyingEmail(true);
-        setError("");
-        return;
-      }
-
-      setError("Please complete the remaining sign up step.");
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyEmail = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    setError("");
-    setLoading(true);
-
-    try {
-      const clerk = await getLoadedClerk();
-
-      const code = String(formData.get("code") || "");
-
-      const result =
-        verifyMode === "signin-first"
-          ? await clerk.client.signIn.attemptFirstFactor({
-              strategy: "email_code",
-              code,
-            })
-          : verifyMode === "signin-second"
-            ? await clerk.client.signIn.attemptSecondFactor({
-                strategy: signInCodeStrategy,
-                code,
-              })
-          : await clerk.client.signUp.attemptEmailAddressVerification({ code });
-
-      if (result.status === "complete" && result.createdSessionId) {
-        const redirectUrl = verifyMode === "signup" ? postSignupUrl : loginReturnUrl;
-        await activateSession(clerk, result.createdSessionId, redirectUrl);
-        return;
-      }
-
-      if (verifyMode === "signin-first" && result.status === "needs_second_factor") {
-        if (await prepareSignInCodeStep(clerk, result)) {
+        if (!isCompleteSignIn(signup) && signup.unverifiedFields.includes("email_address")) {
+          step = "code";
+          await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
+          showStep("signup-code");
           return;
         }
+        result = signup;
+      } else {
+        step = "password";
+        result = await signInWithPassword(signIn, identifier, password);
       }
 
-      setError(
-        verifyMode === "signup"
-          ? "Please complete the remaining sign up step."
-          : "This sign in needs another security step. Try the verification code or Google sign in.",
-      );
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleForgotPassword = () => {
-    setError("");
-    setInfo("");
-    setFormMode("reset-request");
-  };
-
-  const handleResetRequest = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const email = String(formData.get("email") || "").trim();
-    setError("");
-    setInfo("");
-    setLoading(true);
-
-    try {
-      const clerk = await getLoadedClerk();
-
-      await clerk.client.signIn.create({
-        strategy: "reset_password_email_code",
-        identifier: email,
-      });
-
-      setResetEmail(email);
-      setFormMode("reset-verify");
-      setInfo("Check your email inbox for the verification code.");
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResetVerify = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const code = String(formData.get("code") || "");
-    const password = String(formData.get("password") || "");
-    setError("");
-    setInfo("");
-    setLoading(true);
-
-    try {
-      const clerk = await getLoadedClerk();
-      const sessionId = await resetPasswordEverywhere(clerk.client.signIn, code, password);
-
-      if (sessionId) {
-        await activateSession(clerk, sessionId, loginReturnUrl);
+      if (isCompleteSignIn(result)) {
+        setPending("redirect");
+        await activateSession(clerk, result.createdSessionId, returnTo);
         return;
       }
+      if (isSignup) throw new AuthFormError("We couldn't finish creating your account. Please try again.");
 
-      setError("Could not reset your password. Please try again.");
+      step = "code";
+      const factor = await prepareSignInCode(signIn, result);
+      setStrategy(factor);
+      showStep(result.status === "needs_first_factor" ? "signin-first" : "signin-second");
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
+      setError(authErrorMessage(err, step));
+      setPending(null);
     }
-  };
+  }
 
-  const disabled = loading;
-  const submitClass = `auth-btn ${isSignup ? "auth-btn-signup" : ""}`;
-  const heading =
-    formMode === "reset-request" || formMode === "reset-verify"
-      ? "Reset your password"
-      : verifyingEmail
-        ? "Check your email"
-        : isSignup
-          ? "Create your account"
-          : "Log in to your account";
-  const subtitle =
-    formMode === "reset-request"
-      ? "Enter the email on your account."
-      : formMode === "reset-verify"
-        ? info || "Enter the code from your inbox, then choose a new password."
-        : verifyingEmail
-          ? verifyMode === "signup" || signInCodeStrategy === "email_code"
-            ? "We sent a verification code to your inbox."
-            : "Enter the verification code to finish signing in."
-          : isSignup
-            ? AUTH_TAGLINE
-            : undefined;
-
-  const goToPassword = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError("");
-    setStage("password");
-  };
-
-  const backToLogin = () => {
-    setFormMode("default");
-    setStage("identity");
-    setError("");
-    setInfo("");
-  };
+  const initial = mode === "default";
+  const resetting = mode === "reset-request" || mode === "reset-verify";
+  const verifying = !initial && !resetting;
+  const codeStrategy = mode === "signin-second" ? strategy : "email_code";
+  const stats = returnTo.startsWith(`https://${STATS_HOST}/`) || returnTo.split("?")[0] === "/stats";
+  const heading = resetting ? "Reset your password"
+    : verifying ? codeStrategy === "email_code" ? "Check your email" : "Verify your identity"
+    : isSignup ? "Create your account" : "Log in to Omentir";
+  const subtitle = mode === "reset-request" ? "Enter the email on your account."
+    : mode === "reset-verify" ? "Enter the code from your inbox and choose a new password."
+    : verifying ? codeInstructions[codeStrategy]
+    : stats ? "You'll return to Omentir Stats when you're done."
+    : isSignup ? AUTH_TAGLINE : undefined;
+  const submitLabel = mode === "reset-request" ? "Send reset code"
+    : mode === "reset-verify" ? "Reset password"
+    : verifying ? "Verify code"
+    : isSignup ? "Create account" : "Log in";
+  const loadingLabel = pending === "redirect" ? stats ? "Opening Stats" : "Finishing up"
+    : mode === "reset-request" ? "Sending code"
+    : mode === "reset-verify" ? "Resetting password"
+    : verifying ? "Checking code"
+    : isSignup ? "Creating account" : "Logging in";
 
   return (
     <div className="w-full">
       <AuthHeading title={heading} subtitle={subtitle} />
 
-      {formMode === "reset-request" ? (
-        <form onSubmit={handleResetRequest} className="grid gap-4">
+      <form
+        key={mode}
+        method="post"
+        onSubmit={handleSubmit}
+        onInput={() => { if (error) setError(""); }}
+        className="ph-no-capture grid gap-4"
+        data-private
+      >
+        {initial && isSignup ? (
+          <div className="grid grid-cols-2 gap-3">
+            <AuthField
+              label="First name"
+              name="firstName"
+              type="text"
+              autoComplete="given-name"
+              placeholder="First name"
+              required
+              readOnly={disabled}
+            />
+            <AuthField
+              label="Last name"
+              name="lastName"
+              type="text"
+              autoComplete="family-name"
+              placeholder="Last name"
+              readOnly={disabled}
+            />
+          </div>
+        ) : null}
+
+        {initial || mode === "reset-request" ? (
           <AuthField
             label="Email"
             name="email"
             type="email"
-            autoComplete="email"
+            autoComplete={isSignup ? "email" : "username"}
             placeholder="Your email address"
             required
-            defaultValue={resetEmail}
+            readOnly={disabled}
+            value={email}
+            onChange={(event) => setEmail(event.currentTarget.value)}
           />
-          {error ? <p className="auth-error">{error}</p> : null}
-          <button type="submit" disabled={disabled} className="auth-btn">
-            {loading ? <AuthLoadingLabel /> : "Send reset code"}
-          </button>
-          <button type="button" onClick={backToLogin} className="auth-link justify-self-start text-[13px]">
-            Back to login
-          </button>
-        </form>
-      ) : formMode === "reset-verify" ? (
-        <form onSubmit={handleResetVerify} className="grid gap-4">
+        ) : (
           <AuthField
-            label="Verification code"
+            label={codeStrategy === "backup_code" ? "Backup code" : "Verification code"}
             name="code"
             type="text"
-            inputMode="numeric"
+            inputMode={codeStrategy === "backup_code" ? "text" : "numeric"}
             autoComplete="one-time-code"
             placeholder="Enter code"
             required
+            autoFocus
+            readOnly={disabled}
           />
-          <AuthField
-            label="New password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            placeholder="Min 8 characters"
-            required
-          />
-          {error ? <p className="auth-error">{error}</p> : null}
-          <button type="submit" disabled={disabled} className="auth-btn">
-            {loading ? <AuthLoadingLabel /> : "Reset password"}
+        )}
+
+        {initial || mode === "reset-verify" ? (
+          <div className="relative grid gap-1.5">
+            <AuthField
+              label={mode === "reset-verify" ? "New password" : "Password"}
+              name="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete={isSignup || resetting ? "new-password" : "current-password"}
+              placeholder={isSignup || resetting ? "Min 8 characters" : "Your password"}
+              minLength={isSignup || resetting ? 8 : undefined}
+              required
+              readOnly={disabled}
+            />
+            <button
+              type="button"
+              className="auth-link absolute right-0 -top-1 min-h-6"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              disabled={disabled}
+              onClick={() => setShowPassword((shown) => !shown)}
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+            {initial && !isSignup ? (
+              <button
+                type="button"
+                onClick={() => showStep("reset-request")}
+                disabled={disabled}
+                className="auth-link min-h-6 justify-self-end"
+              >
+                Forgot password?
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {error ? <p role="alert" className="auth-error">{error}</p> : null}
+        {initial || mode === "reset-request" ? <ClerkCaptcha /> : null}
+
+        <button type="submit" disabled={disabled} className={isSignup ? "auth-btn auth-btn-signup" : "auth-btn"}>
+          {pending === "email" || pending === "redirect" ? <AuthLoadingLabel text={loadingLabel} /> : submitLabel}
+        </button>
+        {!initial ? (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => showStep("default")}
+            className="auth-link justify-self-start text-[13px]"
+          >
+            {isSignup ? "Back to signup" : "Back to login"}
           </button>
-          <button type="button" onClick={backToLogin} className="auth-link justify-self-start text-[13px]">
-            Back to login
-          </button>
-        </form>
-      ) : verifyingEmail ? (
-        <form onSubmit={handleVerifyEmail} className="grid gap-4">
-          <AuthField
-            label="Verification code"
-            name="code"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="Enter code"
-            required
-          />
-          {error ? <p className="auth-error">{error}</p> : null}
-          <button type="submit" disabled={disabled} className={submitClass}>
-            {loading ? <AuthLoadingLabel /> : "Verify code"}
-          </button>
-        </form>
-      ) : (
-        <form
-          onSubmit={stage === "identity" ? goToPassword : isSignup ? handleSignup : handleLogin}
-          className="grid gap-4"
-        >
-          {isSignup ? (
-            <div className={`grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 ${stage === "password" ? "hidden" : ""}`}>
-              <AuthField
-                label="First name"
-                name="firstName"
-                type="text"
-                autoComplete="given-name"
-                placeholder="Your first name"
-                required
-              />
-              <AuthField
-                label="Last name"
-                name="lastName"
-                type="text"
-                autoComplete="family-name"
-                placeholder="Your last name"
-              />
-            </div>
-          ) : null}
+        ) : null}
+      </form>
 
-          <AuthField
-            label="Email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            placeholder="Your email address"
-            required
-          />
-
-          {stage === "password" ? (
-            <div className="grid gap-1.5">
-              <AuthField
-                label="Password"
-                name="password"
-                type="password"
-                autoComplete={isSignup ? "new-password" : "current-password"}
-                placeholder={isSignup ? "Min 8 characters" : "Your password"}
-                required
-                autoFocus
-              />
-              {!isSignup ? (
-                <button
-                  type="button"
-                  onClick={handleForgotPassword}
-                  className="auth-link justify-self-end text-xs"
-                >
-                  Forgot password?
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-
-          {error ? <p className="auth-error">{error}</p> : null}
-
-          <ClerkCaptcha />
-
-          <button type="submit" disabled={disabled} className={submitClass}>
-            {loading
-              ? <AuthLoadingLabel />
-              : stage === "identity"
-                ? isSignup
-                  ? "Continue"
-                  : "Continue with email"
-                : "Continue"}
-          </button>
-
-        </form>
-      )}
-
-      {/* Email first, then the social option under an "or" rule. */}
-      {formMode === "default" && stage === "identity" && !verifyingEmail ? (
+      {initial ? (
         <>
           <div className="auth-or" role="separator">
             <span>or</span>
@@ -778,24 +544,26 @@ export default function AuthChoice({
             disabled={disabled}
             className="auth-social gap-2.5"
           >
-            <GoogleMark />
-            Continue with Google
+            {pending === "google" ? <AuthLoadingLabel text="Opening Google" /> : (
+              <>
+                <GoogleMark />
+                Continue with Google
+              </>
+            )}
           </button>
-        </>
-      ) : null}
 
-      {formMode === "default" && !verifyingEmail ? (
-        <AuthSwitchLine>
-          {isSignup ? "Already have an account? " : "Don't have an account? "}
-          <Link
-            href={`${isSignup ? "/login" : "/signup"}${
-              switchReturnUrl ? `?next=${encodeURIComponent(switchReturnUrl)}` : ""
-            }`}
-            className="auth-link auth-switch-link"
-          >
-            {isSignup ? "Log in" : "Sign up"} <span aria-hidden="true">&rarr;</span>
-          </Link>
-        </AuthSwitchLine>
+          <AuthSwitchLine>
+            {isSignup ? "Already have an account? " : "Don't have an account? "}
+            <Link
+              href={authPath(isSignup ? "/login" : "/signup", next)}
+              className="auth-link auth-switch-link"
+              aria-disabled={disabled}
+              onClick={(event) => { if (disabled) event.preventDefault(); }}
+            >
+              {isSignup ? "Log in" : "Sign up"} <span aria-hidden="true">&rarr;</span>
+            </Link>
+          </AuthSwitchLine>
+        </>
       ) : null}
     </div>
   );
