@@ -1,48 +1,29 @@
-// One-off export: copies every published CMS document into content/cms/*.json
-// so the site serves its pages from this repo instead of reading Sanity.
-// Run: bun scripts/export-cms.ts   (needs NEXT_PUBLIC_SANITY_PROJECT_ID in .env.local)
-import { mkdirSync, writeFileSync } from "node:fs";
+// Copies every published CMS document into content/cms/*.json, the copy that
+// builds read and the site falls back to. Six requests.
+// Run: bun scripts/export-cms.ts   (needs the Sanity project id and read token)
+//
+// --deploy: what the deploy workflow runs before its build. It does nothing
+// while SANITY_LIVE is off, so repo-only edits are not overwritten.
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { client } from "../src/sanity/lib/client";
-import {
-  blogBySlugQuery,
-  guideListQuery,
-  helpListQuery,
-  legalListQuery,
-  seoPagesByFamilyQuery,
-} from "../src/sanity/lib/queries";
+import { SANITY_LIVE } from "../src/lib/cms/sanity-live";
+import { CMS_FILES, fetchCmsFile } from "../src/lib/cms/snapshot-source";
 
-const OUT = join(import.meta.dir, "..", "content", "cms");
-mkdirSync(OUT, { recursive: true });
-
-const fetchRows = <T>(query: string, params: Record<string, string> = {}) =>
-  client.fetch<T[]>(query, params, { stega: false });
-
-function write(name: string, rows: unknown[]) {
-  writeFileSync(join(OUT, `${name}.json`), JSON.stringify(rows));
-  console.log(name, rows.length);
+if (process.argv.includes("--deploy") && !SANITY_LIVE) {
+  console.log("SANITY_LIVE is off: building from the committed content/cms files");
+  process.exit(0);
 }
 
-// Same projection as blogBySlugQuery, over every post instead of one.
-const allBlogsQuery = blogBySlugQuery
-  .replace(' && slug.current == $slug][0]', '] | order(publishedDate desc)');
-if (allBlogsQuery === blogBySlugQuery) throw new Error("blogBySlugQuery changed shape");
+const exported = await Promise.all(CMS_FILES.map(async (file) => ({ file, ...(await fetchCmsFile(file)) })));
 
-const families = await fetchRows<string>(`array::unique(*[_type == "seoPage"].family)`);
-const seo: unknown[] = [];
-for (const family of families.filter(Boolean)) {
-  const rows = await fetchRows<Record<string, unknown>>(seoPagesByFamilyQuery, { family });
-  for (const row of rows) seo.push({ ...row, family });
+// Without a valid token Sanity answers with empty lists. Write all or nothing.
+const empty = exported.filter(({ rows }) => rows.length === 0).map(({ file }) => file);
+if (empty.length > 0) throw new Error(`Sanity returned nothing for: ${empty.join(", ")}`);
+
+for (const { file, rows } of exported) {
+  writeFileSync(join(import.meta.dir, "..", "content", "cms", `${file}.json`), JSON.stringify(rows));
+  console.log(file, rows.length);
 }
-write("seo", seo);
-write("blogs", await fetchRows(allBlogsQuery));
-write("help", await fetchRows(helpListQuery));
-write("guides", await fetchRows(guideListQuery));
-write("legal", await fetchRows(legalListQuery));
-write(
-  "translations",
-  await fetchRows(`*[_type == "pageTranslation"]{ locale, sourceType, family, slug, head, body }`)
-);
 
 // Images too, so pages never load them from Sanity.
 await import("./download-cms-images.ts");

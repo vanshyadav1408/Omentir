@@ -54,8 +54,7 @@ import { mapBlogPost, mapGuide, mapHelpDraft, mapLegalPage, mapSeoPage } from ".
 import { collectUnits, parseTranslationMap } from "../src/lib/cms/translation-units";
 import { isWording } from "../src/lib/i18n-jsx/translate";
 import {
-  blogBySlugQuery,
-  blogSlugsQuery,
+  blogListQuery,
   guideListQuery,
   helpListQuery,
   legalListQuery,
@@ -422,11 +421,10 @@ async function loadSources(): Promise<Source[]> {
     }
   }
   if (wanted("blogPost")) {
-    const slugs = (await sanity.fetch<Array<{ slug?: string }>>(blogSlugsQuery)).map((row) => row.slug).filter(Boolean);
-    await pool(slugs as string[], 8, async (slug) => {
-      const page = mapBlogPost(await sanity.fetch<unknown>(blogBySlugQuery, { slug }));
+    for (const row of await sanity.fetch<unknown[]>(blogListQuery)) {
+      const page = mapBlogPost(row);
       if (page) sources.push({ sourceType: "blogPost", family: "", slug: page.slug, title: page.title, page });
-    });
+    }
   }
   const slug = flag("slug");
   const filtered = slug ? sources.filter((source) => source.slug === slug) : sources;

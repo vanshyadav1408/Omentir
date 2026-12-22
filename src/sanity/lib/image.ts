@@ -7,9 +7,9 @@ export function isSanityCdnUrl(src: string) {
   return src.startsWith("https://cdn.sanity.io/") || src.startsWith("http://cdn.sanity.io/");
 }
 
-// TEMPORARY until Sanity's quota resets on 1 January 2027 (see src/lib/cms/sanity.ts):
-// pages load every CMS image from our own copy in public/cms-images
-// (scripts/download-cms-images.ts), not Sanity's CDN.
+// Pages load every CMS image from our own copy in public/cms-images
+// (scripts/download-cms-images.ts), so readers do not use up Sanity's quota. An
+// image too new to be there is passed through from Sanity (next.config.ts).
 const LOCAL_IMAGES = "/cms-images/";
 
 /** CMS images skip the Next optimizer, so it never has to decode AVIF. */

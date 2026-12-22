@@ -73,6 +73,11 @@ jobs:
               exit 1
               ;;
           esac
+      # One copy of the CMS for the whole build (about 6 Sanity requests; reading
+      # Sanity page by page cost 1,340). If Sanity is down, the committed copy
+      # in content/cms still builds every page.
+      - name: Refresh CMS content
+        run: bun scripts/export-cms.ts --deploy || echo "::warning::Sanity export failed. This build uses the content/cms files in the repo, which may be older."
       - name: bun run build
         env:
           # The header's GitHub star count is fetched while prerendering. This

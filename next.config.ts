@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { dataset, projectId } from "./src/sanity/env";
 import { SANITY_STUDIO_HOST } from "./src/sanity/studio-host";
 
 // SEO pages taken down on 2026-12-12: templated pages from the Dec 12 batch,
@@ -76,7 +77,7 @@ const privateIndexingRoutes = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  // Page content is read from disk at runtime (src/lib/cms/sanity.ts), which
+  // Page content is read from disk at runtime (src/lib/cms/snapshot.ts), which
   // the file tracer cannot see, so ship it in the standalone output.
   outputFileTracingIncludes: { "/*": ["./content/cms/**/*.json"] },
   // VPS deploys compile into a sidecar directory so the live `.next` keeps
@@ -134,6 +135,11 @@ const nextConfig: NextConfig = {
         { source: "/.well-known/oauth-protected-resource/:path*", destination: "/api/oauth/metadata/protected-resource" },
         { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata/authorization-server" },
         { source: "/.well-known/oauth-authorization-server/:path*", destination: "/api/oauth/metadata/authorization-server" },
+        // Files in public/ win over this. It only catches an image published
+        // in Sanity after the last scripts/export-cms.ts run.
+        ...(projectId
+          ? [{ source: "/cms-images/:file", destination: `https://cdn.sanity.io/images/${projectId}/${dataset}/:file` }]
+          : []),
       ],
     };
   },
