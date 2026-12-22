@@ -520,7 +520,13 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
       const dayKey = zonedParts(input.timezone, candidate).dayKey;
       const dayUsed = used.get(dayKey) || { invites: 0, messages: 0 };
       if (dayUsed[quotaKind] >= limit) {
-        candidate = nextLocalDayStart(input.timezone, candidate);
+        // Skip the whole run of full days in this one pass. At one day a pass, a
+        // queue months long ran out of passes and piled up on the last day.
+        do {
+          candidate = nextLocalDayStart(input.timezone, candidate);
+        } while (
+          (used.get(zonedParts(input.timezone, candidate).dayKey)?.[quotaKind] ?? -1) >= limit
+        );
         continue;
       }
 

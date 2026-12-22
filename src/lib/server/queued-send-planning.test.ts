@@ -154,6 +154,32 @@ test("invites past the daily cap are spread over days that can send them", async
   expect(countByDay(times)).toEqual({ "2026-12-11": 30, "2026-12-12": 30, "2026-12-13": 30 });
 });
 
+// Leftover invites go to the end of the line. When the planner read only part of
+// a long line, the first day it could not see looked empty and took them all.
+// 10 a day in business hours is the longest a queue this deep can stretch.
+test("the daily cap holds at the end of a very long queue", async () => {
+  const settings = { dailyInviteLimit: 10, dailyMessageLimit: 20 };
+  const times: number[] = [];
+  for (let opening = now - 3 * HOUR + DAY; times.length < 2600; opening += DAY) {
+    if ([0, 6].includes(new Date(opening).getUTCDay())) continue;
+    for (let index = 0; index < 10; index += 1) times.push(opening + index * 5 * MINUTE);
+  }
+  times.forEach((at, index) => saveInvite(`queued-${index}`, at));
+  write("usageDays/sender-account-2026-12-10", { invites: 10 });
+
+  for (let index = 0; index < 25; index += 1) {
+    const id = `new-${index}`;
+    const plan = await planActionSlots({
+      workspace: { ...workspace, settings } as Workspace,
+      campaign: { ...campaign, sendWindow: "business" } as Campaign,
+      actions: [{ id, kind: "invite", earliestAt: now }],
+    });
+    saveInvite(id, plan.get(id)!);
+    times.push(plan.get(id)!);
+  }
+  expect(Math.max(...Object.values(countByDay(times)))).toBe(10);
+});
+
 // Someone who just accepted is the warmest lead in the queue. A 5-minute wait
 // must not turn into days because strangers are queued for an invite.
 test("a first message goes out at its wait step, however many invites are queued", async () => {
@@ -207,6 +233,28 @@ test("bringing queued messages forward never bursts or passes the daily cap", as
   });
   // 5 already went out today, so 25 more fit under the cap of 30.
   expect(countByDay(times)).toEqual({ "2026-12-10": 25, "2026-12-11": 20 });
+});
+
+// Messages that are already on time are not moved, so the late ones have to fit
+// around them rather than be planned as if they had made room.
+test("messages brought forward make room for the ones that stay put", async () => {
+  const onTime = Array.from({ length: 6 }, (_, index) => `on-time-${index}`);
+  onTime.forEach((id, index) => {
+    saveMessage(id, now + (index + 1) * 5 * MINUTE, { updatedAt: iso(now - MINUTE) });
+  });
+  const late = Array.from({ length: 45 }, (_, index) => `late-${index}`);
+  late.forEach((id, index) => {
+    saveMessage(id, now + 5 * DAY + index * 5 * MINUTE, { updatedAt: iso(now - DAY) });
+  });
+
+  expect(await bringQueuedMessagesForward("ws")).toBe(45);
+
+  expect(onTime.map(storedTime)).toEqual(onTime.map((_, index) => now + (index + 1) * 5 * MINUTE));
+  const times = [...onTime, ...late].map(storedTime).sort((a, b) => a - b);
+  times.slice(1).forEach((time, index) => {
+    expect(time - times[index]).toBeGreaterThanOrEqual(5 * MINUTE);
+  });
+  expect(countByDay(times)).toEqual({ "2026-12-10": 30, "2026-12-11": 21 });
 });
 
 test("bringing messages forward respects the wait step and leaves retries alone", async () => {

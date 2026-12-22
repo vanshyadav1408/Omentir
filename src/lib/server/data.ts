@@ -2989,9 +2989,11 @@ export async function enrollNewLeadsInCampaign(
 // 21-day parks that will never send. queuedSendKind drops the other times that
 // are not sends.
 //
-// Read earliest-first, so a queue deeper than this loses only its far tail -
-// the slots a new action would never be planned into anyway.
-const RESERVED_SLOT_SCAN_LIMIT = 1000;
+// Read earliest-first, so a queue deeper than this loses its far tail. That is
+// where leftover invites go, and days the planner cannot see look empty to it,
+// so this has to stay above the deepest real queue (about 2,600 rows in
+// December 2026). Only rows that exist are read.
+const RESERVED_SLOT_SCAN_LIMIT = 5000;
 const RESERVED_SEND_FIELDS = [
   "campaignId",
   "nextActionAt",
@@ -3044,8 +3046,8 @@ async function listReservedSends(
 
   try {
     // The campaign filter runs IN the query, not after it. Filtering a
-    // workspace-wide `limit(1000)` in memory meant a workspace with more than
-    // 1000 future enrollments spread across campaigns silently lost this
+    // workspace-wide limit in memory meant a workspace with more future
+    // enrollments than that spread across campaigns silently lost this
     // account's reservations - the planner then happily double-booked slots it
     // simply could not see. Chunked because Firestore caps `in` at 30 values.
     // The `in` field must lead the composite index:
@@ -3070,6 +3072,12 @@ async function listReservedSends(
       ),
     );
 
+    if (results.some((snap) => snap.docs.length === RESERVED_SLOT_SCAN_LIMIT)) {
+      console.warn(
+        `[data] workspace ${workspaceId} has more than ${RESERVED_SLOT_SCAN_LIMIT} queued rows; ` +
+          "days past the last one read may be booked over their cap",
+      );
+    }
     return results.flatMap((snap) => snap.docs.flatMap(toReservedSend));
   } catch (error) {
     // Keep the schedule accurate while the composite index is still building.
@@ -3198,23 +3206,35 @@ export async function bringQueuedMessagesForward(workspaceId: string) {
   for (const { campaign, sender, entries } of groups.values()) {
     const leads = await getLeadsByIds(workspaceId, entries.map(({ doc }) => doc.data().leadId));
     const locations = new Map(leads.map((lead) => [lead.id, lead.location]));
-    const plan = await planActionSlots({
-      workspace,
-      campaign,
-      linkedInAccountId: sender,
-      actions: entries.map(({ doc, earliestAt }) => ({
-        id: doc.id,
-        kind: "message",
-        earliestAt,
-        timezone: sendWindowTimeZoneForLead(
-          locations.get(doc.data().leadId),
-          workspace.timezone,
-        ),
-      })),
-    });
-    for (const { doc } of entries) {
-      const slot = plan.get(doc.id);
-      if (slot === undefined || slot >= Date.parse(doc.data().nextActionAt)) continue;
+    const context = await loadSchedulingContext(workspace, campaign, sender);
+    // A message that would not go any earlier stays where it is, and so keeps
+    // its slot and its place in that day's cap. Plan the others again around it
+    // until every message left in the plan moves.
+    let moving = entries;
+    let plan = new Map<string, number>();
+    for (let planned = -1; moving.length && moving.length !== planned; ) {
+      planned = moving.length;
+      plan = await planActionSlots({
+        workspace,
+        campaign,
+        linkedInAccountId: sender,
+        context,
+        actions: moving.map(({ doc, earliestAt }) => ({
+          id: doc.id,
+          kind: "message",
+          earliestAt,
+          timezone: sendWindowTimeZoneForLead(
+            locations.get(doc.data().leadId),
+            workspace.timezone,
+          ),
+        })),
+      });
+      moving = moving.filter(
+        ({ doc }) => plan.get(doc.id)! < Date.parse(doc.data().nextActionAt),
+      );
+    }
+    for (const { doc } of moving) {
+      const slot = plan.get(doc.id)!;
       try {
         // Skipped if a reply, a stop or a manual send changed it meanwhile.
         await doc.ref.update(
