@@ -203,14 +203,12 @@ const DISCOVERY_REFILL_MINUTES = 30;
 // get contacted. Mirrors the signal engine's QUALIFIED_SCORE_THRESHOLD (65).
 const STANDARD_AGENT_SCORE_THRESHOLD = 65;
 const TICK_LOCK_ID = "automation-tick";
-// Must exceed a legitimate tick's worst-case runtime, or the next cron starts
-// while the previous tick is still sending and the per-tick pacing budgets
-// double up. A single signal-agent discovery run alone may take 15 minutes
-// (PEOPLE_ENGINE_RUN_MS), so 8 minutes overlapped routinely. A crashed tick
-// (lock released in finally; only a process kill leaks it) now delays
-// automation by at most 20 minutes, which the account drip safely absorbs.
-const TICK_LOCK_TTL_MS = 20 * 60 * 1000;
-const TICK_LOCK_RENEW_INTERVAL_MS = 5 * 60 * 1000;
+// A running tick renews its lock every 30 seconds, so the TTL only has to
+// outlast a few missed renewals, not a whole tick. Keep it short: a deploy or
+// crash that kills the process mid-tick leaks the lock, and nobody's outreach
+// runs until it expires. At 20 minutes, one deploy stopped all sending that long.
+const TICK_LOCK_TTL_MS = 3 * 60 * 1000;
+const TICK_LOCK_RENEW_INTERVAL_MS = 30 * 1000;
 // A distributed cadence gate is separate from the overlap TTL. Production may
 // have several PM2 processes (and an external cron), all with their own timer.
 // 1.75 minutes tolerates scheduler jitter while keeping the intended ~2-minute
