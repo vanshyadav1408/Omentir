@@ -315,34 +315,36 @@ export default function Sidebar({
           }`}
       >
         <div className="flex h-16 shrink-0 items-center px-3">
-          {/* Stays mounted and shrinks with the aside; once it is squeezed to
-              its 16px minimum, the chevron's -translate-x-2 centers it in the rail. */}
+          {/* The logo is the toggle: it turns into the chevron on hover or
+              keyboard focus. It sits at the same x expanded and collapsed. */}
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={`group relative ml-2 before:absolute before:-inset-2 before:content-[''] ${collapseBtnClass}`}
+          >
+            <LogoMark className="h-6 w-6 text-[var(--md-sys-color-on-surface)] transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0" />
+            <span
+              className={`absolute inset-0 grid place-items-center opacity-0 transition-[opacity,rotate] duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 ${
+                isCollapsed ? "rotate-180" : "rotate-0"
+              }`}
+            >
+              <NavIcon name="chevron_left" />
+            </span>
+          </button>
           <Link
             href="/overview"
             prefetch
             tabIndex={isCollapsed ? -1 : undefined}
             aria-hidden={isCollapsed || undefined}
-            className={`flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden py-3 pl-2 text-[18px] font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition-opacity ${
+            className={`min-w-0 flex-1 overflow-hidden py-3 pl-2.5 text-[18px] font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] transition-opacity ${
               isCollapsed
                 ? "pointer-events-none opacity-0 duration-100"
                 : "opacity-100 delay-100 duration-200"
             }`}
           >
-            <LogoMark className="h-6 w-6 shrink-0" />
             <span className="select-none whitespace-nowrap">Omentir</span>
           </Link>
-          <button
-            type="button"
-            onClick={toggle}
-            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={`${collapseBtnClass} transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
-              isCollapsed ? "-translate-x-2 rotate-180" : "rotate-0"
-            }`}
-          >
-            <span className="material-symbols-outlined ms-size-20" aria-hidden="true">
-              chevron_left
-            </span>
-          </button>
         </div>
 
         <nav
