@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { ZH } from "@/app/site-messages";
 import {
+  atTodaysPrice,
   CHRISTMAS_OFFER_ENDS_AT,
   chooseCheckoutOffer,
   christmasOfferEndsHere,
@@ -69,7 +71,7 @@ describe("chooseCheckoutOffer", () => {
     expect(chooseCheckoutOffer({ ...newBuyer, promoConfigured: false })).toBe("regular");
   });
 
-  // The cards say the offer ends on 23 December and show the regular price
+  // The cards say the offer ends on 24 December and show the regular price
   // from then on. Charging the offer price after that would make the date on
   // the card a lie; charging the regular price before it would break the card.
   test("after its end date a new customer pays the regular price, and the link keeps working until its own end date", () => {
@@ -77,9 +79,9 @@ describe("chooseCheckoutOffer", () => {
     expect(chooseCheckoutOffer({ ...newBuyer, defaultLive: false, promoLink: true })).toBe("promo");
   });
 
-  test("the offer runs through 23 December everywhere on Earth and stops the moment that day is over", () => {
-    // 23:59 on 23 December in UTC-12, the last place where it is still the 23rd.
-    expect(isChristmasOfferLive(new Date("2026-12-24T11:59:00Z"))).toBe(true);
+  test("the offer runs through 24 December everywhere on Earth and stops the moment that day is over", () => {
+    // 23:59 on 24 December in UTC-12, the last place where it is still the 24th.
+    expect(isChristmasOfferLive(new Date("2026-12-25T11:59:00Z"))).toBe(true);
     expect(isChristmasOfferLive(new Date(CHRISTMAS_OFFER_ENDS_AT))).toBe(false);
   });
 
@@ -93,8 +95,8 @@ describe("chooseCheckoutOffer", () => {
         process.env.TZ = tz;
         const end = christmasOfferEndsHere();
         expect(end.getTime()).toBeLessThanOrEqual(new Date(CHRISTMAS_OFFER_ENDS_AT).getTime());
-        // It is the visitor's own midnight at the end of the 23rd.
-        expect([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()]).toEqual([2026, 11, 24, 0, 0]);
+        // It is the visitor's own midnight at the end of the 24th.
+        expect([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()]).toEqual([2026, 11, 25, 0, 0]);
       }
     } finally {
       if (zone === undefined) delete process.env.TZ;
@@ -113,4 +115,31 @@ describe("chooseCheckoutOffer", () => {
 test("only an ended paid plan makes a past customer: someone who signed up and never paid is still new", () => {
   for (const status of ["cancelled", "expired", "suspended"]) expect(isPastCustomerStatus(status)).toBe(true);
   for (const status of [undefined, "pending", "approval_pending"]) expect(isPastCustomerStatus(status)).toBe(false);
+});
+
+// Checkout charges the regular price from the end date on. Copy that still
+// promised 2 months for $49 then would sell a price nobody is charged.
+describe("site copy that states the Pro price", () => {
+  const during = new Date("2026-12-24T12:00:00Z");
+  const after = new Date(CHRISTMAS_OFFER_ENDS_AT);
+
+  test("it states the offer while checkout gives it, and only the regular price from the moment checkout stops", () => {
+    for (const [offer, regular] of [
+      ["Pro is $49 for your first 2 months, then $49/month. It includes one user.", "Pro is $49/month. It includes one user."],
+      ["Pro is $49 for a new customer's first 2 months, then $49/month.", "Pro is $49/month."],
+      ["2 months for $49, then $49/month. Three bookings a week.", "$49/month. Three bookings a week."],
+      ["Omentir pricing: 2 months of Pro for $49, Enterprise custom", "Omentir pricing: Pro $49 a month, Enterprise custom"],
+      ["with AI: 2 months of Pro for $49, then $49 a month. Enterprise", "with AI: Pro for $49 a month. Enterprise"],
+    ]) {
+      expect(atTodaysPrice(offer, during)).toBe(offer);
+      expect(atTodaysPrice(offer, after)).toBe(regular);
+    }
+  });
+
+  // A line with no Chinese version shows in English on the Chinese page.
+  test("every line that states the offer has a Chinese version for after it too", () => {
+    const changed = Object.keys(ZH).filter((line) => atTodaysPrice(line, after) !== line);
+    expect(changed.length).toBeGreaterThanOrEqual(6);
+    expect(changed.filter((line) => !(atTodaysPrice(line, after) in ZH))).toEqual([]);
+  });
 });

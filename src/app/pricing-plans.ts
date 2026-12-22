@@ -15,7 +15,7 @@ export type PricingPlan = {
   // `label` is the offer's headline over the card, `ends` the line under it
   // that says when the offer is over, and `was` the regular price of the same
   // months, shown struck through. The cards stop showing all of it when
-  // 23 December ends on the visitor's clock (christmasOfferEndsHere).
+  // 24 December ends on the visitor's clock (christmasOfferEndsHere).
   intro?: { price: string; term: string; was?: string; label?: string; ends?: string };
   cta: string;
   href: string;
@@ -58,17 +58,16 @@ export const pricingPlans: PricingPlan[] = [
   {
     name: "Pro",
     price: "$49/month",
-    // The offer checkout gives new customers until the end of 23 December
+    // The offer checkout gives new customers until the end of 24 December
     // (CHRISTMAS_OFFER_ENDS_AT in src/lib/whop-plan-selection.ts). The cards
-    // drop it by themselves when that day ends for the visitor. The site's
-    // FAQs, titles and llms.txt state it too and do not: when the offer ends,
-    // put that copy back to the regular price and remove this.
+    // drop it by themselves when that day ends for the visitor, and the site's
+    // FAQs, titles and llms.txt when checkout does (atTodaysPrice).
     intro: {
       price: "$49",
       was: "$98",
       term: "for 2 months, then $49/month",
       label: "1 month free",
-      ends: "Ends 23 December",
+      ends: "Ends 24 December",
     },
     cadence: "",
     cta: "Start Now",

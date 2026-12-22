@@ -13,15 +13,18 @@ import {
 } from "./seo";
 import { localePath, type SiteLocale } from "./site-locale";
 import { siteT } from "./site-messages";
+import { atTodaysPrice, isChristmasOfferLive } from "@/lib/whop-plan-selection";
 
 /** The pricing page in each language: src/app/pricing/page.tsx and
  *  src/app/zh/pricing/page.tsx render this and export its metadata. */
 export function pricingMetadata(locale: SiteLocale) {
   const t = siteT(locale);
   return createPageMetadata({
-    title: t("Omentir pricing: 2 months of Pro for $49, Enterprise custom"),
+    title: t(atTodaysPrice("Omentir pricing: 2 months of Pro for $49, Enterprise custom")),
     description: t(
-      "Omentir pricing for founders and sales teams running LinkedIn outbound with AI: 2 months of Pro for $49, then $49 a month. Enterprise for teams that need SSO.",
+      atTodaysPrice(
+        "Omentir pricing for founders and sales teams running LinkedIn outbound with AI: 2 months of Pro for $49, then $49 a month. Enterprise for teams that need SSO.",
+      ),
     ),
     path: localePath(locale, "/pricing"),
     keywords: ["Omentir pricing", "LinkedIn outreach pricing", "AI sales software pricing"].map(t),
@@ -68,7 +71,7 @@ const faqItems = [
 
 export default function PricingPage({ locale = "en" }: { locale?: SiteLocale }) {
   const t = siteT(locale);
-  const faq = faqItems.map((item) => ({ question: t(item.question), answer: t(item.answer) }));
+  const faq = faqItems.map((item) => ({ question: t(item.question), answer: t(atTodaysPrice(item.answer)) }));
   const jsonLd = [
     softwareApplicationJsonLd,
     createBreadcrumbJsonLd([
@@ -88,7 +91,7 @@ export default function PricingPage({ locale = "en" }: { locale?: SiteLocale }) 
             <h1 className="text-center text-[2.5rem] font-normal leading-[1.15] tracking-[-0.025em] text-[var(--md-sys-color-on-surface)] md:text-[3.25rem]">
               {t("Pricing")}
             </h1>
-            <PlanAwarePricingCards site className="mx-auto mt-10 max-w-4xl md:mt-12" />
+            <PlanAwarePricingCards site offerLive={isChristmasOfferLive()} className="mx-auto mt-10 max-w-4xl md:mt-12" />
             <p className="mx-auto mt-8 max-w-2xl text-center text-sm font-normal leading-6 text-[var(--md-sys-color-on-surface-variant)] md:mt-10">
               {t("LinkedIn provider, billing, and infrastructure limits may apply. Users control sending limits from Settings.")}
             </p>

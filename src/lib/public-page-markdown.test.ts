@@ -27,6 +27,14 @@ describe("Homepage markdown twin", () => {
     expect(markdown).toContain("Omentir is an AI sales agent for LinkedIn.");
     expect(markdown).not.toContain("Omentir 有中文界面吗？");
   });
+
+  // The pricing FAQ moved to pricing-page.tsx once and the twin lost it
+  // without failing, so agents reading /pricing.md got no answers.
+  test("keeps the pricing FAQ in the pricing twin", async () => {
+    const markdown = await renderPublicMarkdown("/pricing");
+    expect(markdown).toContain("**Which Omentir plan should I start with?**");
+    expect(markdown).toContain("**Can I control sending limits?**");
+  });
 });
 
 describe("CMS markdown twins", () => {

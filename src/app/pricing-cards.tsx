@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { pricingPlans as plans, type PricingPlan } from "@/app/pricing-plans";
 import { useSiteLocale } from "@/app/site-locale-context";
-import { christmasOfferEndsHere } from "@/lib/whop-plan-selection";
+import { christmasOfferEndsHere, isChristmasOfferLive } from "@/lib/whop-plan-selection";
 
 function CheckIcon() {
   return (
@@ -444,6 +444,7 @@ export default function PricingCards({
   regular,
   subscribeCta,
   site,
+  offerLiveAtBuild,
 }: {
   className?: string;
   currentPlan?: CurrentPlan;
@@ -452,16 +453,19 @@ export default function PricingCards({
   regular?: boolean;
   subscribeCta?: string;
   site?: boolean;
+  /** On a cached page, whether the offer was on when the page was built. The
+   *  first paint in the browser has to match that HTML. */
+  offerLiveAtBuild?: boolean;
 }) {
   const { t } = useSiteLocale();
   // The cards stop showing the offer when its timer runs out, at the end of
-  // 23 December on the visitor's own clock (christmasOfferEndsHere). The
-  // static pages are built while the offer runs, so the first paint matches
-  // them and the clock takes over once the page is live in the browser.
+  // 24 December on the visitor's own clock (christmasOfferEndsHere). The
+  // server goes by checkout's end, and the visitor's clock takes over once
+  // the page is live in the browser.
   const offerLive = useSyncExternalStore(
     subscribeToOfferEnd,
     () => Date.now() < christmasOfferEndsHere().getTime(),
-    () => true,
+    () => offerLiveAtBuild ?? isChristmasOfferLive(),
   );
   // Subscribers already pay the regular price, so they see it too.
   const offer = !regular && !currentPlan && offerLive;

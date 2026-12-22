@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     }
     const plan: BillingPlan = "solo";
     // Christmas offer: $49 today covers 2 months, then $49 a month. New
-    // customers get it by default until the end of 23 December. ?promo=christmas
+    // customers get it by default until the end of 24 December. ?promo=christmas
     // gives it to anyone without a plan until that link's end date; after
     // that the link is the normal checkout.
     const promoLive = CHRISTMAS_PROMO_ON;

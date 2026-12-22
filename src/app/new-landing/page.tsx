@@ -5,12 +5,17 @@ import HomeScrollActs from "../home-scroll-acts";
 import { MarketingFooter, MarketingHeader } from "../marketing-shell";
 import PlanAwarePricingCards from "../plan-aware-pricing-cards";
 import { createPageMetadata, defaultTitle } from "../seo";
+import { atTodaysPrice, isChristmasOfferLive } from "@/lib/whop-plan-selection";
 import { Chores, Features, Hero, Proof, Statement, Tools } from "./landing-sections";
 import "./new-landing.css";
 
 /* A remake of the homepage, kept beside it for comparison. It is not indexed
    and its canonical URL is the homepage, so search engines see one landing
    page. */
+// Rebuilt every five minutes so the Christmas price leaves the page when the
+// offer ends (atTodaysPrice), with no deploy.
+export const revalidate = 300;
+
 export const metadata = createPageMetadata({
   title: defaultTitle,
   description:
@@ -79,14 +84,18 @@ export default function NewLanding() {
             Pricing with a <em>booking guarantee</em>
           </h2>
           <p>
-            2 months for $49, then $49/month. Three bookings a week or you pay nothing.{" "}
+            {atTodaysPrice("2 months for $49, then $49/month. Three bookings a week or you pay nothing.")}{" "}
             <Link href="/minimum-booking-guarantee">Read the refund conditions</Link>
           </p>
         </header>
-        <PlanAwarePricingCards site className="nl-pricing w-full" />
+        <PlanAwarePricingCards site offerLive={isChristmasOfferLive()} className="nl-pricing w-full" />
       </section>
 
-      <FaqSplitSection items={faqItems} className="nl-faq" widthClass="nl-section" />
+      <FaqSplitSection
+        items={faqItems.map((item) => ({ ...item, answer: atTodaysPrice(item.answer) }))}
+        className="nl-faq"
+        widthClass="nl-section"
+      />
 
       <section aria-labelledby="nl-end-heading" className="nl-end">
         <div className="nl-frame nl-end-frame">
@@ -98,7 +107,7 @@ export default function NewLanding() {
           <h2 id="nl-end-heading">
             Book meetings. <span>Build your revenue pipeline.</span>
           </h2>
-          <p>2 months for $49, then $49/month. Three bookings a week or you pay nothing.</p>
+          <p>{atTodaysPrice("2 months for $49, then $49/month. Three bookings a week or you pay nothing.")}</p>
           <div className="nl-hero-cta nl-end-cta">
             <Link href="/signup" className="site-btn site-btn-primary">
               Get started

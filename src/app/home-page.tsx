@@ -9,6 +9,7 @@ import JsonLd from "./json-ld";
 import PlanAwarePricingCards from "./plan-aware-pricing-cards";
 import { localePath, type SiteLocale } from "./site-locale";
 import { siteT } from "./site-messages";
+import { atTodaysPrice, isChristmasOfferLive } from "@/lib/whop-plan-selection";
 import {
   createFAQJsonLd,
   createPageMetadata,
@@ -87,7 +88,7 @@ const zhOnlyFaqItems = [
 export default function HomePage({ locale = "en" }: { locale?: SiteLocale }) {
   const t = siteT(locale);
   const faq = [
-    ...faqItems.map((item) => ({ question: t(item.question), answer: t(item.answer) })),
+    ...faqItems.map((item) => ({ question: t(item.question), answer: t(atTodaysPrice(item.answer)) })),
     ...(locale === "zh" ? zhOnlyFaqItems : []),
   ];
   const jsonLd = [
@@ -110,7 +111,7 @@ export default function HomePage({ locale = "en" }: { locale?: SiteLocale }) {
         <h2 id="home-pricing-heading">
           {t("Pricing with a")} <em>{t("booking guarantee")}</em>
         </h2>
-        <PlanAwarePricingCards site className="mx-auto mt-12 w-full max-w-4xl" />
+        <PlanAwarePricingCards site offerLive={isChristmasOfferLive()} className="mx-auto mt-12 w-full max-w-4xl" />
       </section>
 
       <FaqSplitSection items={faq} className="nx-faq" widthClass="nx-info" locale={locale} />

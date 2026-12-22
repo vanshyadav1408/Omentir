@@ -58,26 +58,45 @@ export function isPastCustomerStatus(status: string | undefined) {
 
 /**
  * When checkout stops giving new customers the Christmas offer by default: the
- * end of 23 December 2026 in the last time zone on Earth (UTC-12). Checkout
+ * end of 24 December 2026 in the last time zone on Earth (UTC-12). Checkout
  * runs on the server and cannot see a buyer's clock, so it waits until that
  * day is over everywhere.
  */
-export const CHRISTMAS_OFFER_ENDS_AT = "2026-12-24T12:00:00Z";
+export const CHRISTMAS_OFFER_ENDS_AT = "2026-12-25T12:00:00Z";
 
 export function isChristmasOfferLive(now = new Date()) {
   return now < new Date(CHRISTMAS_OFFER_ENDS_AT);
 }
 
+// How the site words the offer, and the regular price that takes its place.
+const OFFER_WORDING: [RegExp, string][] = [
+  [/\$49 for (?:your|a new customer's) first 2 months, then \$49\/month/g, "$$49/month"],
+  [/2 months for \$49, then \$49\/month/g, "$$49/month"],
+  [/2 months of Pro for \$49, then \$49 a month/g, "Pro for $$49 a month"],
+  [/2 months of Pro for \$49/g, "Pro $$49 a month"],
+];
+
+/**
+ * Site copy at the price a new customer pays today: as written while checkout
+ * gives them the offer, at the regular price once it stops. Call it while
+ * rendering, never at module level, or a running server keeps the text it
+ * started with.
+ */
+export function atTodaysPrice(text: string, now = new Date()) {
+  if (isChristmasOfferLive(now)) return text;
+  return OFFER_WORDING.reduce((copy, [offer, regular]) => copy.replace(offer, regular), text);
+}
+
 /**
  * When the plan cards stop showing the offer, and what their timer counts
- * down to: midnight at the end of 23 December on the visitor's own clock.
+ * down to: midnight at the end of 24 December on the visitor's own clock.
  * That is never later than checkout's end, so nobody is shown the offer and
- * then charged the regular price. A visitor whose own 23 December is over
+ * then charged the regular price. A visitor whose own 24 December is over
  * sees the regular price while checkout still gives the offer until the day
  * has ended everywhere: that gap is in the buyer's favour.
  */
 export function christmasOfferEndsHere() {
-  const localMidnight = new Date(2026, 11, 24).getTime();
+  const localMidnight = new Date(2026, 11, 25).getTime();
   return new Date(Math.min(localMidnight, new Date(CHRISTMAS_OFFER_ENDS_AT).getTime()));
 }
 

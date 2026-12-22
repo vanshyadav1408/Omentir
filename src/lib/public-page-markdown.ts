@@ -21,6 +21,7 @@ import {
   type CmsBlogPost,
   type CmsLegalPage,
 } from "@/lib/cms";
+import { atTodaysPrice, isChristmasOfferLive } from "@/lib/whop-plan-selection";
 import { portableTextToMarkdown } from "@/lib/cms/portable-text-markdown";
 import { withoutFaqHeadings } from "@/lib/cms/portable-text-toc";
 import {
@@ -128,7 +129,7 @@ function pageHeader(title: string, description: string, htmlPath: string) {
 }
 
 function tryOmentirLine() {
-  return `[Create an Omentir account](${siteUrl}/signup). Pro is $49 for your first 2 months, then $49/month.`;
+  return `[Create an Omentir account](${siteUrl}/signup). ${atTodaysPrice("Pro is $49 for your first 2 months, then $49/month.")}`;
 }
 
 function linkList(
@@ -393,18 +394,19 @@ function homeMarkdown() {
       linkList(
         FEATURE_NAV_ITEMS.map((item) => ({ title: item.label, href: item.href }))
       ),
-      faqItemsFromSource(source),
+      atTodaysPrice(faqItemsFromSource(source)),
       tryOmentirLine(),
     ].join("\n\n")
   );
 }
 
 function pricingMarkdown() {
-  const source = readAppFile("pricing", "page.tsx");
+  const source = readAppFile("pricing-page.tsx");
+  const offerLive = isChristmasOfferLive();
   const plans = pricingPlans
     .map((plan) => {
       const features = plan.features.map((feature) => `- ${feature}`).join("\n");
-      const price = plan.intro ? `${plan.intro.price} ${plan.intro.term}` : plan.price;
+      const price = plan.intro && offerLive ? `${plan.intro.price} ${plan.intro.term}` : plan.price;
       return `## ${plan.name}\n\n${price}${plan.includes ? `\n\n${plan.includes}` : ""}\n\n${features}\n\n[${plan.cta}](${internalMarkdownHref(plan.href)})`;
     })
     .join("\n\n");
@@ -412,12 +414,14 @@ function pricingMarkdown() {
     [
       pageHeader(
         "Pricing",
-        "Start with everything you need: 2 months for $49, then $49/month. Minimum 3 bookings per week or you pay nothing. Enterprise adds unlimited users, unlimited LinkedIn accounts, SSO, dedicated onboarding, and priority support.",
+        atTodaysPrice(
+          "Start with everything you need: 2 months for $49, then $49/month. Minimum 3 bookings per week or you pay nothing. Enterprise adds unlimited users, unlimited LinkedIn accounts, SSO, dedicated onboarding, and priority support."
+        ),
         "/pricing"
       ),
       plans,
       "LinkedIn provider, billing, and infrastructure limits may apply. Users control sending limits from Settings.",
-      faqItemsFromSource(source),
+      atTodaysPrice(faqItemsFromSource(source)),
     ].join("\n\n")
   );
 }

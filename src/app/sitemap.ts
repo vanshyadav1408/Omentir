@@ -16,7 +16,7 @@ import {
 export const revalidate = 300;
 
 const publicRoutes = [
-  { path: "/", changeFrequency: "weekly", priority: 1.0, lastModified: "2026-08-17" },
+  { path: "/", changeFrequency: "weekly", priority: 1.0, lastModified: "2026-12-22" },
   { path: "/blogs", changeFrequency: "weekly", priority: 0.9 },
   { path: "/features", changeFrequency: "monthly", priority: 0.85 },
   { path: "/tools", changeFrequency: "monthly", priority: 0.8 },
@@ -24,11 +24,11 @@ const publicRoutes = [
   { path: "/alternatives", changeFrequency: "monthly", priority: 0.85 },
   { path: "/use-cases", changeFrequency: "monthly", priority: 0.85 },
   { path: "/integrations", changeFrequency: "monthly", priority: 0.85 },
-  { path: "/pricing", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-08-12" },
-  { path: "/zh", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-12-17" },
-  { path: "/zh/pricing", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-12-17" },
+  { path: "/pricing", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-22" },
+  { path: "/zh", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-12-22" },
+  { path: "/zh/pricing", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-12-22" },
   { path: "/minimum-booking-guarantee", changeFrequency: "monthly", priority: 0.5, lastModified: "2026-10-07" },
-  { path: "/security", changeFrequency: "monthly", priority: 0.5, lastModified: "2026-11-18" },
+  { path: "/security", changeFrequency: "monthly", priority: 0.5, lastModified: "2026-12-16" },
   { path: "/linkedin-account-safety", changeFrequency: "monthly", priority: 0.5, lastModified: "2026-11-18" },
   { path: "/about", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-07-17" },
   { path: "/help", changeFrequency: "weekly", priority: 0.7, lastModified: "2026-08-23" },

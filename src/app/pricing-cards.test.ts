@@ -48,12 +48,12 @@ describe("upgrade page plan cards", () => {
       expect(offer).toContain("1 month free");
       // Before the page is live in a browser the end is stated in words; the
       // countdown replaces them there.
-      expect(offer).toContain("Ends 23 December");
+      expect(offer).toContain("Ends 24 December");
       expect(offer).toMatch(/<s[^>]*>\$98<\/s>/);
       for (const props of [{ regular: true }, { currentPlan: "solo" as const }, { currentPlan: "lifetime" as const }]) {
         const html = renderToStaticMarkup(createElement(PricingCards, { site, ...props }));
         expect(html).not.toContain("1 month free");
-        expect(html).not.toContain("Ends 23 December");
+        expect(html).not.toContain("Ends 24 December");
         expect(html).not.toContain("$98");
       }
     }

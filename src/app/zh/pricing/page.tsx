@@ -2,7 +2,13 @@ import PricingPage, { pricingMetadata } from "../../pricing-page";
 import { setRequestLocale } from "../../site-locale-request";
 import { installZhRendering } from "../../site-zh-render";
 
-export const metadata = pricingMetadata("zh");
+// Rebuilt every five minutes so the Christmas price leaves the page when the
+// offer ends (atTodaysPrice), with no deploy.
+export const revalidate = 300;
+
+export function generateMetadata() {
+  return pricingMetadata("zh");
+}
 
 export default function ZhPricing() {
   setRequestLocale("zh");
