@@ -102,7 +102,7 @@ export default function BlacklistPanel() {
               ))}
           </select>
           <span
-            className="material-symbols-outlined pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[18px] leading-none text-zinc-600"
+            className="material-symbols-outlined pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[18px]! leading-none text-zinc-600"
             aria-hidden="true"
           >
             expand_more

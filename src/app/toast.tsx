@@ -294,7 +294,7 @@ function ToastCard({
       style={{ fontFamily: "var(--font-app-sans), var(--font-google-sans), var(--font-roboto), sans-serif" }}
     >
       <span className="grid h-5 w-5 shrink-0 place-items-center" aria-hidden>
-        <span className="material-symbols-outlined text-[20px] leading-none">
+        <span className="material-symbols-outlined ms-size-20 leading-none">
           {iconName}
         </span>
       </span>
@@ -312,7 +312,7 @@ function ToastCard({
         className="grid h-8 w-8 shrink-0 place-items-center rounded-full opacity-70 hover:bg-black/5 hover:opacity-100"
         aria-label="Dismiss"
       >
-        <span className="material-symbols-outlined text-[18px] leading-none" aria-hidden>
+        <span className="material-symbols-outlined text-[18px]! leading-none" aria-hidden>
           close
         </span>
       </button>

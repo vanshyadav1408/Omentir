@@ -223,7 +223,7 @@ export default function ActionsDashboard({ items, serverNow, timezone }: { items
             </option>
           ))}
         </select>
-        <span className="material-symbols-outlined pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-[16px] text-zinc-500" aria-hidden="true">
+        <span className="material-symbols-outlined pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 ms-size-16 text-zinc-500" aria-hidden="true">
           arrow_drop_down
         </span>
       </span>
@@ -334,7 +334,7 @@ export default function ActionsDashboard({ items, serverNow, timezone }: { items
                           )}
                         </div>
                       )}
-                      <span className="material-symbols-outlined text-[18px] text-zinc-300">chevron_right</span>
+                      <span className="material-symbols-outlined text-[18px]! text-zinc-300">chevron_right</span>
                     </button>
                   </Fragment>
                 );

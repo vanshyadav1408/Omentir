@@ -119,7 +119,7 @@ export default function SignOutButton({ localMode = false }: { localMode?: boole
           }}
           className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full border border-[var(--md-sys-color-error)] bg-transparent px-4 text-sm font-semibold text-[var(--md-sys-color-error)] transition hover:bg-[var(--md-sys-color-error-container)] hover:text-[var(--md-sys-color-on-error-container)]"
         >
-          <span className="material-symbols-outlined text-[18px] leading-none" aria-hidden="true">
+          <span className="material-symbols-outlined text-[18px]! leading-none" aria-hidden="true">
             logout
           </span>
           Sign out

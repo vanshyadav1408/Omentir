@@ -127,7 +127,7 @@ export default async function AgentPage(props: {
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden md:mr-0.5 md:pb-3">
       <AgentStartedToast />
       <header className="app-x shrink-0 pt-5 md:pt-6">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
               <h1 className="min-w-0 break-words text-2xl font-semibold leading-none tracking-tight text-[var(--md-sys-color-on-surface)]">

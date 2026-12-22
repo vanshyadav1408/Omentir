@@ -36,7 +36,7 @@ function StatusMark({ done, step }: { done: boolean; step: number }) {
       aria-hidden
     >
       {done ? (
-        <span className="material-symbols-outlined text-[18px] leading-none">check</span>
+        <span className="material-symbols-outlined text-[18px]! leading-none">check</span>
       ) : (
         step
       )}

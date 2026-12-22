@@ -389,7 +389,7 @@ export default function AgentsView({
   );
 
   const dropdownArrow = (
-    <span className="material-symbols-outlined pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-[16px] text-zinc-500" aria-hidden="true">
+    <span className="material-symbols-outlined pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 ms-size-16 text-zinc-500" aria-hidden="true">
       arrow_drop_down
     </span>
   );
@@ -529,7 +529,7 @@ export default function AgentsView({
                   }`}
                 >
                   {/* Card header */}
-                  <div className="flex items-center justify-between gap-3 md:items-start">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <h2
                         style={{ fontFamily: "var(--font-varta)" }}
@@ -540,7 +540,7 @@ export default function AgentsView({
                       <AgentStatusPill status={displayStatus} />
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2 self-center md:self-auto">
+                    <div className="flex shrink-0 items-center gap-2">
                       <button
                         type="button"
                         aria-label={isActive ? "Pause agent" : "Resume agent"}
@@ -598,7 +598,7 @@ export default function AgentsView({
                     return (
                       <p className="mt-3 flex items-start gap-2 text-[13px] leading-5 text-zinc-700">
                         <span
-                          className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[line.tone]}`}
+                          className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[line.tone]}`}
                           aria-hidden="true"
                         />
                         <span className="min-w-0">

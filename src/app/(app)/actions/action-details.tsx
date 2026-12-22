@@ -412,7 +412,7 @@ function ActionMessage({ action, disabled, onSaved }: { action: ScheduledAction;
           disabled={disabled}
           className="mt-2 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <span className="material-symbols-outlined text-[14px]">edit</span>Edit message
+          <span className="material-symbols-outlined text-[14px]!">edit</span>Edit message
         </button>
       ) : null}
     </>
@@ -549,7 +549,7 @@ export function ActionDetails({ action, siblings, onSelectSibling, timeZone, pen
                 <div className="mt-3 flex gap-2"><button type="button" onClick={onRun} disabled={pending} className="dark-keep-brand h-8 rounded-md bg-[#ba3871] px-3 text-xs font-semibold text-white disabled:opacity-60">{pending ? "Sending…" : "Yes, send now"}</button><button type="button" onClick={onCancel} disabled={pending} className="h-8 rounded-md border border-zinc-200 bg-white px-3 text-xs font-semibold text-zinc-700">Cancel</button></div>
               </div>
             ) : (
-              <button type="button" onClick={onConfirm} disabled={!action.canRunNow || pending} className={`dark-keep-brand mt-3 flex h-9 items-center justify-center gap-2 rounded-lg bg-[#ba3871] text-[13px] font-semibold text-white transition hover:bg-[#a92f65] disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500 ${inline ? "min-w-[10rem] px-3" : "w-full"}`}><span className="material-symbols-outlined text-[16px]">send</span>{action.kind === "connection" ? "Send connection now" : action.isReply ? "Send reply now" : "Send message now"}</button>
+              <button type="button" onClick={onConfirm} disabled={!action.canRunNow || pending} className={`dark-keep-brand mt-3 flex h-9 items-center justify-center gap-2 rounded-lg bg-[#ba3871] text-[13px] font-semibold text-white transition hover:bg-[#a92f65] disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500 ${inline ? "min-w-[10rem] px-3" : "w-full"}`}><span className="material-symbols-outlined ms-size-16">send</span>{action.kind === "connection" ? "Send connection now" : action.isReply ? "Send reply now" : "Send message now"}</button>
             )}
           </OutreachSection>
         </div>

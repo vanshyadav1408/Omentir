@@ -37,7 +37,7 @@ export function ContentReveal({
 function OutreachCardSkeleton() {
   return (
     <li className="m3-card m3-card-elevated m3-card-lg min-w-0 p-3.5 sm:p-[18px]">
-      <div className="flex items-center justify-between gap-3 md:items-start">
+      <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <Skeleton className="h-5 w-56 max-w-full" />
           <Skeleton className="h-5 w-16 rounded-full" />
@@ -501,7 +501,7 @@ export function OverviewPageSkeleton() {
             className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--google-primary-container)] text-[var(--site-primary-hover)]"
             aria-hidden="true"
           >
-            <span className="material-symbols-outlined text-[20px]">smart_toy</span>
+            <span className="material-symbols-outlined ms-size-20">smart_toy</span>
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">Connect an assistant</p>
@@ -565,7 +565,7 @@ export function LeadsPageSkeleton() {
           <div className="flex shrink-0 items-center rounded-t-lg border border-zinc-200 border-b-transparent bg-white text-zinc-950">
             {/* A button, as in the view: the app's button density rules set its height. */}
             <button type="button" tabIndex={-1} className="py-2 pl-3.5 pr-3.5 text-[13px] font-semibold">
-              <span className="block max-w-[220px] translate-y-px truncate whitespace-nowrap">All contacts</span>
+              <span className="block max-w-[220px] truncate whitespace-nowrap">All contacts</span>
             </button>
           </div>
           {[0, 1].map((item) => (
@@ -805,7 +805,7 @@ export function AgentSetupPageSkeleton({
             Cancel
           </Link>
           <button type="button" tabIndex={-1} style={{ fontFamily: "var(--font-varta)" }} className={SETUP_BUTTON_CLASS}>
-            <span className="translate-y-px leading-none">Continue</span>
+            <span className="leading-none">Continue</span>
           </button>
         </div>
       </div>
@@ -854,7 +854,7 @@ export function AgentSetupPageSkeleton({
                   style={{ fontFamily: "var(--font-varta)" }}
                   className="m3-btn m3-btn-outlined h-8 shrink-0 self-start sm:self-center"
                 >
-                  <span className="translate-y-px">Fill with AI</span>
+                  Fill with AI
                 </button>
               </div>
               {SETUP_FIELDS.map(([label, placeholder]) => (
@@ -886,7 +886,7 @@ export function AgentSetupPageSkeleton({
           )}
           <div className="mt-8 flex items-center justify-end gap-3 border-t border-zinc-100 pt-5">
             <button type="button" tabIndex={-1} style={{ fontFamily: "var(--font-varta)" }} className={SETUP_BUTTON_CLASS}>
-              <span className="translate-y-px leading-none">Continue</span>
+              <span className="leading-none">Continue</span>
             </button>
           </div>
         </section>
@@ -1022,7 +1022,7 @@ export function AgentPageSkeleton() {
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden md:mr-0.5 md:pb-3">
       <div className="app-x shrink-0 pt-5 md:pt-6">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
               <Skeleton className="h-6 w-64 max-w-full" />

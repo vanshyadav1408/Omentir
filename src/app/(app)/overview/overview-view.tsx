@@ -430,7 +430,7 @@ export default function OverviewView({
             className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--google-primary-container)] text-[var(--site-primary-hover)]"
             aria-hidden="true"
           >
-            <span className="material-symbols-outlined text-[20px]">smart_toy</span>
+            <span className="material-symbols-outlined ms-size-20">smart_toy</span>
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">

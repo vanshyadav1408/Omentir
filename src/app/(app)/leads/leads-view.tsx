@@ -55,7 +55,7 @@ function LinkedInProfileLink({ href }: { href: string }) {
       rel="noopener noreferrer"
       aria-label="Open LinkedIn profile"
       onClick={(event) => event.stopPropagation()}
-      className="inline-grid h-[10px] w-[10px] shrink-0 -translate-y-[2px] place-items-center rounded-[2px] transition-opacity hover:opacity-80"
+      className="inline-grid h-[10px] w-[10px] shrink-0 place-items-center rounded-[2px] transition-opacity hover:opacity-80"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/linkedin-in-mark.svg" alt="" className="h-full w-full object-contain" />
@@ -86,7 +86,7 @@ function LeadContact({ lead }: { lead: LeadPreview }) {
         initialsClassName="text-[12px] font-semibold text-white"
       />
       <div className="min-w-0">
-        <div className="flex min-w-0 items-end gap-0.5">
+        <div className="flex min-w-0 items-center gap-0.5">
           {lead.linkedInUrl ? (
             <a
               href={lead.linkedInUrl}
@@ -644,7 +644,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                   title={item.name}
                   className={`cursor-pointer py-2 pl-3.5 text-[13px] ${active ? "font-semibold" : "font-medium"} ${item.id === ALL_CONTACTS_TAB ? "pr-3.5" : "pr-1"}`}
                 >
-                  <span className="block max-w-[220px] translate-y-px truncate whitespace-nowrap">{item.name}</span>
+                  <span className="block max-w-[220px] truncate whitespace-nowrap">{item.name}</span>
                 </button>
                 {item.id !== ALL_CONTACTS_TAB ? (
                   <div className="group/dots relative mr-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">

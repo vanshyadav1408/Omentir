@@ -377,7 +377,7 @@ export default function ProductView({
             style={{ fontFamily: "var(--font-varta)" }}
             className="pointer-events-auto m3-btn m3-btn-filled h-8 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <span className="translate-y-px">{pending ? "Saving..." : "Save"}</span>
+            {pending ? "Saving..." : "Save"}
           </button>
         </div>
       </MobileHeaderPortal>

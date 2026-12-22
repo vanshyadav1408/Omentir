@@ -220,7 +220,7 @@ function CopyButton({ value }: { value: string }) {
       aria-label="Copy to clipboard"
       className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-md text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
     >
-      <span className="material-symbols-outlined text-[16px] leading-none" aria-hidden="true">
+      <span className="material-symbols-outlined ms-size-16 leading-none" aria-hidden="true">
         {copied ? "check" : "content_copy"}
       </span>
     </button>
@@ -243,7 +243,7 @@ function CodeBlock({ code }: { code: string }) {
         aria-label="Copy to clipboard"
         className="absolute right-1.5 top-1.5 grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-md text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
       >
-        <span className="material-symbols-outlined text-[15px] leading-none" aria-hidden="true">
+        <span className="material-symbols-outlined text-[15px]! leading-none" aria-hidden="true">
           {copied ? "check" : "content_copy"}
         </span>
       </button>
@@ -362,7 +362,7 @@ export default function ApiKeysView({
                                 className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-zinc-100 text-zinc-700"
                                 aria-hidden="true"
                               >
-                                <span className="material-symbols-outlined text-[18px] leading-none">smart_toy</span>
+                                <span className="material-symbols-outlined text-[18px]! leading-none">smart_toy</span>
                               </span>
                               <div className="min-w-0">
                                 <div
@@ -390,7 +390,7 @@ export default function ApiKeysView({
                               disabled={pending}
                               className="flex h-9 cursor-pointer items-center justify-center rounded-md border border-red-200 bg-white px-3 text-[13px] font-semibold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                             >
-                              <span className="translate-y-px">Disconnect</span>
+                              Disconnect
                             </button>
                           </div>
                         ))}
@@ -427,7 +427,7 @@ export default function ApiKeysView({
                     ))}
                   </select>
                   <span
-                    className="material-symbols-outlined pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[18px] leading-none text-zinc-600"
+                    className="material-symbols-outlined pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[18px]! leading-none text-zinc-600"
                     aria-hidden="true"
                   >
                     expand_more
@@ -439,7 +439,7 @@ export default function ApiKeysView({
                     <div key={method.title} className="rounded-md border border-zinc-200 bg-white p-4">
                       <div className="flex items-center gap-2">
                         <span
-                          className="material-symbols-outlined -translate-y-[1.5px] text-[18px] leading-none text-[#ba3871]"
+                          className="material-symbols-outlined text-[18px]! leading-none text-[#ba3871]"
                           aria-hidden="true"
                         >
                           {method.icon}
@@ -457,7 +457,7 @@ export default function ApiKeysView({
                       <ol className="mt-3 space-y-2.5">
                         {method.steps.map((step, index) => (
                           <li key={index} className="flex gap-2.5">
-                            <span className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-zinc-100 text-[11px] font-semibold text-zinc-700">
+                            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-zinc-100 text-[11px] font-semibold text-zinc-700">
                               {index + 1}
                             </span>
                             <div className="min-w-0 flex-1">
@@ -480,7 +480,7 @@ export default function ApiKeysView({
                           <ul className="mt-1.5 space-y-1.5">
                             {method.troubleshooting.map((item) => (
                               <li key={item} className="flex gap-2 text-[13px] font-medium leading-relaxed text-zinc-700">
-                                <span className="material-symbols-outlined ms-size-16 mt-[1.5px] shrink-0 self-start text-zinc-500" aria-hidden="true">
+                                <span className="material-symbols-outlined ms-size-16 mt-px shrink-0 self-start text-zinc-500" aria-hidden="true">
                                   help
                                 </span>
                                 <span>{item}</span>
@@ -562,7 +562,7 @@ export default function ApiKeysView({
                       href={doc.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="group flex items-start justify-between gap-3 rounded-md border border-zinc-200 bg-white p-4 transition-colors hover:border-zinc-400"
+                      className="group flex items-center justify-between gap-3 rounded-md border border-zinc-200 bg-white p-4 transition-colors hover:border-zinc-400"
                     >
                       <div className="min-w-0">
                         <div
@@ -576,7 +576,7 @@ export default function ApiKeysView({
                         </div>
                       </div>
                       <span
-                        className="material-symbols-outlined shrink-0 text-[16px] leading-none text-zinc-500 transition-colors group-hover:text-zinc-900"
+                        className="material-symbols-outlined shrink-0 ms-size-16 leading-none text-zinc-500 transition-colors group-hover:text-zinc-900"
                         aria-hidden="true"
                       >
                         open_in_new

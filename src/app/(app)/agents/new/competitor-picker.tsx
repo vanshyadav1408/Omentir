@@ -70,7 +70,7 @@ export default function CompetitorPicker({
             style={{ fontFamily: "var(--font-varta)" }}
             className="m3-btn m3-btn-outlined h-8 shrink-0 self-start sm:self-center"
           >
-            <span className="translate-y-px">{competitors.length ? "Find more" : "Search again"}</span>
+            {competitors.length ? "Find more" : "Search again"}
           </button>
         ) : null}
       </div>
@@ -174,7 +174,7 @@ export default function CompetitorPicker({
             type="button"
             onClick={addLink}
             disabled={!link.trim()}
-            className="m3-btn m3-btn-outlined shrink-0 px-4 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+            className="m3-btn m3-btn-outlined m3-btn-field shrink-0 disabled:cursor-not-allowed disabled:opacity-60"
           >
             Add
           </button>

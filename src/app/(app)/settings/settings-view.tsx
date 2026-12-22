@@ -322,7 +322,7 @@ function SearchableSelectField({
               {value || placeholder || "Select"}
             </span>
             <span
-              className={`material-symbols-outlined text-[20px] font-light leading-none text-[var(--md-sys-color-on-surface-variant)] transition-transform ${
+              className={`material-symbols-outlined ms-size-20 font-light leading-none text-[var(--md-sys-color-on-surface-variant)] transition-transform ${
                 open ? "rotate-180" : ""
               }`}
               aria-hidden="true"
@@ -347,10 +347,10 @@ function SearchableSelectField({
                   <button
                     type="button"
                     onClick={() => setSearch("")}
-                    className="grid h-10 w-10 place-items-center text-[var(--md-sys-color-on-surface-variant)]"
+                    className="grid h-full w-7 place-items-center text-[var(--md-sys-color-on-surface-variant)]"
                     aria-label="Clear search"
                   >
-                    <span className="material-symbols-outlined text-[16px] font-light" aria-hidden="true">
+                    <span className="material-symbols-outlined ms-size-16 font-light" aria-hidden="true">
                       close
                     </span>
                   </button>
@@ -615,7 +615,7 @@ export default function SettingsView({
             style={{ fontFamily: "var(--font-varta)" }}
             className="pointer-events-auto m3-btn m3-btn-filled h-8 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <span className="translate-y-px">{pending ? "Saving..." : "Save"}</span>
+            {pending ? "Saving..." : "Save"}
           </button>
         </div>
       </MobileHeaderPortal>

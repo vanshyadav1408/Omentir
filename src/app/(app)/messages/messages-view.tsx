@@ -266,7 +266,7 @@ function LinkedInProfileLink({
       target="_blank"
       rel="noreferrer"
       aria-label="Open LinkedIn profile"
-      className={`${cls} inline-grid shrink-0 -translate-y-[2px] place-items-center rounded-sm transition-opacity hover:opacity-80`}
+      className={`${cls} inline-grid shrink-0 place-items-center rounded-sm transition-opacity hover:opacity-80`}
       onClick={(event) => event.stopPropagation()}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -302,6 +302,14 @@ function attachmentSrc(messageId: string, attachment: LinkedInInboxAttachment, a
   const params = new URLSearchParams({ messageId, attachmentId: attachment.id, accountId });
   if (attachment.name) params.set("name", attachment.name);
   return `/api/agent/v1/linkedin-chat-attachment?${params}`;
+}
+
+function PaperclipIcon({ className }: { className: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+    </svg>
+  );
 }
 
 // A message as LinkedIn shows it: InMail subject, text, photos and files,
@@ -352,7 +360,7 @@ function MessageContent({ message, accountId }: { message: DisplayMessage; accou
             rel="noreferrer"
             className="mt-1 flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[12px] font-medium text-zinc-800 hover:bg-zinc-100"
           >
-            <span className="material-symbols-outlined text-[16px] leading-none">attach_file</span>
+            <PaperclipIcon className="h-4 w-4 shrink-0" />
             <span className="truncate">{label}</span>
           </a>
         );
@@ -956,7 +964,7 @@ export default function MessagesView({
                         aria-label="Back to inbox"
                         className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-700 transition hover:bg-zinc-100 lg:hidden"
                       >
-                        <span className="material-symbols-outlined text-[20px] leading-none">arrow_back</span>
+                        <span className="material-symbols-outlined ms-size-20 leading-none">arrow_back</span>
                       </button>
                       <Avatar
                         name={selected.profileName}
@@ -1208,17 +1216,7 @@ function Composer({
               key={`${file.name}-${index}`}
               className="flex items-center gap-1.5 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 text-[11px] font-medium text-zinc-700"
             >
-              <svg
-                className="h-3 w-3 shrink-0 text-zinc-600"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-              </svg>
+              <PaperclipIcon className="h-3 w-3 shrink-0 text-zinc-600" />
               <span className="max-w-40 truncate">{file.name}</span>
               <button
                 type="button"
@@ -1266,17 +1264,7 @@ function Composer({
             aria-label="Attach file"
             className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <svg
-              className="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-            </svg>
+            <PaperclipIcon className="h-4 w-4" />
           </button>
         ) : null}
         <textarea

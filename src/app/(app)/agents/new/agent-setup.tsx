@@ -541,7 +541,7 @@ function CompanyInfoCard({
           >
             edit
           </span>
-          <span className="translate-y-[1px] leading-none">Edit</span>
+          <span className="leading-none">Edit</span>
         </button>
       </div>
       <div className="flex items-start gap-3 bg-[#fff5f6] px-4 py-3.5">
@@ -686,21 +686,21 @@ function CompanyEditModal({
 
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
           <div className="grid gap-1.5">
-            <div className="flex flex-row items-start gap-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2">
               <TextField
-                className="min-w-0 flex-1"
+                className="row-span-3 grid! grid-rows-subgrid"
                 label="Website"
                 value={values.websiteUrl || ""}
                 onChange={(event) => setValues.setWebsiteUrl(event.target.value)}
                 placeholder="acme.com"
                 error={analyzeError || undefined}
               />
-              {/* mt-2 = outlined field top pad so button lines up with the 40px shell */}
+              {/* Share the input row so validation errors stay below both controls. */}
               <button
                 type="button"
                 onClick={onAnalyze}
                 disabled={isWorking || !values.websiteUrl.trim()}
-                className="m3-btn m3-btn-filled mt-2 h-10 shrink-0 px-4 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                className="m3-btn m3-btn-filled m3-btn-field col-start-2 row-start-2 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {analyzing ? "Analysing..." : "AI Analyse"}
               </button>
@@ -1431,7 +1431,7 @@ export default function AgentSetup({
               style={{ fontFamily: "var(--font-varta)" }}
               className="m3-btn m3-btn-outlined h-8 shrink-0 self-start disabled:cursor-not-allowed disabled:opacity-60 sm:self-center"
             >
-              <span className="translate-y-px">{drafting ? "Filling..." : "Fill with AI"}</span>
+              {drafting ? "Filling..." : "Fill with AI"}
             </button>
           </div>
           <MultiValueField label="Target job titles" name="titles" values={titles} setValues={setTitles} placeholder="e.g. Sales Manager" suggestions={TITLE_SUGGESTIONS} />
@@ -1952,7 +1952,7 @@ export default function AgentSetup({
                   type="button"
                   onClick={() => setCampaignGoal(option.id)}
                   className={
-                    "flex items-start gap-3 rounded-md border px-4 py-3.5 text-left transition " +
+                    "flex items-center gap-3 rounded-md border px-4 py-3.5 text-left transition " +
                     (active
                       ? "border-[#e85e6b] bg-[#fff5f6]"
                       : "border-zinc-200 bg-white hover:bg-zinc-50")
@@ -1960,7 +1960,7 @@ export default function AgentSetup({
                 >
                   <span
                     className={
-                      "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 transition " +
+                      "grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 transition " +
                       (active ? "border-[#e85e6b]" : "border-zinc-300")
                     }
                   >
@@ -1969,7 +1969,7 @@ export default function AgentSetup({
                   <span className="min-w-0 flex-1">
                     <span
                       style={{ fontFamily: "var(--font-varta)" }}
-                      className="block text-[14px] font-semibold text-zinc-950"
+                      className="block text-[14px] font-semibold leading-5 text-zinc-950"
                     >
                       {option.title}
                     </span>
@@ -1988,7 +1988,7 @@ export default function AgentSetup({
           >
             Invitation note
           </div>
-          <div className="mt-4 flex items-start justify-between gap-4">
+          <div className="mt-4 flex items-center justify-between gap-4">
             <div className="min-w-0">
               <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">
                 Add an AI-written note to each invite
@@ -2003,9 +2003,9 @@ export default function AgentSetup({
               aria-checked={aiConnectionNote}
               aria-label="Add an AI-written note to each invite"
               onClick={() => setAiConnectionNote((value) => !value)}
-              className={"relative mt-0.5 h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors " + (aiConnectionNote ? "bg-[#e85e6b]" : "bg-zinc-300")}
+              className={"relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors " + (aiConnectionNote ? "bg-[#e85e6b]" : "bg-zinc-300")}
             >
-              <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all " + (aiConnectionNote ? "left-4" : "left-0.5")} />
+              <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all " + (aiConnectionNote ? "left-4.5" : "left-0.5")} />
             </button>
           </div>
         </div>
@@ -2046,7 +2046,7 @@ export default function AgentSetup({
                   type="button"
                   onClick={() => setReplyHandling(option.id)}
                   className={
-                    "flex items-start gap-3 rounded-md border px-4 py-3.5 text-left transition " +
+                    "flex items-center gap-3 rounded-md border px-4 py-3.5 text-left transition " +
                     (active
                       ? "border-[#e85e6b] bg-[#fff5f6]"
                       : "border-zinc-200 bg-white hover:bg-zinc-50")
@@ -2054,14 +2054,14 @@ export default function AgentSetup({
                 >
                   <span
                     className={
-                      "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 transition " +
+                      "grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 transition " +
                       (active ? "border-[#e85e6b]" : "border-zinc-300")
                     }
                   >
                     {active ? <span className="h-2.5 w-2.5 rounded-full bg-[#e85e6b]" /> : null}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 leading-5">
                       <span
                         style={{ fontFamily: "var(--font-varta)" }}
                         className="text-[14px] font-semibold text-zinc-950"
@@ -2158,11 +2158,11 @@ export default function AgentSetup({
         <button
           type="button"
           onClick={() => setSkipExistingConnections((v) => !v)}
-          className="flex w-full items-start gap-3 rounded-md border border-zinc-200 bg-white p-4 text-left transition hover:bg-zinc-50"
+          className="flex w-full items-center gap-3 rounded-md border border-zinc-200 bg-white p-4 text-left transition hover:bg-zinc-50"
         >
           <span
             className={
-              "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md transition " +
+              "grid h-5 w-5 shrink-0 place-items-center rounded-md transition " +
               (skipExistingConnections ? "bg-[#ffe8ea] text-[#e85e6b]" : "border border-zinc-300 bg-white")
             }
           >
@@ -2183,7 +2183,7 @@ export default function AgentSetup({
           <span className="min-w-0 flex-1">
             <span
               style={{ fontFamily: "var(--font-varta)" }}
-              className="block text-[14px] font-semibold text-zinc-950"
+              className="block text-[14px] font-semibold leading-5 text-zinc-950"
             >
               Skip people you&apos;re already connected with
             </span>
@@ -2241,14 +2241,14 @@ export default function AgentSetup({
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-zinc-900 bg-white px-3 text-[12px] font-semibold leading-none text-zinc-700"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-[#e85e6b]" />
-              <span className="translate-y-px">{enabledActions.length} steps</span>
+              {enabledActions.length} steps
             </span>
             <span
               style={{ fontFamily: "var(--font-varta)" }}
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-zinc-900 bg-white px-3 text-[12px] font-semibold leading-none text-zinc-700"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-zinc-300" />
-              <span className="translate-y-px">0 leads</span>
+              0 leads
             </span>
           </div>
         </div>
@@ -2275,7 +2275,7 @@ export default function AgentSetup({
                   style={{ fontFamily: "var(--font-varta)" }}
                   className="z-10 mt-1 grid h-8 w-8 place-items-center rounded-full bg-[#ffe8ea] text-[13px] font-bold text-[#e85e6b] shadow-[0_4px_12px_rgba(232,94,107,0.18)]"
                 >
-                  <span className="translate-y-px">{index + 1}</span>
+                  {index + 1}
                 </span>
 
                 <div className="flex flex-col gap-2">
@@ -2288,7 +2288,7 @@ export default function AgentSetup({
                         <svg className="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                           <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
                         </svg>
-                        <span className="translate-y-[1px] leading-none">
+                        <span className="leading-none">
                           {action.waitValue} {action.waitValue === 1 ? action.waitUnit.slice(0, -1) : action.waitUnit} after
                         </span>
                       </div>
@@ -2338,7 +2338,7 @@ export default function AgentSetup({
                   ) : null}
 
                   <div className="rounded-lg border border-zinc-200 bg-white p-4">
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-center gap-3">
                       <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-md ${isConnect ? "bg-[#ede7ff]" : "bg-[#dbeafe]"}`}>
                         <SeqIconRich kind={action.kind} colorClass={isConnect ? "text-[#7c5dff]" : "text-[#3b82f6]"} />
                       </span>
@@ -2370,9 +2370,9 @@ export default function AgentSetup({
                           <button
                             type="button"
                             onClick={() => setActions(actions.map((a) => a.id === action.id ? { ...a, includeNote: !a.includeNote } : a))}
-                            className={`relative h-5 w-9 cursor-pointer rounded-full transition-colors ${action.includeNote ? "bg-[#7c5dff]" : "bg-zinc-300"}`}
+                            className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${action.includeNote ? "bg-[#7c5dff]" : "bg-zinc-300"}`}
                           >
-                            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${action.includeNote ? "left-4" : "left-0.5"}`} />
+                            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${action.includeNote ? "left-4.5" : "left-0.5"}`} />
                           </button>
                         </div>
                         <p className="mt-2 text-[13px] italic font-medium text-zinc-700">
@@ -2421,7 +2421,7 @@ export default function AgentSetup({
                           <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
                           </svg>
-                          <span className="translate-y-[1px] leading-none">Edit</span>
+                          <span className="leading-none">Edit</span>
                         </button>
                       </div>
                     </div>
@@ -2477,11 +2477,11 @@ export default function AgentSetup({
         <button
           type="button"
           onClick={() => setNotifyOnReply((value) => !value)}
-          className="flex w-full items-start gap-3 rounded-md border border-zinc-200 bg-white p-4 text-left transition hover:bg-zinc-50"
+          className="flex w-full items-center gap-3 rounded-md border border-zinc-200 bg-white p-4 text-left transition hover:bg-zinc-50"
         >
           <span
             className={
-              "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md transition " +
+              "grid h-5 w-5 shrink-0 place-items-center rounded-md transition " +
               (notifyOnReply ? "bg-[#ffe8ea] text-[#e85e6b]" : "border border-zinc-300 bg-white")
             }
           >
@@ -2502,7 +2502,7 @@ export default function AgentSetup({
           <span className="min-w-0 flex-1">
             <span
               style={{ fontFamily: "var(--font-varta)" }}
-              className="block text-[14px] font-semibold text-zinc-950"
+              className="block text-[14px] font-semibold leading-5 text-zinc-950"
             >
               Email me when a lead replies
             </span>
@@ -2550,9 +2550,9 @@ export default function AgentSetup({
                     <button
                       type="button"
                       onClick={() => setEditStepIncludeNote((v) => !v)}
-                      className={"relative h-5 w-9 cursor-pointer rounded-full " + (editStepIncludeNote ? "bg-[#e85e6b]" : "bg-zinc-300")}
+                      className={"relative h-5 w-9 shrink-0 cursor-pointer rounded-full " + (editStepIncludeNote ? "bg-[#e85e6b]" : "bg-zinc-300")}
                     >
-                      <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white transition " + (editStepIncludeNote ? "left-4" : "left-0.5")} />
+                      <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white transition " + (editStepIncludeNote ? "left-4.5" : "left-0.5")} />
                     </button>
                   </div>
                 ) : null}
@@ -2578,7 +2578,7 @@ export default function AgentSetup({
                           style={{ fontFamily: "var(--font-varta)" }}
                           className="inline-flex h-7 cursor-pointer items-center justify-center rounded-full border border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 shadow-sm hover:bg-zinc-100"
                         >
-                          <span className="translate-y-[1px] leading-none">
+                          <span className="leading-none">
                             {token.replace(/[{}]/g, "").replace("firstName", "FirstName").replace("lastName", "LastName").replace("company", "Company")}
                           </span>
                         </button>
@@ -2598,7 +2598,7 @@ export default function AgentSetup({
                             onClick={() => setEditStepVariantOn((v) => !v)}
                             className={"relative h-5 w-9 shrink-0 cursor-pointer rounded-full " + (editStepVariantOn ? "bg-[#e85e6b]" : "bg-zinc-300")}
                           >
-                            <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white transition " + (editStepVariantOn ? "left-4" : "left-0.5")} />
+                            <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white transition " + (editStepVariantOn ? "left-4.5" : "left-0.5")} />
                           </button>
                         </div>
                         {editStepVariantOn ? (
@@ -2827,7 +2827,7 @@ export default function AgentSetup({
                 style={{ fontFamily: "var(--font-varta)" }}
                 className="pointer-events-auto m3-btn m3-btn-filled h-8 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="translate-y-px leading-none">{mobileContinueLabel}</span>
+                <span className="leading-none">{mobileContinueLabel}</span>
               </button>
             </div>
           </MobileHeaderPortal>
@@ -2876,7 +2876,7 @@ export default function AgentSetup({
                 style={{ fontFamily: "var(--font-varta)" }}
                 className="m3-btn m3-btn-filled h-8 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="translate-y-px leading-none">{discovering
+                <span className="leading-none">{discovering
                   ? leadsOnly
                     ? "Launching..."
                     : "Finding leads..."
@@ -2897,7 +2897,7 @@ export default function AgentSetup({
             <LogoMark className="h-10 w-10" />
             <div
               style={{ fontFamily: "var(--font-varta)" }}
-              className="flex h-10 translate-y-px items-center gap-2 text-[28px] font-semibold leading-[40px] tracking-tight text-zinc-950"
+              className="flex h-10 items-center gap-2 text-[28px] font-semibold leading-[40px] tracking-tight text-zinc-950"
             >
               <span>Omentir</span>
               <span className="text-zinc-600">Setup</span>
@@ -2990,7 +2990,7 @@ export default function AgentSetup({
               style={{ fontFamily: "var(--font-varta)" }}
               className="m3-btn m3-btn-filled h-8 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <span className="translate-y-px leading-none">{discovering
+              <span className="leading-none">{discovering
                 ? leadsOnly
                   ? "Launching..."
                   : "Finding leads..."

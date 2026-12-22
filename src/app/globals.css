@@ -1139,17 +1139,17 @@ select:not([class*="border-0"]):not([class*="border-none"]):focus-visible {
   line-height: 20px;
 }
 
-/* Compact toolbar fields (header search) — 28px, same box as header buttons */
+/* Toolbar search fields match the 32px header buttons including borders. */
 .m3-text-field--compact {
-  --md-sys-text-field-height: 1.75rem;
+  --md-sys-text-field-height: 30px;
   --md-sys-text-field-radius: 6px;
 }
 .m3-text-field--compact .m3-text-field__shell {
-  min-height: 1.75rem;
+  min-height: 2rem;
   border-radius: 6px;
 }
 .m3-text-field--compact .m3-text-field__input {
-  height: 1.75rem;
+  height: var(--md-sys-text-field-height);
   padding: 0 8px;
   font-size: 12px;
   line-height: 16px;
@@ -2218,9 +2218,9 @@ html[data-theme="dark"] .recommended-badge {
   line-height: 1;
 }
 
-/* Center the 30px search field in the 56px app bar. */
+/* Center the search field in the 56px app bar. */
 .m3-mobile-header-action {
-  top: 13px;
+  top: 12px;
 }
 @media (min-width: 768px) {
   .m3-mobile-header-action {
@@ -6832,7 +6832,8 @@ html:has(.dashboard-shell) .m3-dialog-btn {
 
 .dashboard-shell .app-seg {
   display: inline-flex;
-  align-items: center;
+  height: 2rem;
+  align-items: stretch;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--google-border);
@@ -6841,7 +6842,7 @@ html:has(.dashboard-shell) .m3-dialog-btn {
 }
 
 .dashboard-shell main .app-seg button {
-  height: 1.75rem;
+  height: 100%;
   padding: 0 0.5rem;
   border: 0;
   border-radius: 8px;

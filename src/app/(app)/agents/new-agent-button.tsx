@@ -73,16 +73,16 @@ export default function NewAgentButton({
                 <Link
                   href="/agents/new?mode=steal"
                   onClick={() => setOpen(false)}
-                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:items-start md:py-3.5"
+                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:py-3.5"
                 >
                   <span
-                    className="material-symbols-outlined shrink-0 text-xl font-light leading-none text-[#ba3871] md:mt-0.5"
+                    className="material-symbols-outlined shrink-0 ms-size-20 leading-none text-[#ba3871]"
                     aria-hidden="true"
                   >
                     group
                   </span>
                   <span className="min-w-0">
-                    <span className="flex items-center gap-2 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
                       Steal Customers
                       <span className="inline-flex h-4 items-center rounded-[3px] border border-[#ba3871] bg-[rgba(186,56,113,0.08)] px-1.5 text-[9px] font-bold uppercase leading-none tracking-wide text-[#ba3871]">
                         Alpha
@@ -97,10 +97,10 @@ export default function NewAgentButton({
                 <Link
                   href="/agents/new?mode=leads"
                   onClick={() => setOpen(false)}
-                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:items-start md:py-3.5"
+                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:py-3.5"
                 >
                   <span
-                    className="material-symbols-outlined shrink-0 text-xl font-light leading-none text-[#ba3871] md:mt-0.5"
+                    className="material-symbols-outlined shrink-0 ms-size-20 leading-none text-[#ba3871]"
                     aria-hidden="true"
                   >
                     person_search
@@ -118,16 +118,16 @@ export default function NewAgentButton({
                 <Link
                   href="/agents/new"
                   onClick={() => setOpen(false)}
-                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:items-start md:py-3.5"
+                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:py-3.5"
                 >
                   <span
-                    className="material-symbols-outlined shrink-0 text-xl font-light leading-none text-[#ba3871] md:mt-0.5"
+                    className="material-symbols-outlined shrink-0 ms-size-20 leading-none text-[#ba3871]"
                     aria-hidden="true"
                   >
                     send
                   </span>
                   <span className="min-w-0">
-                    <span className="flex items-center gap-2 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
                       Leads + outreach
                       <span className="recommended-badge">Recommended</span>
                     </span>
@@ -140,10 +140,10 @@ export default function NewAgentButton({
                 <Link
                   href="/agents/new?mode=outreach"
                   onClick={() => setOpen(false)}
-                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:items-start md:py-3.5"
+                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:py-3.5"
                 >
                   <span
-                    className="material-symbols-outlined shrink-0 text-xl font-light leading-none text-[#ba3871] md:mt-0.5"
+                    className="material-symbols-outlined shrink-0 ms-size-20 leading-none text-[#ba3871]"
                     aria-hidden="true"
                   >
                     upload_file
