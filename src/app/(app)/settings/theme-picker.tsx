@@ -64,8 +64,8 @@ export default function ThemePicker() {
     void transition.ready.then(() => {
       const origin = `${x}px ${y}px`;
       document.documentElement.animate(
-        { opacity: [1, 1], "--theme-origin": [origin, origin], "--theme-radius": ["0px", `${radius + 1}px`] },
-        { duration: 480, easing: "ease", pseudoElement: "::view-transition-old(root)" },
+        { opacity: [1, 1], "--theme-origin": [origin, origin], "--theme-radius": ["0px", `${radius + 48}px`] },
+        { duration: 450, easing: "ease-in-out", pseudoElement: "::view-transition" },
       );
     }, () => {
       // Another selection can skip this transition before it starts.

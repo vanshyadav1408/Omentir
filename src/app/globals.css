@@ -7818,7 +7818,7 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
 
 @property --theme-radius {
   syntax: "<length>";
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
 }
 
@@ -7828,12 +7828,18 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
 
 :root:active-view-transition-type(theme)::view-transition {
   pointer-events: none;
+  /* Hide the snapshot when the animated mask expires. */
+  opacity: 0;
+  /* Accent rim behind the snapshot, so the edge shows between two dark palettes. */
+  background: radial-gradient(
+    circle at var(--theme-origin),
+    transparent calc(var(--theme-radius) - 48px),
+    color-mix(in srgb, var(--site-primary) 45%, transparent) var(--theme-radius)
+  );
 }
 
 :root:active-view-transition-type(theme)::view-transition-old(root) {
   animation: none;
-  /* Hide the snapshot when the animated mask expires. */
-  opacity: 0;
   mask-image: radial-gradient(
     circle at var(--theme-origin),
     transparent var(--theme-radius),
@@ -7841,7 +7847,8 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   );
 }
 
-:root:active-view-transition-type(theme) .dashboard-shell * {
+/* Include the shell: its own background fade would blur the circle's edge. */
+:root:active-view-transition-type(theme) :is(.dashboard-shell, .dashboard-shell *) {
   transition: none !important;
 }
 
