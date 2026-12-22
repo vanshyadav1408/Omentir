@@ -185,7 +185,7 @@ function SubscriptionCard({
   detail: React.ReactNode;
   status: { label: string; cls: string };
   manageHref: string;
-  manageHint: string;
+  manageHint?: string;
   onCancel?: () => void;
 }) {
   return (
@@ -232,7 +232,9 @@ function SubscriptionCard({
             Cancel plan
           </button>
         ) : null}
-        <span className="text-[11px] font-medium text-zinc-700">{manageHint}</span>
+        {manageHint ? (
+          <span className="text-[11px] font-medium text-zinc-700">{manageHint}</span>
+        ) : null}
       </div>
     </div>
   );
@@ -1110,7 +1112,7 @@ export default function SettingsView({
                       appSumoTier
                         ? "Change tier or request a refund on AppSumo"
                         : planRenewsOnWhop
-                          ? "Upgrade or change your payment method on Whop"
+                          ? undefined
                           : "Cancel or upgrade anytime"
                     }
                     onCancel={planRenewsOnWhop && !cancelledPlan ? () => setCancelPlanOpen(true) : undefined}
@@ -1165,7 +1167,7 @@ export default function SettingsView({
                       manageHint={
                         appSumoTier
                           ? "Cancel extra seats without touching your license"
-                          : "Cancel extra seats without cancelling Pro"
+                          : undefined
                       }
                       detail={
                         <>
