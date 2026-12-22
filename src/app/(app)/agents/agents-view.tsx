@@ -378,7 +378,7 @@ export default function AgentsView({
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth="3"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -457,16 +457,12 @@ export default function AgentsView({
                 aria-label="New agent"
                 className={mobileHeaderFabClass}
               >
-                <span className="text-sm leading-none" aria-hidden="true">
-                  +
-                </span>
+                {createAgentIcon}
                 New agent
               </Link>
             ) : (
               <NewAgentButton className={mobileHeaderFabClass} aria-label="New agent">
-                <span className="text-sm leading-none" aria-hidden="true">
-                  +
-                </span>
+                {createAgentIcon}
                 New agent
               </NewAgentButton>
             )}
