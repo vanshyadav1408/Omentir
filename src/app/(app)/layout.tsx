@@ -4,6 +4,8 @@ import { after } from "next/server";
 import Sidebar from "@/app/sidebar";
 import { noIndexRobots } from "@/app/seo";
 import AppDataPrefetch from "@/app/(app)/app-data-prefetch";
+import { AppThemeShell } from "@/app/(app)/app-theme-shell";
+import { DEFAULT_APP_THEME, isAppTheme, type AppTheme } from "@/lib/app-theme";
 import { SidebarCacheScope } from "@/app/use-sidebar-resource";
 import { WorkspaceTimeZoneProvider } from "@/app/workspace-time-zone";
 import {
@@ -33,6 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // plan; plans without API access land on the page with the keys section
   // locked behind an upgrade prompt.
   let timeZone: string | undefined;
+  let theme: AppTheme = DEFAULT_APP_THEME;
   let workspaces: Array<{ id: string; name: string; faviconUrl?: string; shared?: boolean }> = [];
   let activeWorkspaceId = "";
   let canCreateWorkspace = false;
@@ -43,6 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         listSwitchableWorkspaces(userId),
       ]);
       const { workspace } = access;
+      if (isAppTheme(access.primary.ownerAppTheme)) theme = access.primary.ownerAppTheme;
       timeZone = workspace.timezone;
       activeWorkspaceId = workspace.id;
       // New workspaces are the signed-in person's own, so their own plan
@@ -76,7 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <WorkspaceTimeZoneProvider timeZone={timeZone}>
       <SidebarCacheScope userId={userId ?? ""} workspaceId={activeWorkspaceId}>
-        <div className="dashboard-shell app-compact flex h-screen max-w-full overflow-hidden overflow-x-hidden bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)]">
+        <AppThemeShell key={userId} initialTheme={theme}>
           <Sidebar
             localMode={isLocalMode()}
             showApi
@@ -96,7 +100,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               have registered their requests, and mounted here (not per page) so it
               warms the other pages once per app session rather than on every nav. */}
           <AppDataPrefetch />
-        </div>
+        </AppThemeShell>
       </SidebarCacheScope>
     </WorkspaceTimeZoneProvider>
   );

@@ -7,6 +7,7 @@ import { cookies, headers } from "next/headers";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { isAppTheme, type AppTheme } from "@/lib/app-theme";
 import { normalizeInviteWithdrawAfterDays } from "@/lib/linkedin-health";
 import { buildCampaignSteps } from "@/lib/server/campaign-sequence";
 import {
@@ -44,6 +45,7 @@ import {
   setSendWindowForGroup,
   updateAgent,
   updateCampaign,
+  updateOwnerAppTheme,
   updateWorkspaceIdentity,
   updateWorkspaceOnboarding,
   updateWorkspaceNotificationEmail,
@@ -1033,6 +1035,16 @@ async function saveSettingsActionImpl(formData: FormData) {
 
 export async function saveSettingsAction(...args: Parameters<typeof saveSettingsActionImpl>) {
   return withActionErrors(() => saveSettingsActionImpl(...args));
+}
+
+export async function saveAppThemeAction(theme: AppTheme) {
+  return withActionErrors(async () => {
+    const { userId } = await auth();
+    if (!userId) throw new Error("Unauthorized");
+    if (!isAppTheme(theme)) throw new Error("Choose a valid color theme.");
+    // The active workspace can belong to someone else.
+    await updateOwnerAppTheme(userId, theme);
+  });
 }
 
 // Saved on its own, the moment the switch is flipped: turning outreach off

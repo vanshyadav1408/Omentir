@@ -690,6 +690,7 @@ export function SettingsPageSkeleton() {
   return (
     <FormPageSkeleton title="Settings" action="Save settings" tabs={[
         "Profile",
+        "Appearance",
         "Automations",
         "Connected Accounts",
         "Notifications",

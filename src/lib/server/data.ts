@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { hashAgentApiToken } from "@/lib/agent-api-token";
+import type { AppTheme } from "@/lib/app-theme";
 import { planHasApiAccess } from "@/lib/plan-limits";
 import { isValidTimeZone } from "@/lib/time-zone";
 import { getDb, nowIso, cleanId, normalizeLinkedInProfileUrl } from "./firebase";
@@ -851,6 +852,13 @@ export async function updateWorkspaceNotificationEmail(workspaceId: string, emai
     },
     { merge: true },
   );
+}
+
+export async function updateOwnerAppTheme(userId: string, theme: AppTheme) {
+  await collection<Workspace>("workspaces").doc(userId).update({
+    ownerAppTheme: theme,
+    updatedAt: nowIso(),
+  });
 }
 
 export async function updateWorkspaceOwnerImage(workspaceId: string, imageUrl: string) {

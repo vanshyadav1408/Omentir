@@ -1,3 +1,5 @@
+import type { AppTheme } from "@/lib/app-theme";
+
 export type WorkspaceSettings = {
   dailyInviteLimit: number;
   dailyMessageLimit: number;
@@ -68,6 +70,8 @@ export type Workspace = {
   timezone?: string;
   // Self-hosted only. Hosted profile photos live on the Clerk user.
   ownerImageUrl?: string;
+  // Personal preference, read from the signed-in user's original workspace.
+  ownerAppTheme?: AppTheme;
   billing?: WorkspaceBilling;
   onboarding?: WorkspaceOnboarding;
   createdAt: string;

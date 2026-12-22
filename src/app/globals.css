@@ -7800,9 +7800,14 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   border-radius: 16px !important;
 }
 
-/* Stats lives outside the app shell. Both use the app palette, including portals. */
-:root:has(.dashboard-shell, .stats-root) {
+/* Stats uses the default palette. App themes sit on :root so dialogs and
+   mobile actions portaled to body inherit the same colors as the shell. */
+:root:has(.dashboard-shell, .stats-root),
+[data-theme-preview="midnight"] {
   --site-bg: #090f1c;
+  --app-panel-bg: #0e1626;
+  --app-panel-glow: rgb(40 84 149 / 0.15);
+  --app-panel-rim: rgb(160 191 240 / 0.09);
   --site-card: #141e31;
   --site-card-2: #1a2840;
   --site-card-3: #22324c;
@@ -7819,6 +7824,89 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   --md-sys-color-field-outline-hover: #4b5b76;
 }
 
+[data-theme-preview="midnight"] {
+  --site-primary: #7aa7ff;
+  --site-text: #edf2fa;
+}
+
+:root:has(.dashboard-shell[data-app-theme="graphite"]),
+[data-theme-preview="graphite"] {
+  --site-bg: #09090b;
+  --site-card: #1c1c20;
+  --site-primary: #e0e0e6;
+}
+
+:root:has(.dashboard-shell[data-app-theme="violet"]),
+[data-theme-preview="violet"] {
+  --site-bg: #120e20;
+  --site-card: #261f3c;
+  --site-primary: #bc9aff;
+}
+
+:root:has(.dashboard-shell[data-app-theme="ocean"]),
+[data-theme-preview="ocean"] {
+  --site-bg: #06161c;
+  --site-card: #102e39;
+  --site-primary: #55d4ed;
+}
+
+:root:has(.dashboard-shell[data-app-theme="forest"]),
+[data-theme-preview="forest"] {
+  --site-bg: #081712;
+  --site-card: #153126;
+  --site-primary: #70dca8;
+}
+
+:root:has(.dashboard-shell[data-app-theme="olive"]),
+[data-theme-preview="olive"] {
+  --site-bg: #131609;
+  --site-card: #272f18;
+  --site-primary: #c2da79;
+}
+
+:root:has(.dashboard-shell[data-app-theme="rose"]),
+[data-theme-preview="rose"] {
+  --site-bg: #1c0d16;
+  --site-card: #391b2b;
+  --site-primary: #ff94ba;
+}
+
+:root:has(.dashboard-shell[data-app-theme="ember"]),
+[data-theme-preview="ember"] {
+  --site-bg: #1c100b;
+  --site-card: #382017;
+  --site-primary: #ff9966;
+}
+
+:root:has(.dashboard-shell[data-app-theme="mocha"]),
+[data-theme-preview="mocha"] {
+  --site-bg: #17130f;
+  --site-card: #302820;
+  --site-primary: #e5bf8f;
+}
+
+/* Build each palette from its canvas, card and accent. Keep the original
+   Midnight values above for accounts without an appearance preference. */
+:root:has(.dashboard-shell[data-app-theme]:not([data-app-theme="midnight"])),
+[data-theme-preview]:not([data-theme-preview="midnight"]) {
+  --app-panel-bg: color-mix(in srgb, var(--site-bg) 54%, var(--site-card));
+  --app-panel-glow: color-mix(in srgb, var(--site-primary) 7%, transparent);
+  --app-panel-rim: color-mix(in srgb, var(--site-primary) 12%, transparent);
+  --site-card-2: color-mix(in srgb, var(--site-primary) 6%, var(--site-card));
+  --site-card-3: color-mix(in srgb, var(--site-primary) 11%, var(--site-card));
+  --site-card-4: color-mix(in srgb, var(--site-primary) 16%, var(--site-card));
+  --site-border: color-mix(in srgb, var(--site-text) 12%, var(--site-card));
+  --site-primary-hover: color-mix(in srgb, var(--site-primary) 75%, white);
+  --site-on-primary: var(--site-bg);
+  --site-text: color-mix(in srgb, var(--site-primary) 10%, white);
+  --site-text-2: color-mix(in srgb, var(--site-text) 72%, var(--site-card));
+  --site-text-3: color-mix(in srgb, var(--site-text) 58%, var(--site-card));
+  --app-field-border: color-mix(in srgb, var(--site-text) 22%, var(--site-card));
+  --md-sys-color-field-outline-hover: color-mix(in srgb, var(--site-text) 35%, var(--site-card));
+  --app-nav-active-bg: color-mix(in srgb, var(--site-primary) 19%, var(--site-card));
+  --app-nav-active-ink: var(--site-text);
+}
+
 /* Cards sit one step above the canvas, like Cursor's elevated tiles. */
 :root .dashboard-shell {
   --google-surface: var(--site-card);
@@ -7833,7 +7921,6 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   --md-sys-shape-corner-extra-large: 22px;
 }
 
-/* The main panel picks up a little of the homepage's blue sky at the top. */
 :root .dashboard-shell > aside {
   --google-surface: var(--site-bg);
   background-color: var(--google-surface);
@@ -7842,7 +7929,7 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
 
 :root .dashboard-shell > main > section,
 .stats-root {
-  background: radial-gradient(ellipse 85% 360px at 72% 0%, rgb(40 84 149 / 0.15), transparent), #0e1626;
+  background: radial-gradient(ellipse 85% 360px at 72% 0%, var(--app-panel-glow), transparent), var(--app-panel-bg);
 }
 
 @media (min-width: 768px) {
@@ -7853,7 +7940,7 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   :root .dashboard-shell > main > section {
     overflow: hidden;
     border-radius: 22px;
-    box-shadow: inset 0 0 0 1px rgb(160 191 240 / 0.09);
+    box-shadow: inset 0 0 0 1px var(--app-panel-rim);
   }
 }
 

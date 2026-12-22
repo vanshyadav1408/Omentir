@@ -34,6 +34,7 @@ import OutreachSwitch from "@/app/outreach-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
 import DataControlsPanel from "./data-controls-panel";
 import PaymentHistory from "./payment-history";
+import ThemePicker from "./theme-picker";
 
 type SettingsViewProps = {
   workspace: Workspace;
@@ -55,6 +56,7 @@ type SettingsViewProps = {
 
 const TABS = [
   "Profile",
+  "Appearance",
   "Automations",
   "Connected Accounts",
   "Notifications",
@@ -527,6 +529,7 @@ export default function SettingsView({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (tab === "Appearance") return;
     const formData = new FormData(event.currentTarget);
     formData.set("dailyInviteLimit", String(dailyInvites));
     formData.set("dailyMessageLimit", String(dailyMessages));
@@ -588,6 +591,7 @@ export default function SettingsView({
           <button
             type="submit"
             form="settings-save-form"
+            hidden={tab === "Appearance"}
             disabled={pending}
             style={{ fontFamily: "var(--font-varta)" }}
             className="pointer-events-auto m3-btn m3-btn-filled h-8 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
@@ -599,13 +603,14 @@ export default function SettingsView({
 
       {/* Header — primary action matches Leads "Add leads" */}
       <div className="app-x hidden shrink-0 items-center justify-between gap-3 pt-6 md:flex">
-        <div className="min-w-0">
+        <div className="flex min-h-8 min-w-0 items-center">
           <h1 className="text-2xl font-semibold leading-none tracking-tight text-[var(--md-sys-color-on-surface)]">
             Settings
           </h1>
         </div>
         <button
           type="submit"
+          hidden={tab === "Appearance"}
           disabled={pending}
           className="m3-btn m3-btn-filled h-8 shrink-0 gap-1 px-2.5 text-xs disabled:cursor-not-allowed disabled:opacity-60"
         >
@@ -764,6 +769,16 @@ export default function SettingsView({
                     <SignOutButton localMode={workspace.id === "local"} />
                   </>
                 ) : null}
+              </>
+            )}
+
+            {tab === "Appearance" && (
+              <>
+                <SectionHeader
+                  title="Color theme"
+                  description="Your theme applies across your workspaces. Teammates keep their own colors."
+                />
+                <ThemePicker />
               </>
             )}
 
