@@ -34,13 +34,8 @@ function MobileMenuSheet({
 }) {
   const { isSignedIn } = useUser();
   const { locale, t } = useSiteLocale();
-  const [portalReady, setPortalReady] = useState(false);
   const [featuresOpen, setFeaturesOpen] = useState(false);
   const [askAiOpen, setAskAiOpen] = useState(false);
-
-  useEffect(() => {
-    setPortalReady(true);
-  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -56,8 +51,6 @@ function MobileMenuSheet({
       document.documentElement.classList.remove("marketing-menu-open");
     };
   }, [onClose]);
-
-  if (!portalReady) return null;
 
   return createPortal(
     <div
@@ -229,7 +222,7 @@ export function MarketingMobileMenuButton() {
   const { t } = useSiteLocale();
 
   return (
-    <div className="md:hidden">
+    <div className="cal-header-mobile md:hidden">
       <button
         type="button"
         aria-label={t("Open menu")}

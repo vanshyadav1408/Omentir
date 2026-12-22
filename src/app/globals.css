@@ -13057,49 +13057,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     background: var(--site-bg);
   }
 
-  .nx-stage {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-    width: calc(100% - 40px);
-  }
-
-  .nx-say {
-    align-self: end;
-    height: 5.6em;
-    margin-top: 92px;
-    font-size: clamp(24px, 7.2vw, 34px);
-  }
-
-  .nx-home .nx-say h2 {
-    top: 0;
-    transform: none;
-  }
-
-  .nx-ticks {
-    top: auto;
-    bottom: 0.2em;
-  }
-
-  .nx-scene {
-    place-items: start center;
-    padding-top: 9svh;
-  }
-
-  .nx-prop {
-    zoom: 0.72;
-  }
-
-  .nx-note {
-    width: 104px;
-    padding: 24px 8px 8px;
-    font-size: 15px;
-  }
-
-  .nx-note-1 { left: 3%; top: 11%; }
-  .nx-note-2 { right: 3%; top: 13%; }
-  .nx-note-3 { left: 4%; bottom: 13%; }
-  .nx-note-4 { right: 4%; bottom: 15%; }
-
   .nx-info {
     width: calc(100% - 40px);
     padding-top: 96px;
@@ -13107,13 +13064,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
   .nx-faq .cal-faq-text {
     font-size: 17px;
-  }
-
-  /* The note beside the phone has no room on a narrow screen; it moves
-     above it (the offsets are inline styles, hence !important). */
-  .nx-prop-phone .nx-hand {
-    left: 40px !important;
-    top: -46px !important;
   }
 }
 
@@ -14930,11 +14880,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 
   .nx-agent-tabs button {
+    min-width: 44px;
     padding: 0 8px;
   }
 
   .nx-agent-body {
-    height: 400px;
+    height: clamp(310px, 100svh - 214px, 400px);
   }
 
   .nx-agent-thread {
@@ -14946,6 +14897,16 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     gap: 8px;
   }
 
+  /* Long tool names must wrap before they widen the whole exchange. */
+  .nx-agent-tool {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .nx-agent-tool code {
+    overflow-wrap: anywhere;
+  }
+
   .nx-agent-compose {
     margin: 10px 8px 8px;
     padding-left: 14px;
@@ -14955,6 +14916,16 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
      (the shared phone rule drops it across two). */
   .nx-agent-reply li > :last-child {
     grid-row: 1;
+  }
+
+  .nx-agent-reply li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    gap: 8px;
+    padding: 9px 10px;
+  }
+
+  .nx-agent-reply li > :first-child {
+    white-space: normal;
   }
 }
 
@@ -14972,16 +14943,10 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* ── Homepage on phones ──────────────────────────────────────────────────
-   On phones and short screens the problems, features and numbers stop
-   pinning. A pinned screen there was mostly empty and took a full swipe per
-   step (33 screens in all), so each becomes a plain stacked section: a
-   heading, then its card. `display: contents` lifts the headings and the
-   cards out of their two columns and `order` pairs them up (`--k` is the
-   pair's number). The hero, the statement and the wordmark keep their pins,
-   on a shorter track. HomeScrollStops does not settle the page here.
-   Nothing on a phone animates `filter: blur`: it is repainted on every
-   frame and drops frames on mobile GPUs. Fades and slides only. */
-@media (max-width: 820px), (max-height: 680px) {
+   Short desktop windows keep the opening pins. Phones and touch tablets
+   read straight through, with no spring, scroll stops or animated blur.
+   Keep the touch breakpoint in sync with HomeScrollActs. */
+@media (max-height: 680px) {
   .nx-hero {
     height: 180svh;
   }
@@ -15006,7 +14971,11 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     filter: none;
     will-change: opacity;
   }
+}
 
+/* Lift the headings and cards out of their two columns. Order each pair
+   together by its index (--k) so swiping never separates a card from its title. */
+@media (max-width: 820px), (max-height: 680px), (max-width: 1099px) and (pointer: coarse) {
   .nx-problems,
   .nx-deck,
   .nx-proof {
@@ -15150,16 +15119,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 }
 
-/* Small phones: the headline keeps its two lines and the two buttons stay
-   on one row down to 360px. */
-@media (max-width: 480px) {
-  .nx-title {
-    padding: 0 12px;
-    font-size: clamp(32px, 9.6vw, 38px);
-  }
-}
-
-/* Leave room between the floating header and the snow on short phones. */
+/* Short desktop windows still use the pinned title. */
 @media (max-height: 420px) and (orientation: landscape) {
   .nx-title {
     top: 50%;
@@ -15175,45 +15135,344 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 }
 
-/* Scenes are drawn 430px wide; they grow with the phone. */
-@media (min-width: 380px) and (max-width: 820px) {
+@media (max-width: 820px), (max-width: 1099px) and (pointer: coarse) {
+  .nx-home .cal-header header {
+    height: 52px;
+    margin-top: 12px;
+    padding-inline: 16px 3px;
+    background: rgb(14 32 66 / 0.84);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  .nx-home .cal-header :is(nav, .cal-header-auth),
+  .nx-stop {
+    display: none;
+  }
+
+  .nx-home .cal-header-mobile {
+    display: block;
+  }
+
+  .nx-act,
+  .nx-pin {
+    height: auto;
+  }
+
+  .nx-pin {
+    position: relative;
+    /* Hidden would make this box the scroller for the sky and note timelines. */
+    overflow: clip;
+  }
+
+  /* Both lines are readable on arrival. The CTA follows the second line
+     without duplicating the links or changing the desktop sequence. */
+  .nx-hero .nx-pin {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: auto;
+    min-height: 100svh;
+    padding: 84px 16px min(42vw, 27svh);
+  }
+
+  .nx-sky {
+    transform: none;
+    will-change: auto;
+  }
+
+  .nx-sky::before { top: 16%; }
+  .nx-sky::after { top: 20%; }
+
+  .nx-title {
+    position: relative;
+    inset: auto;
+    padding: 0;
+    opacity: 1;
+    transform: none;
+    will-change: auto;
+  }
+
+  .nx-hero .nx-title-1 {
+    display: contents;
+    font-size: clamp(30px, 10.5vw, 52px);
+    filter: none;
+  }
+
+  .nx-home .nx-title h1 {
+    position: relative;
+    max-width: 14em;
+  }
+
+  .nx-title-2 {
+    max-width: 25ch;
+    margin-top: 18px;
+    font: 450 clamp(17px, 4.6vw, 21px) / 1.4 var(--font-site-sans);
+    letter-spacing: normal;
+    color: #c3d7f7;
+  }
+
+  .nx-hero-cta {
+    position: relative;
+    order: 1;
+    pointer-events: auto;
+  }
+
+  .nx-agent-wrap::before {
+    animation: none;
+  }
+
+  :root:root:has(.cal-site) .nx-hero-cta > div {
+    margin-top: 26px;
+  }
+
+  .nx-down {
+    height: 44px;
+    bottom: max(24px, env(safe-area-inset-bottom));
+    background: rgb(12 30 70 / 0.72);
+    opacity: 1;
+  }
+
+  /* The statement, wordmark and notes share one continuous scene. */
+  .nx-why-act {
+    margin: 0;
+    padding: 0;
+  }
+
+  .nx-why-act .nx-pin {
+    padding: 24px 20px 56px;
+  }
+
+  .nx-why {
+    font-size: clamp(25px, 7vw, 36px);
+  }
+
+  .nx-above {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    justify-items: center;
+    gap: 8px;
+    padding: 36px max(16px, (100% - 580px) / 2) 44px;
+  }
+
+  .nx-brand .nx-above :is(.nx-intro, .nx-markwrap, .nx-claim, .nx-note) {
+    position: static;
+    opacity: 1;
+    transform: none;
+    filter: none;
+    transition: none;
+  }
+
+  .nx-intro,
+  .nx-markwrap,
+  .nx-claim {
+    grid-column: 1 / -1;
+  }
+
+  .nx-brand .nx-intro {
+    font-size: 20px;
+    color: var(--nx-gold);
+  }
+
+  .nx-claim {
+    padding: 24px 0 30px;
+  }
+
+  .nx-claim p {
+    font-size: clamp(17px, 4.8vw, 22px);
+  }
+
+  .nx-claim mark {
+    background-size: 100% 46%;
+  }
+
+  .nx-brand .nx-above .nx-note {
+    width: min(100%, 114px);
+    height: auto;
+    aspect-ratio: 1;
+    padding: 18px 4px 6px;
+    font-size: clamp(14px, 3.8vw, 18px);
+    rotate: var(--r);
+  }
+
+  .nx-note::before {
+    display: block;
+    top: 7px;
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+  }
+
+  .nx-why span,
+  .nx-home [data-nx-reveal] > li {
+    will-change: auto;
+    filter: none;
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  :is(.nx-problems, .nx-deck) .nx-stage {
+    width: min(100% - 40px, 580px);
+    padding-top: 84px;
+  }
+
+  .nx-problems .nx-scene,
+  .nx-problems .nx-scene:nth-of-type(3) {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 68px 0 76px;
+  }
+
+  /* Let the card reflow at its real type size. Shrinking the 430px drawing
+     as a whole made some labels smaller than 8px. */
   .nx-prop {
-    zoom: 0.8;
+    max-width: 100%;
+  }
+
+  .nx-win-b1 {
+    transform: translate(-8px, -12px) rotate(-3deg);
+  }
+
+  .nx-win-b2 {
+    transform: translate(8px, -6px) rotate(2deg);
+  }
+
+  /* Center the annotations above each card instead of hanging them off
+     its edges. Desktop offsets are set inline in home-story.tsx. */
+  .nx-prop .nx-hand {
+    inset: -44px auto auto 50% !important;
+    font-size: clamp(21px, 5.8vw, 26px);
+    transform: translateX(-50%) rotate(-5deg);
+  }
+
+  .nx-list {
+    max-width: 100%;
+    padding-inline: 12px;
+  }
+
+  .nx-blank {
+    position: relative;
+    margin: -4px 0 0 auto;
+    inset: auto;
+    padding: 10px 16px;
+  }
+
+  .nx-blank p {
+    padding: 5px 0;
+  }
+
+  .nx-also a,
+  .nx-agent-tabs button {
+    min-height: 44px;
+  }
+
+  .nx-deck .nx-swap > li > .nx-also {
+    margin-top: 6px;
+  }
+
+  .nx-home .nx-deck h3 {
+    margin-top: 48px;
+    text-wrap: balance;
+  }
+
+  .nx-home .nx-deck .nx-swap > li:first-child h3 {
+    margin-top: 40px;
+  }
+
+  /* Leave room between the floating header and the snow on short phones. */
+  @media (max-height: 500px) and (orientation: landscape) {
+    .nx-hero .nx-pin {
+      padding-block: 72px 64px;
+    }
+
+    .nx-hero .nx-title-1 {
+      font-size: min(5.6vw, 9svh);
+    }
+
+    .nx-title-2 {
+      max-width: none;
+      margin-top: 10px;
+      font-size: 16px;
+    }
+
+    :root:root:has(.cal-site) .nx-hero-cta > div {
+      margin-top: 14px;
+    }
+
+    .nx-down {
+      bottom: 8px;
+    }
+  }
+
+  /* Keep the text visible before hydration and when motion is disabled. */
+  @media (prefers-reduced-motion: no-preference) {
+    .nx-why[data-in] span,
+    .nx-home [data-nx-reveal][data-in] > li {
+      animation: nx-rise 440ms var(--site-ease) calc(var(--i) * 40ms) backwards;
+    }
+
+    .nx-above[data-in] :is(.nx-intro, .nx-markwrap, .nx-claim) {
+      animation: nx-rise 520ms var(--site-ease) backwards;
+    }
+
+    .nx-above[data-in] .nx-markwrap { animation-delay: 100ms; }
+    .nx-above[data-in] .nx-claim { animation-delay: 200ms; }
+
+    @supports (animation-timeline: view()) {
+      .nx-sky {
+        animation: nx-approach linear both;
+        animation-timeline: view();
+        animation-range: exit 0% exit 100%;
+      }
+
+      .nx-home .nx-say h2,
+      .nx-problems .nx-prop,
+      .nx-note,
+      .nx-deck :is(h2, h3, .nx-deck-note, .nx-demo, .nx-also),
+      .nx-proof :is(h2, .nx-swap > li) {
+        animation: nx-rise linear both;
+        animation-timeline: view();
+        animation-range: entry 0% cover 16%;
+      }
+    }
   }
 }
 
-@media (min-width: 420px) and (max-width: 820px) {
-  .nx-prop {
-    zoom: 0.88;
+@media (max-width: 359px) {
+  :root:root:has(.cal-site) .nx-hero-cta .site-btn {
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+
+  .nx-agent-tabs {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+
+  .nx-agent-tabs button {
+    padding-inline: 4px;
+  }
+
+  .nx-home :is(.nx-deck, .nx-proof, .nx-slide) h2 {
+    font-size: 25px;
+  }
+
+  .nx-agent {
+    font-size: 13px;
   }
 }
 
-@media (min-width: 480px) and (max-width: 820px) {
-  .nx-prop {
-    zoom: 1;
-  }
-}
-
-/* The stacked pieces rise in as they enter the screen, tied to the scroll
-   position by the browser (no script, off the main thread). A browser
-   without view timelines shows them in place. */
 @keyframes nx-rise {
   from {
     opacity: 0;
-    transform: translateY(26px);
+    transform: translateY(16px);
   }
 }
 
-@supports (animation-timeline: view()) {
-  @media (max-width: 820px) and (prefers-reduced-motion: no-preference) {
-    .nx-home .nx-say h2,
-    .nx-problems .nx-prop,
-    .nx-deck :is(h2, h3, .nx-deck-note, .nx-demo, .nx-also),
-    .nx-proof :is(h2, .nx-swap > li) {
-      animation: nx-rise linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 24%;
-    }
+@keyframes nx-approach {
+  to {
+    transform: scale(1.09);
   }
 }
 
@@ -15446,6 +15705,22 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   .nx-snow-mid i:nth-child(n + 15),
   .nx-snow-near i:nth-child(n + 6) {
     display: none;
+  }
+}
+
+/* Keep all three depths and the wind. Only the closest flakes need their
+   own flutter, and the oversized powder layer can stay off mobile GPUs. */
+@media (max-width: 820px), (max-width: 1099px) and (pointer: coarse) {
+  .nx-home .nx-snow::before,
+  .nx-home .nx-snow-far i:nth-child(n + 25),
+  .nx-home .nx-snow-mid i:nth-child(n + 13),
+  .nx-home .nx-snow-near i:nth-child(n + 5) {
+    display: none;
+  }
+
+  .nx-home :is(.nx-snow-far, .nx-snow-mid) i::before,
+  .nx-home :is(.nx-snow-far, .nx-snow-mid) i::after {
+    animation: none;
   }
 }
 

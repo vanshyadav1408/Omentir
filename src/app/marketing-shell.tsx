@@ -54,7 +54,7 @@ export function MarketingHeader({
                 the nav is absolutely centered (out of flex flow), so nothing else pushes right */}
             <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1 md:gap-2">
               {/* Desktop: auth CTAs */}
-              <div className="hidden items-center gap-2 md:flex">
+              <div className="cal-header-auth hidden items-center gap-2 md:flex">
                 {/* The English header has no room for one more link beside the
                     centered nav; English pages link to Chinese from the footer
                     and the mobile menu. */}

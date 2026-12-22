@@ -31,8 +31,9 @@ export default function HomeScrollStops() {
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     const off = window.matchMedia(NO_SETTLE);
-    let stops: number[] = [];
+    let stops = [0];
     const measure = () => {
+      if (off.matches) return;
       stops = [
         0,
         ...Array.from(
@@ -58,7 +59,7 @@ export default function HomeScrollStops() {
 
     const snap = () => {
       idle = null;
-      if (touching || frame !== null) return;
+      if (off.matches || touching || frame !== null) return;
       const y = window.scrollY;
       const last = stops[stops.length - 1] ?? 0;
       if (y > last + SLACK) {
@@ -115,6 +116,7 @@ export default function HomeScrollStops() {
       onScroll();
     };
     const onResize = () => {
+      if (off.matches) stop();
       measure();
       settled = null;
     };

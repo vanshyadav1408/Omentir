@@ -13,8 +13,8 @@ import { useEffect } from "react";
  *  An act that declares `data-nx-steps` also gets a `data-step` index;
  *  globals.css does the rest.
  *  Steps read the scroll position itself, not the spring.
- *  Each `[data-nx-reveal]` gets `data-in` once its top passes 80% of the
- *  viewport, which starts its build-in animation (it stays on after that). */
+ *  Each `[data-nx-reveal]` gets `data-in` as it enters the viewport.
+ *  On the stacked homepage only these one-time reveals need script. */
 
 /** Spring stiffness, per second. The written value trails a steady scroll by
  *  2 / PULL seconds and settles about a quarter second after it stops. */
@@ -83,6 +83,7 @@ export default function HomeScrollActs() {
       for (const act of acts) {
         if (!loaded) {
           act.at = act.goal;
+          act.speed = 0;
         } else if (act.at !== act.goal || act.speed !== 0) {
           // One exact step of a critically damped spring: it closes on the
           // goal without overshooting and without a jump in speed.
@@ -113,13 +114,42 @@ export default function HomeScrollActs() {
       if (pending === null) pending = window.requestAnimationFrame(run);
     };
 
-    run(performance.now());
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule, { passive: true });
-    return () => {
+    // Match "Homepage on phones" in globals.css. The separate /new-landing
+    // page still has a pinned statement at every width.
+    const stacked = window.matchMedia("(max-width: 820px), (max-width: 1099px) and (pointer: coarse)");
+    const home = document.querySelector(".nx-home");
+    let observer: IntersectionObserver | undefined;
+    const disconnect = () => {
+      observer?.disconnect();
       if (pending !== null) window.cancelAnimationFrame(pending);
+      pending = null;
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
+    };
+    const connect = () => {
+      disconnect();
+      if (home && stacked.matches) {
+        observer = new IntersectionObserver((entries, self) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            entry.target.setAttribute("data-in", "");
+            self.unobserve(entry.target);
+          }
+        });
+        for (const el of reveals) if (!el.hasAttribute("data-in")) observer.observe(el);
+        return;
+      }
+      loaded = false;
+      moved = true;
+      run(performance.now());
+      window.addEventListener("scroll", schedule, { passive: true });
+      window.addEventListener("resize", schedule, { passive: true });
+    };
+    connect();
+    if (home) stacked.addEventListener("change", connect);
+    return () => {
+      stacked.removeEventListener("change", connect);
+      disconnect();
     };
   }, []);
 

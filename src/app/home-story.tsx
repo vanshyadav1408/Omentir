@@ -292,7 +292,7 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
 
       <section data-nx-act="" className="nx-act nx-why-act">
         <div className="nx-pin">
-          <p className="nx-why" style={{ "--n": why.length } as CSSProperties}>
+          <p className="nx-why" data-nx-reveal="" style={{ "--n": why.length } as CSSProperties}>
             {why.map((word, i) => (
               <span key={i} data-nx-p="" style={{ "--i": i } as CSSProperties}>
                 {word}
@@ -303,7 +303,7 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
       </section>
 
       <section data-nx-act="" data-nx-steps={4} data-step="0" className="nx-act nx-brand">
-        <div className="nx-pin nx-above">
+        <div className="nx-pin nx-above" data-nx-reveal="">
           <i className="nx-stars" aria-hidden="true" />
           <p className="nx-intro">{t("So we built")}</p>
           <div className="nx-markwrap" aria-hidden="true">
