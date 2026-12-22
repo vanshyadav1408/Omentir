@@ -6,6 +6,7 @@ export const CANCELLING_SURVEY_ID = "01a29bb7-19bc-0000-d6a4-f7edc52ff106";
 export const CANCELLING_SURVEY_SHOWN_EVENT = "survey shown";
 export const CANCELLING_SURVEY_SENT_EVENT = "survey sent";
 export const CANCELLING_SURVEY_DISMISSED_EVENT = "survey dismissed";
+export const OTHER_REASON = "Something else";
 
 export const CANCELLING_SURVEY_QUESTIONS = {
   reason: {
@@ -20,7 +21,7 @@ export const CANCELLING_SURVEY_QUESTIONS = {
       "It is missing something I need",
       "I am switching to another tool",
       "I only needed it for a short time",
-      "Something else",
+      OTHER_REASON,
     ],
   },
   comeBack: {
@@ -35,12 +36,12 @@ export const CANCELLING_SURVEY_QUESTIONS = {
 } as const;
 
 type QuestionKey = keyof typeof CANCELLING_SURVEY_QUESTIONS;
-export type CancellingAnswers = Record<QuestionKey, string>;
+export type CancellingAnswers = Record<QuestionKey, string> & { otherReason: string };
 
 const QUESTION_KEYS = Object.keys(CANCELLING_SURVEY_QUESTIONS) as QuestionKey[];
 
-export function hasCancellingAnswer(answers: CancellingAnswers) {
-  return QUESTION_KEYS.some((key) => answers[key].trim());
+export function hasCancellationReason({ reason, otherReason }: CancellingAnswers) {
+  return Boolean(reason === OTHER_REASON ? otherReason.trim() : reason.trim());
 }
 
 /** Properties for the shown and dismissed events. */
@@ -48,9 +49,10 @@ export function cancellingSurveyProperties() {
   return { $survey_id: CANCELLING_SURVEY_ID, $survey_name: "Cancelling survey" };
 }
 
-/** Every question is optional, so only answered ones are sent. */
 export function cancellingSurveySentProperties(answers: CancellingAnswers, submissionId: string) {
-  const answered = QUESTION_KEYS.filter((key) => answers[key].trim());
+  if (!hasCancellationReason(answers) || !answers.comeBack.trim() || !answers.improve.trim()) {
+    return null;
+  }
   return {
     ...cancellingSurveyProperties(),
     $survey_completed: true,
@@ -59,8 +61,10 @@ export function cancellingSurveySentProperties(answers: CancellingAnswers, submi
       const { id, question } = CANCELLING_SURVEY_QUESTIONS[key];
       return { id, question };
     }),
+    // Keep the fixed choice in the survey breakdown and its explanation on the same event.
+    ...(answers.reason === OTHER_REASON ? { cancellation_other_reason: answers.otherReason.trim() } : {}),
     ...Object.fromEntries(
-      answered.map((key) => [
+      QUESTION_KEYS.map((key) => [
         `$survey_response_${CANCELLING_SURVEY_QUESTIONS[key].id}`,
         answers[key].trim(),
       ]),

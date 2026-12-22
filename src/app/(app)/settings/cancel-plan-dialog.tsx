@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePostHog } from "posthog-js/react";
-import { TextAreaField } from "@/app/ui/text-field";
+import { TextAreaField, TextField } from "@/app/ui/text-field";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import {
   CANCELLING_SURVEY_DISMISSED_EVENT,
@@ -12,7 +12,8 @@ import {
   CANCELLING_SURVEY_SHOWN_EVENT,
   cancellingSurveyProperties,
   cancellingSurveySentProperties,
-  hasCancellingAnswer,
+  hasCancellationReason,
+  OTHER_REASON,
   type CancellingAnswers,
 } from "@/lib/posthog-cancelling";
 
@@ -57,6 +58,7 @@ function Options({
           >
             <input
               type="radio"
+              required
               name={name}
               value={choice}
               checked={selected}
@@ -75,13 +77,13 @@ function Options({
   );
 }
 
-/** Mount it to open it. Plans are cancelled on Whop, so this asks its
- *  questions and then links there. Nothing here can block the cancellation. */
+/** Collect feedback here before opening Whop to finish cancellation. */
 export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
   const posthog = usePostHog();
   const [submissionId] = useState(() => crypto.randomUUID());
   const [answers, setAnswers] = useState<CancellingAnswers>({
     reason: "",
+    otherReason: "",
     comeBack: "",
     improve: "",
   });
@@ -114,24 +116,7 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [keepPlan]);
 
-  function continueToWhop() {
-    if (hasCancellingAnswer(answers)) {
-      posthog?.capture(
-        CANCELLING_SURVEY_SENT_EVENT,
-        cancellingSurveySentProperties(answers, submissionId),
-      );
-    } else {
-      posthog?.capture(CANCELLING_SURVEY_DISMISSED_EVENT, cancellingSurveyProperties());
-    }
-    onClose();
-  }
-
-  const whopLink = {
-    href: "/billing/manage",
-    target: "_blank",
-    rel: "noopener noreferrer",
-    onClick: continueToWhop,
-  };
+  const submission = step === 2 ? cancellingSurveySentProperties(answers, submissionId) : null;
 
   return createPortal(
     <div
@@ -160,26 +145,42 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
         </div>
         <p id="cancel-plan-description" className="m3-dialog-body">
           {step === 1
-            ? "This survey is optional. To cancel, continue to Whop."
-            : "Both questions are optional. Finish cancelling on Whop."}
+            ? "Please answer all three questions to continue."
+            : "Answer both questions, then confirm cancellation in a new tab."}
         </p>
 
         <div key={step} className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
           {step === 1 ? (
-            <div role="radiogroup" aria-labelledby="cancel-reason">
+            <div>
               <p id="cancel-reason" className={LABEL_CLASS}>
                 {reason.question}
               </p>
-              <Options
-                name="cancel-reason"
-                choices={reason.choices}
-                value={answers.reason}
-                onChange={(value) => setAnswers((current) => ({ ...current, reason: value }))}
-              />
+              <div role="radiogroup" aria-required="true" aria-labelledby="cancel-reason">
+                <Options
+                  name="cancel-reason"
+                  choices={reason.choices}
+                  value={answers.reason}
+                  onChange={(value) => setAnswers((current) => ({ ...current, reason: value }))}
+                />
+              </div>
+              {answers.reason === OTHER_REASON ? (
+                <TextField
+                  className="mt-4"
+                  label="Your reason"
+                  autoFocus
+                  required
+                  maxLength={2000}
+                  value={answers.otherReason}
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    setAnswers((current) => ({ ...current, otherReason: value }));
+                  }}
+                />
+              ) : null}
             </div>
           ) : (
             <>
-              <div role="radiogroup" aria-labelledby="cancel-come-back">
+              <div role="radiogroup" aria-required="true" aria-labelledby="cancel-come-back">
                 <p id="cancel-come-back" className={LABEL_CLASS}>
                   {comeBack.question}
                 </p>
@@ -196,6 +197,7 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
               </label>
               <TextAreaField
                 id="cancel-improve"
+                required
                 placeholder="Tell us what got in the way."
                 rows={4}
                 maxLength={2000}
@@ -217,18 +219,28 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
           >
             {step === 1 ? "Keep my plan" : "Back"}
           </button>
-          {step === 1 && answers.reason ? (
+          {submission ? (
+            <a
+              href="/billing/manage"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="m3-dialog-btn m3-dialog-btn--filled"
+              onClick={() => {
+                posthog?.capture(CANCELLING_SURVEY_SENT_EVENT, submission);
+                onClose();
+              }}
+            >
+              Continue
+            </a>
+          ) : (
             <button
               type="button"
+              disabled={step === 2 || !hasCancellationReason(answers)}
               onClick={() => setStep(2)}
               className="m3-dialog-btn m3-dialog-btn--filled"
             >
               Continue
             </button>
-          ) : (
-            <a {...whopLink} className="m3-dialog-btn m3-dialog-btn--filled">
-              {step === 1 ? "Skip to Whop" : "Send and open Whop"}
-            </a>
           )}
         </div>
       </div>
