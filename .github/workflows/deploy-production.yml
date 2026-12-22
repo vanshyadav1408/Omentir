@@ -85,7 +85,15 @@ jobs:
           # so without a token every page ships with no count. Step-scoped so
           # install scripts never see it.
           GITHUB_TOKEN: ${{ github.token }}
-        run: bun run build
+        # Next salts every server action ID with this key and makes a random
+        # one per clean build, so each deploy broke saving and sending in every
+        # open tab ("Server Action ... was not found on the server"). A fixed
+        # key keeps the IDs the same. It is not a secret: it ships inside the
+        # public vps-next-* release, and it only encrypts values captured by
+        # inline actions or "use cache", which this app does not use.
+        run: |
+          key="$(printf 'omentir-server-actions-v1' | openssl dgst -sha256 -binary | base64)"
+          NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$key" bun run build
       - name: Pack .next for the VPS
         run: tar -C .next --exclude=cache -czf next-build.tgz .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

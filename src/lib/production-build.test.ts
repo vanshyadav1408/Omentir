@@ -5,6 +5,7 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "../..");
 const script = readFileSync(join(root, "production-build.sh"), "utf8");
 const nextConfig = readFileSync(join(root, "next.config.ts"), "utf8");
+const deployWorkflow = readFileSync(join(root, ".github/workflows/deploy-production.yml"), "utf8");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
   scripts: { postinstall: string };
 };
@@ -42,5 +43,21 @@ describe("production VPS build", () => {
     expect(script).toContain("releases/download/vps-next-");
     expect(script).toContain("SSH_ORIGINAL_COMMAND");
     expect(script).toContain("CI-prebuilt .next is required because this VPS cannot next build.");
+  });
+
+  test("keeps server action IDs the same across deploys so open tabs can still save and send", () => {
+    // Without a fixed key Next salts the IDs with a random one per clean build,
+    // and every tab opened before a deploy gets "Server Action was not found".
+    expect(deployWorkflow).toMatch(/NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="\$key" bun run build/);
+  });
+
+  test("captures nothing with the public server action key", () => {
+    // The fixed key is readable in this repo. Inline actions and "use cache"
+    // encrypt captured values with it, so they need a real secret key first.
+    const offenders = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(join(root, "src"))].filter((file) => {
+      const source = readFileSync(join(root, "src", file), "utf8");
+      return /^[ \t]+["']use server["']|^[ \t]*["']use cache/m.test(source);
+    });
+    expect(offenders).toEqual([]);
   });
 });
