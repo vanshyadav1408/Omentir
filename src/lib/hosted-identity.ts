@@ -10,7 +10,7 @@
  * - Production can override any value with env vars without a code change.
  * - Local mode must never depend on these for correctness. Marketing and
  *   hosted mail are gated off; transactional mail uses the operator's own
- *   `RESEND_FROM_EMAIL` only.
+ *   `EMAIL_FROM` only.
  *
  * Do not "scrub" these for open source. Removing them would break the hosted
  * product or force a second codebase. Gate by mode instead.
@@ -31,9 +31,9 @@ export function hostedContactEmail() {
   return envOr("HOSTED_CONTACT_EMAIL", "vansh@omentir.com");
 }
 
-/** Default From for operational (transactional) mail when Resend is configured. */
+/** Default From for operational (transactional) mail when PostHog email is configured. */
 export function hostedTransactionalFrom() {
-  return envOr("RESEND_FROM_EMAIL", "Omentir <notifications@omentir.com>");
+  return envOr("EMAIL_FROM", "Omentir <notifications@omentir.com>");
 }
 
 /** Hosted-only: new-signup internal notification From. */

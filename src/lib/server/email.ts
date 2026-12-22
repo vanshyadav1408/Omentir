@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Resend } from "resend";
+import { createHash } from "node:crypto";
 import {
   hostedNewSignupFrom,
   hostedNewSignupTo,
@@ -13,19 +13,163 @@ import type { DailyDigestStats } from "@/lib/daily-digest";
 
 export type { DailyDigestStats };
 
-function getResend() {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey || (isLocalMode() && !process.env.RESEND_FROM_EMAIL?.trim())) return null;
-  return new Resend(apiKey);
+/**
+ * Email goes out through PostHog's transactional email API
+ * (https://posthog.com/docs/workflows/transactional). The app builds each
+ * email itself and PostHog sends it as is from a domain verified in PostHog.
+ */
+type EmailClient = { secretKey: string; appHost: string };
+
+function getEmailClient(): EmailClient | null {
+  const secretKey = process.env.POSTHOG_PROJECT_SECRET_API_KEY?.trim();
+  if (!secretKey || (isLocalMode() && !process.env.EMAIL_FROM?.trim())) return null;
+  const appHost = (process.env.POSTHOG_API_HOST?.trim() || "https://us.posthog.com").replace(/\/$/, "");
+  return { secretKey, appHost };
 }
 
 function hostedEmailEnabled() {
   return !isLocalMode();
 }
 
-/** Transactional From: operator's Resend address in local mode; hosted default otherwise. */
+/** Transactional From: operator's address in local mode; hosted default otherwise. */
 function transactionalFrom() {
-  return process.env.RESEND_FROM_EMAIL?.trim() || hostedTransactionalFrom();
+  return process.env.EMAIL_FROM?.trim() || hostedTransactionalFrom();
+}
+
+type InlineImage = { filename: string; contentType: string; contentId: string; body: Buffer };
+
+type OutgoingEmail = {
+  /** Names the email in PostHog: its sends and logs group under this key. */
+  templateKey: string;
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  /** The recipient's PostHog distinct ID, when the recipient is a known user. */
+  distinctId?: string;
+  idempotencyKey?: string;
+  /** ISO 8601 with an offset, at most 7 days ahead. */
+  scheduledAt?: string;
+  headers?: Record<string, string>;
+  inlineImages?: InlineImage[];
+};
+
+export type EmailSendResult = { id: string } | { notSent: string };
+
+/**
+ * Refusals a retry can never fix: the address hard bounced or can't take
+ * mail, or an email with this idempotency key already went out. Throwing
+ * would make callers release their claim and try again on every tick.
+ */
+const FINAL_REFUSALS = new Set(["recipient_suppressed", "recipient_unreachable", "idempotency_key_reused"]);
+
+type PostHogReply = { ok: boolean; status: number; json: Record<string, unknown> };
+
+async function postHogPost(
+  client: EmailClient,
+  path: string,
+  body: unknown,
+  extraHeaders: Record<string, string> = {},
+): Promise<PostHogReply> {
+  const response = await fetch(`${client.appHost}${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${client.secretKey}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...extraHeaders,
+    },
+    body: JSON.stringify(body),
+  });
+  let json: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(await response.text());
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) json = parsed as Record<string, unknown>;
+  } catch {
+    // Not JSON: the status code alone describes the failure.
+  }
+  return { ok: response.ok, status: response.status, json };
+}
+
+function postHogErrorCode(reply: PostHogReply) {
+  return typeof reply.json.code === "string" ? reply.json.code : `http_${reply.status}`;
+}
+
+function postHogError(what: string, reply: PostHogReply) {
+  const detail = typeof reply.json.detail === "string" ? reply.json.detail : `HTTP ${reply.status}`;
+  return new Error(`PostHog refused ${what} (${postHogErrorCode(reply)}): ${detail}`);
+}
+
+/** Puts each image in PostHog's file storage, so the send can name it by hash. */
+async function uploadInlineImages(client: EmailClient, images: InlineImage[]) {
+  const files = images.map((image) => ({
+    ...image,
+    sha256: createHash("sha256").update(image.body).digest("hex"),
+  }));
+  const reply = await postHogPost(client, "/api/messaging/attachments/uploads/", {
+    files: files.map((file) => ({ sha256: file.sha256, size: file.body.byteLength })),
+  });
+  if (!reply.ok) throw postHogError("the image upload", reply);
+  const answers = Array.isArray(reply.json.files) ? (reply.json.files as Array<Record<string, unknown>>) : [];
+  for (const file of files) {
+    const answer = answers.find((item) => item?.sha256 === file.sha256);
+    if (answer?.status === "present") continue;
+    const url = typeof answer?.url === "string" ? answer.url : "";
+    if (answer?.status !== "upload" || !url.startsWith("https://")) {
+      throw new Error(`PostHog gave no upload URL for ${file.filename}.`);
+    }
+    const put = await fetch(url, {
+      method: "PUT",
+      headers: answer.headers && typeof answer.headers === "object" ? (answer.headers as Record<string, string>) : {},
+      body: new Uint8Array(file.body),
+      redirect: "manual",
+    });
+    if (!put.ok) throw new Error(`PostHog's file storage refused ${file.filename} (HTTP ${put.status}).`);
+  }
+  return files.map((file) => ({
+    sha256: file.sha256,
+    filename: file.filename,
+    content_type: file.contentType,
+    content_id: file.contentId,
+  }));
+}
+
+async function sendEmail(client: EmailClient, email: OutgoingEmail): Promise<EmailSendResult> {
+  const attachments = email.inlineImages?.length
+    ? await uploadInlineImages(client, email.inlineImages)
+    : undefined;
+  const reply = await postHogPost(
+    client,
+    "/api/messaging/send/email/",
+    {
+      template_key: email.templateKey,
+      from: email.from,
+      to: email.to,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      ...(email.distinctId ? { distinct_id: email.distinctId } : {}),
+      ...(email.scheduledAt ? { scheduled_at: email.scheduledAt } : {}),
+      ...(email.headers ? { headers: email.headers } : {}),
+      ...(attachments ? { attachments } : {}),
+    },
+    email.idempotencyKey ? { "Idempotency-Key": email.idempotencyKey } : {},
+  );
+  if (reply.ok) {
+    const id = reply.json.message_id;
+    if (typeof id !== "string" || !id) throw new Error("PostHog accepted the email without a message ID.");
+    if (Array.isArray(reply.json.warnings) && reply.json.warnings.length) {
+      console.warn(`[email] PostHog warnings on ${email.templateKey}:`, JSON.stringify(reply.json.warnings));
+    }
+    return { id };
+  }
+  const code = postHogErrorCode(reply);
+  if (FINAL_REFUSALS.has(code)) {
+    console.warn(`[email] PostHog will not send ${email.templateKey} (${code}).`);
+    return { notSent: code };
+  }
+  throw postHogError(`the ${email.templateKey} email`, reply);
 }
 
 function appUrl(path: string) {
@@ -271,13 +415,6 @@ export function emailWasSkipped(result: unknown): result is { skipped: true } {
   );
 }
 
-function ensureResendAccepted<T extends { error?: { message?: string } | null }>(result: T) {
-  if (result.error) {
-    throw new Error(result.error.message || "The email provider rejected the message.");
-  }
-  return result;
-}
-
 export async function sendReplyNotification(input: {
   to: string;
   leadName: string;
@@ -288,8 +425,8 @@ export async function sendReplyNotification(input: {
   handoff?: boolean;
   idempotencyKey?: string;
 }) {
-  const resend = getResend();
-  if (!resend) return { skipped: true };
+  const client = getEmailClient();
+  if (!client) return { skipped: true };
 
   const headline = `${input.leadName} wrote back`;
   const intro = input.campaignName
@@ -324,19 +461,15 @@ export async function sendReplyNotification(input: {
     ].join("\n"),
   );
 
-  return ensureResendAccepted(
-    await resend.emails.send(
-      {
-        from: transactionalFrom(),
-        to: input.to,
-        subject: `${input.leadName} wrote back on LinkedIn`,
-        html,
-        text,
-        tags: [{ name: "kind", value: "lead_reply" }],
-      },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
-    ),
-  );
+  return sendEmail(client, {
+    templateKey: "lead_reply",
+    from: transactionalFrom(),
+    to: input.to,
+    subject: `${input.leadName} wrote back on LinkedIn`,
+    html,
+    text,
+    idempotencyKey: input.idempotencyKey,
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -421,25 +554,21 @@ export async function sendDailyDigestEmail(input: {
   notes?: string[];
   idempotencyKey?: string;
 }) {
-  const resend = getResend();
-  if (!resend) return { skipped: true };
+  const client = getEmailClient();
+  if (!client) return { skipped: true };
 
   const { stats } = input;
   const email = buildDailyDigestEmail({ stats, notes: input.notes });
 
-  return ensureResendAccepted(
-    await resend.emails.send(
-      {
-        from: transactionalFrom(),
-        to: input.to,
-        subject: `Daily update: ${plural(stats.repliesReceived, "reply", "replies")}, ${plural(stats.newLeads, "new lead", "new leads")}`,
-        html: email.html,
-        text: email.text,
-        tags: [{ name: "kind", value: "daily_digest" }],
-      },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
-    ),
-  );
+  return sendEmail(client, {
+    templateKey: "daily_digest",
+    from: transactionalFrom(),
+    to: input.to,
+    subject: `Daily update: ${plural(stats.repliesReceived, "reply", "replies")}, ${plural(stats.newLeads, "new lead", "new leads")}`,
+    html: email.html,
+    text: email.text,
+    idempotencyKey: input.idempotencyKey,
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -464,8 +593,8 @@ export async function sendInvitePauseNotification(input: {
   accountName?: string;
   idempotencyKey?: string;
 }) {
-  const resend = getResend();
-  if (!resend) return { skipped: true };
+  const client = getEmailClient();
+  if (!client) return { skipped: true };
 
   const accountLabel = input.accountName?.trim();
   const headline = accountLabel ? `Invites from ${accountLabel} are paused` : "LinkedIn invites are paused";
@@ -509,19 +638,15 @@ export async function sendInvitePauseNotification(input: {
           ${textLinkHtml(overviewUrl(), "Open Omentir")}`,
   });
 
-  return ensureResendAccepted(
-    await resend.emails.send(
-      {
-        from: transactionalFrom(),
-        to: input.to,
-        subject: accountLabel ? `Invites paused for ${accountLabel}` : "LinkedIn invites paused",
-        html,
-        text,
-        tags: [{ name: "kind", value: "invite_pause_notification" }],
-      },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
-    ),
-  );
+  return sendEmail(client, {
+    templateKey: "invite_pause_notification",
+    from: transactionalFrom(),
+    to: input.to,
+    subject: accountLabel ? `Invites paused for ${accountLabel}` : "LinkedIn invites paused",
+    html,
+    text,
+    idempotencyKey: input.idempotencyKey,
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -538,8 +663,8 @@ export async function sendWorkspaceInviteEmail(input: {
   needsOwnPlan: boolean;
   idempotencyKey?: string;
 }) {
-  const resend = getResend();
-  if (!resend) return { skipped: true };
+  const client = getEmailClient();
+  if (!client) return { skipped: true };
 
   const inviter = input.inviterName.trim() || "Someone";
   const headline = `Join ${input.workspaceName} on Omentir`;
@@ -577,19 +702,15 @@ export async function sendWorkspaceInviteEmail(input: {
           ${textLinkHtml(input.link, "Accept the invite")}`,
   });
 
-  return ensureResendAccepted(
-    await resend.emails.send(
-      {
-        from: transactionalFrom(),
-        to: input.to,
-        subject: `${inviter} invited you to ${input.workspaceName} on Omentir`,
-        html,
-        text,
-        tags: [{ name: "kind", value: "workspace_invite" }],
-      },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
-    ),
-  );
+  return sendEmail(client, {
+    templateKey: "workspace_invite",
+    from: transactionalFrom(),
+    to: input.to,
+    subject: `${inviter} invited you to ${input.workspaceName} on Omentir`,
+    html,
+    text,
+    idempotencyKey: input.idempotencyKey,
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -651,8 +772,15 @@ function buildInterestedLeadEmail(input: Omit<InterestedLeadEmailInput, "to" | "
   ];
   const photoType = lead.photo?.contentType.split(";")[0]?.trim().toLowerCase();
   const photoExt = photoType === "image/png" ? "png" : photoType === "image/gif" ? "gif" : "jpg";
-  const attachments = lead.photo
-    ? [{ filename: `lead-photo.${photoExt}`, content: lead.photo.body.toString("base64"), contentId: LEAD_PHOTO_CID }]
+  const inlineImages: InlineImage[] | undefined = lead.photo
+    ? [
+        {
+          filename: `lead-photo.${photoExt}`,
+          contentType: photoExt === "jpg" ? "image/jpeg" : `image/${photoExt}`,
+          contentId: LEAD_PHOTO_CID,
+          body: lead.photo.body,
+        },
+      ]
     : undefined;
   const photoHtml = lead.photo
     ? `<td width="62" valign="top" style="width:62px;padding:0 0 18px;"><img src="cid:${LEAD_PHOTO_CID}" width="48" height="48" alt="${escapeHtml(leadName)}" style="display:block;width:48px;height:48px;border:0;border-radius:999px;object-fit:cover;"></td>`
@@ -721,30 +849,26 @@ function buildInterestedLeadEmail(input: Omit<InterestedLeadEmailInput, "to" | "
     html,
     text,
     subject: `${leadName} sounds interested`,
-    attachments,
+    inlineImages,
   };
 }
 
 export async function sendInterestedLeadNotification(input: InterestedLeadEmailInput) {
-  const resend = getResend();
-  if (!resend) return { skipped: true };
+  const client = getEmailClient();
+  if (!client) return { skipped: true };
 
   const email = buildInterestedLeadEmail(input);
 
-  return ensureResendAccepted(
-    await resend.emails.send(
-      {
-        from: transactionalFrom(),
-        to: input.to,
-        subject: email.subject,
-        html: email.html,
-        text: email.text,
-        ...(email.attachments ? { attachments: email.attachments } : {}),
-        tags: [{ name: "kind", value: "interested_lead" }],
-      },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
-    ),
-  );
+  return sendEmail(client, {
+    templateKey: "interested_lead",
+    from: transactionalFrom(),
+    to: input.to,
+    subject: email.subject,
+    html: email.html,
+    text: email.text,
+    inlineImages: email.inlineImages,
+    idempotencyKey: input.idempotencyKey,
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -832,24 +956,20 @@ function buildOwnerRequestEmail(input: Omit<OwnerRequestEmailInput, "to" | "idem
 }
 
 export async function sendOwnerRequestNotification(input: OwnerRequestEmailInput) {
-  const resend = getResend();
-  if (!resend) return { skipped: true };
+  const client = getEmailClient();
+  if (!client) return { skipped: true };
 
   const email = buildOwnerRequestEmail(input);
 
-  return ensureResendAccepted(
-    await resend.emails.send(
-      {
-        from: transactionalFrom(),
-        to: input.to,
-        subject: email.subject,
-        html: email.html,
-        text: email.text,
-        tags: [{ name: "kind", value: "owner_request" }],
-      },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
-    ),
-  );
+  return sendEmail(client, {
+    templateKey: "owner_request",
+    from: transactionalFrom(),
+    to: input.to,
+    subject: email.subject,
+    html: email.html,
+    text: email.text,
+    idempotencyKey: input.idempotencyKey,
+  });
 }
 
 type NewSignupNotificationInput = {
@@ -939,32 +1059,20 @@ function buildNewSignupNotificationEmail(input: NewSignupNotificationInput) {
 
 export async function sendNewSignupNotification(input: NewSignupNotificationInput) {
   if (!hostedEmailEnabled()) return { skipped: true, reason: "hosted_only" };
-  const resend = getResend();
-  if (!resend) return { skipped: true, reason: "missing_resend_api_key" };
+  const client = getEmailClient();
+  if (!client) return { skipped: true, reason: "missing_posthog_email_key" };
 
   const email = buildNewSignupNotificationEmail(input);
-  const idempotencyKey = `new-signup-notification-${input.userId}`;
 
-  const result = await resend.emails.send(
-    {
-      from: hostedNewSignupFrom(),
-      to: hostedNewSignupTo(),
-      subject: email.subject,
-      html: email.html,
-      text: email.text,
-      tags: [
-        { name: "kind", value: "new_signup_notification" },
-        { name: "user_id", value: input.userId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 256) },
-      ],
-    },
-    { idempotencyKey },
-  );
-
-  if (result.error) {
-    throw new Error(result.error.message);
-  }
-
-  return result;
+  return sendEmail(client, {
+    templateKey: "new_signup_notification",
+    from: hostedNewSignupFrom(),
+    to: hostedNewSignupTo(),
+    subject: email.subject,
+    html: email.html,
+    text: email.text,
+    idempotencyKey: `new-signup-notification-${input.userId}`,
+  });
 }
 
 export async function scheduleSignupWelcomeEmail(input: {
@@ -976,8 +1084,8 @@ export async function scheduleSignupWelcomeEmail(input: {
   sendImmediately?: boolean;
 }) {
   if (!hostedEmailEnabled()) return { skipped: true, reason: "hosted_only" };
-  const resend = getResend();
-  if (!resend) return { skipped: true, reason: "missing_resend_api_key" };
+  const client = getEmailClient();
+  if (!client) return { skipped: true, reason: "missing_posthog_email_key" };
 
   const firstName = input.firstName?.trim() || undefined;
   const scheduledAt = input.sendImmediately
@@ -985,14 +1093,17 @@ export async function scheduleSignupWelcomeEmail(input: {
     : new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const email = buildSignupWelcomeEmail({ firstName, unsubscribeUrl: input.unsubscribeUrl });
 
-  return resend.emails.send(
-    {
+  // The Clerk webhook answers 502 on { error } so Clerk retries it.
+  try {
+    return await sendEmail(client, {
+      templateKey: "signup_welcome",
       from: hostedWelcomeFrom(),
       to: input.to,
       subject: firstName ? `Welcome to Omentir, ${firstName}` : "Welcome to Omentir",
-      ...(scheduledAt ? { scheduledAt } : {}),
       html: email.html,
       text: email.text,
+      distinctId: input.userId,
+      scheduledAt,
       ...(input.unsubscribeUrl
         ? {
             headers: {
@@ -1001,11 +1112,9 @@ export async function scheduleSignupWelcomeEmail(input: {
             },
           }
         : {}),
-      tags: [
-        { name: "kind", value: "signup_welcome" },
-        { name: "user_id", value: input.userId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 256) },
-      ],
-    },
-    input.eventId ? { idempotencyKey: `signup-welcome-${input.eventId}` } : undefined,
-  );
+      idempotencyKey: input.eventId ? `signup-welcome-${input.eventId}` : undefined,
+    });
+  } catch (error) {
+    return { error: { message: error instanceof Error ? error.message : String(error) } };
+  }
 }

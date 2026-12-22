@@ -322,7 +322,10 @@ const sections: LegalSection[] = [
         hosted in the US. It receives page views, clicks, and replays of app
         sessions, with text typed into form fields masked.
       </>,
-      <>Resend sends account emails, such as reply alerts. It receives your email address and the alert text.</>,
+      <>
+        PostHog also sends account emails, such as reply alerts, through Amazon
+        SES. It receives your email address and the alert text.
+      </>,
     ],
   },
   {

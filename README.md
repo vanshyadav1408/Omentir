@@ -166,7 +166,7 @@ Copy `.env.example` to `.env`. Required local settings are validated at server s
 | `CRON_SECRET` | shared | yes | Required unless automation is disabled; used by the built-in scheduler and job routes |
 | `ENABLE_LIVE_AUTOMATION` | local | no | Live sends remain off unless exactly `true` |
 | `AUTOMATION_DISABLED` | shared | no | Emergency stop; skips scheduler and job execution |
-| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | optional | yes/mixed | Transactional notifications only in local mode |
+| `POSTHOG_PROJECT_SECRET_API_KEY` / `EMAIL_FROM` | optional | yes/mixed | Transactional notifications only in local mode, sent through PostHog |
 | `ALLOWED_DEV_ORIGINS` | dev only | no | Extra hostnames for Next.js HMR when using tunnels/proxies |
 
 \* Treat `LOCAL_APP_PASSWORD` as a secret even though it is typed by a human.
@@ -207,9 +207,9 @@ The process can run a **built-in scheduler** that calls `GET /api/jobs/automatio
 
 ### Email
 
-Local mode never sends Omentir marketing, founder, contact-form, or mailing-list email. Operational notifications can use your own Resend account. Without it, outreach still works and notification sends are skipped.
+Local mode never sends Omentir marketing, founder, contact-form, or mailing-list email. Operational notifications can go through your own PostHog project's transactional email, from a domain you verified there. Without it, outreach still works and notification sends are skipped.
 
-The same repository powers omentir.com and self-hosted installs. Hosted product identity (support addresses, welcome From lines, public contact channels) lives in `src/lib/hosted-identity.ts` as intentional defaults for cloud mode. Those paths are gated off when `RUN_LOCALLY=TRUE`. Self-hosters configure only their own `RESEND_FROM_EMAIL` (optional).
+The same repository powers omentir.com and self-hosted installs. Hosted product identity (support addresses, welcome From lines, public contact channels) lives in `src/lib/hosted-identity.ts` as intentional defaults for cloud mode. Those paths are gated off when `RUN_LOCALLY=TRUE`. Self-hosters configure only their own `EMAIL_FROM` (optional).
 
 ### Backups
 
@@ -310,7 +310,7 @@ Runtime configuration is validated when the server starts, so builds and contrib
 
 Use GitHub issues for reproducible defects in Omentir and feature proposals. Include the release tag, deployment method, sanitized logs, and reproduction steps.
 
-Provider setup, billing, quotas, outages, and account restrictions belong to Firebase/Google Cloud, your proxy provider, LinkedIn, Gemini, Typesafe, or Resend support. The community may help, but the project cannot operate or debug third-party accounts for self-hosters.
+Provider setup, billing, quotas, outages, and account restrictions belong to Firebase/Google Cloud, your proxy provider, LinkedIn, Gemini, Typesafe, or PostHog support. The community may help, but the project cannot operate or debug third-party accounts for self-hosters.
 
 Do not post secrets, customer data, access tokens, LinkedIn session cookies, service-account JSON, or private LinkedIn messages.
 

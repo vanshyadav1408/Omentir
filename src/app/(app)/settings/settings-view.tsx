@@ -863,7 +863,7 @@ export default function SettingsView({
 
                 {!notificationsEnabled ? (
                   <p className="mb-4 rounded-lg bg-[var(--md-sys-color-surface-container)] p-4 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                    Email notifications are disabled. Configure RESEND_API_KEY and RESEND_FROM_EMAIL, then restart Omentir to enable operational alerts.
+                    Email notifications are disabled. Configure POSTHOG_PROJECT_SECRET_API_KEY and EMAIL_FROM, then restart Omentir to enable operational alerts.
                   </p>
                 ) : null}
 

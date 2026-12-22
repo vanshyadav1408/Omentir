@@ -88,7 +88,7 @@ export default async function SettingsPage() {
       accountBilling={ownWorkspace.billing}
       localMode={isLocalMode()}
       notificationsEnabled={
-        !isLocalMode() || Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL)
+        !isLocalMode() || Boolean(process.env.POSTHOG_PROJECT_SECRET_API_KEY && process.env.EMAIL_FROM)
       }
     />
   );
