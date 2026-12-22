@@ -32,6 +32,8 @@ import {
 } from "@/lib/linkedin-health";
 import OutreachSwitch from "@/app/outreach-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
+import { billingRenewsOnWhop } from "@/lib/account-deletion";
+import CancelPlanDialog from "./cancel-plan-dialog";
 import DataControlsPanel from "./data-controls-panel";
 import PaymentHistory from "./payment-history";
 import ThemePicker from "./theme-picker";
@@ -176,6 +178,7 @@ function SubscriptionCard({
   status,
   manageHref,
   manageHint,
+  onCancel,
 }: {
   name: string;
   price: string;
@@ -183,6 +186,7 @@ function SubscriptionCard({
   status: { label: string; cls: string };
   manageHref: string;
   manageHint: string;
+  onCancel?: () => void;
 }) {
   return (
     <div className="rounded-md border border-zinc-200 bg-white p-5">
@@ -218,6 +222,16 @@ function SubscriptionCard({
             <polyline points="12 5 19 12 12 19" />
           </svg>
         </a>
+        {onCancel ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            style={{ fontFamily: "var(--font-varta)" }}
+            className="flex h-9 cursor-pointer items-center justify-center rounded-md border border-zinc-200 bg-white px-4 text-[13px] font-semibold leading-none text-zinc-950 transition hover:bg-zinc-50"
+          >
+            Cancel plan
+          </button>
+        ) : null}
         <span className="text-[11px] font-medium text-zinc-700">{manageHint}</span>
       </div>
     </div>
@@ -525,6 +539,10 @@ export default function SettingsView({
   const linkedInIsUnlimited = !Number.isFinite(linkedInAccountCap);
   const subscriptionActive =
     ownBilling?.status === "active" || ownBilling?.status === "bypassed";
+  // Extra seats renew as their own membership, so they do not count here.
+  const planRenewsOnWhop =
+    ownBilling !== undefined && billingRenewsOnWhop({ ...ownBilling, extraLinkedInSeats: 0 });
+  const [cancelPlanOpen, setCancelPlanOpen] = useState(false);
   const [notifFlags, setNotifFlags] = useState({ campaign: true, product: true });
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -1088,8 +1106,11 @@ export default function SettingsView({
                     manageHint={
                       appSumoTier
                         ? "Change tier or request a refund on AppSumo"
-                        : "Cancel or upgrade anytime"
+                        : planRenewsOnWhop
+                          ? "Upgrade or change your payment method on Whop"
+                          : "Cancel or upgrade anytime"
                     }
+                    onCancel={planRenewsOnWhop ? () => setCancelPlanOpen(true) : undefined}
                     detail={
                       appSumoTier ? (
                         `${includedLinkedInAccounts} LinkedIn ${
@@ -1158,6 +1179,10 @@ export default function SettingsView({
                 </div>
 
                 <div className="my-8 h-px bg-zinc-200" />
+
+                {cancelPlanOpen ? (
+                  <CancelPlanDialog onClose={() => setCancelPlanOpen(false)} />
+                ) : null}
 
                 <SectionHeader title="Billing details" />
 
