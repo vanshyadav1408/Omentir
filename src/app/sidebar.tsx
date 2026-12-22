@@ -38,7 +38,20 @@ function navClassName(active: boolean) {
 }
 
 function desktopNavClassName(active: boolean) {
-  return `${desktopNavBase} ${active ? navActive : navIdle}`;
+  return `${desktopNavBase} ${active ? "text-[var(--app-nav-active-ink)]" : navIdle}`;
+}
+
+// Keep a separate highlight in each group so it never slides across the empty rail.
+function SidebarHighlight({ index, fromBottom = false }: { index: number; fromBottom?: boolean }) {
+  if (index < 0) return null;
+  // Each step is one row plus the gap-0.5 between links.
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-x-3 -z-10 h-10 rounded-xl bg-[var(--app-nav-active-bg)] transition-transform duration-200 ease-[var(--md-sys-motion-easing-standard)] motion-safe:animate-[m3-fade-in_150ms_ease-out] motion-reduce:transition-none ${fromBottom ? "bottom-2" : "top-1"}`}
+      style={{ transform: `translateY(calc(${fromBottom ? -index : index} * (100% + var(--spacing) / 2)))` }}
+    />
+  );
 }
 
 function NavIcon({ name }: { name: string }) {
@@ -348,8 +361,9 @@ export default function Sidebar({
         </div>
 
         <nav
-          className={`flex flex-1 flex-col gap-0.5 overflow-y-auto pb-3 pt-1 transition-[padding] duration-300 ease-[cubic-bezier(0.2,0,0,1)] px-3`}
+          className={`relative isolate flex flex-1 flex-col gap-0.5 overflow-y-auto pb-3 pt-1 transition-[padding] duration-300 ease-[cubic-bezier(0.2,0,0,1)] px-3`}
         >
+          <SidebarHighlight index={primaryNav.findIndex((item) => linkActive(item.href))} />
           {primaryNav.map((item) => {
             const active = linkActive(item.href);
             return (
@@ -368,8 +382,12 @@ export default function Sidebar({
         </nav>
 
         <div
-          className={`mt-auto flex shrink-0 flex-col pb-2 pt-1 transition-[padding] duration-300 ease-[cubic-bezier(0.2,0,0,1)] px-3`}
+          className={`relative isolate mt-auto flex shrink-0 flex-col pb-2 pt-1 transition-[padding] duration-300 ease-[cubic-bezier(0.2,0,0,1)] px-3`}
         >
+          <SidebarHighlight
+            fromBottom
+            index={[workspaceActive, settingsActive, !localMode && showApi && apiActive].indexOf(true)}
+          />
           <WhatsNewButton className="mb-0.5 px-[10px]" collapsed={isCollapsed}>
             <SidebarLabel collapsed={isCollapsed}>What&apos;s new</SidebarLabel>
           </WhatsNewButton>
