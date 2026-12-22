@@ -198,7 +198,8 @@ export function mapMeResponse(response: VoyagerResponse) {
     last_name: text((mini as Rec).lastName),
     name: fullName((mini as Rec).firstName, (mini as Rec).lastName),
     headline: text((mini as Rec).occupation),
-    profile_picture_url: vectorImageUrl((mini as Rec).picture),
+    profile_picture_url:
+      vectorImageUrl(index.ref(mini, "picture")) || vectorImageUrl(index.ref(mini, "profilePicture")),
   };
 }
 

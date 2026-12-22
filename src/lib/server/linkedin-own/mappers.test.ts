@@ -46,7 +46,20 @@ test("network distance drives acceptance detection for invites", () => {
 test("/me identifies the connected account by its member id", () => {
   const me = mappers.mapMeResponse(fx.meResponse);
   expect(me).toMatchObject({ provider_id: fx.SELF, public_identifier: "sam-owner", name: "Sam Owner" });
+  expect(me?.profile_picture_url).toBe("https://media.licdn.com/dms/image/sam/400_400/a.jpg");
   expect(ownAccountIdForMember(me!.provider_id)).toBe(`own_${fx.SELF}`);
+});
+
+test("the connected sender keeps their photo when LinkedIn returns a reference or profilePicture", () => {
+  const { picture, ...mini } = fx.meResponse.included[0];
+  const photo = { entityUrn: "urn:li:image:sam", ...picture };
+  for (const fields of [{ "*picture": photo.entityUrn }, { profilePicture: { vectorImage: picture } }]) {
+    const me = mappers.mapMeResponse({
+      data: fx.meResponse.data,
+      included: [{ ...mini, ...fields }, photo],
+    });
+    expect(me?.profile_picture_url).toBe("https://media.licdn.com/dms/image/sam/400_400/a.jpg");
+  }
 });
 
 test("people search keeps LinkedIn's ranking and yields ids invites can use", () => {

@@ -8,19 +8,20 @@ export type SelectOption = {
   label: string;
   description?: string;
   imageUrl?: string;
+  imageRefreshUrl?: string;
   imageFallback?: string;
 };
 
-function OptionAvatar({ option, size = "sm" }: { option: SelectOption; size?: "sm" | "md" }) {
-  const className = size === "md" ? "h-8 w-8" : "h-6 w-6";
-  const textClass = size === "md" ? "text-[11px]" : "text-[10px]";
+function OptionAvatar({ option }: { option?: SelectOption }) {
+  if (!option?.imageUrl && !option?.imageRefreshUrl && !option?.imageFallback) return null;
 
   return (
     <LeadAvatar
       name={option.imageFallback || option.label || option.value}
       avatarUrl={option.imageUrl}
-      className={`${className} bg-[#0a66c2]`}
-      initialsClassName={`${textClass} font-semibold text-white`}
+      refreshUrl={option.imageRefreshUrl}
+      className="h-6 w-6 bg-[#0a66c2]"
+      initialsClassName="text-[10px] font-semibold text-white"
     />
   );
 }
@@ -119,9 +120,7 @@ export function SelectField({
             aria-expanded={isOpen}
           >
             <span className="flex min-w-0 flex-1 items-center gap-2.5">
-              {selectedOption?.imageUrl || selectedOption?.imageFallback ? (
-                <OptionAvatar option={selectedOption} />
-              ) : null}
+              <OptionAvatar option={selectedOption} />
               <span className="min-w-0 flex-1">
                 <span
                   className={`block truncate text-[14px] leading-5 ${
@@ -188,9 +187,7 @@ export function SelectField({
                 onClick={() => select(option.value)}
               >
                 <span className="m3-menu-item__leading">
-                  {option.imageUrl || option.imageFallback ? (
-                    <OptionAvatar option={option} size="md" />
-                  ) : null}
+                  <OptionAvatar option={option} />
                   <span className="m3-menu-item__label min-w-0">
                     <span className="block truncate">{option.label}</span>
                     {option.description ? (

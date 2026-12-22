@@ -1,7 +1,8 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/server/auth";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
-import { getLeadsByIds } from "@/lib/server/data";
+import { getLeadsByIds, getLinkedInAccountForWorkspace } from "@/lib/server/data";
+import { retrieveOwnLinkedInProfile } from "@/lib/server/linkedin";
 import { fetchLeadAvatarBytes } from "@/lib/server/lead-avatar-fetch";
 import {
   getLeadAvatarCache,
@@ -42,6 +43,21 @@ async function cachedImage(leadId: string) {
   return cached ? imageResponse(cached.body, cached.contentType) : null;
 }
 
+// The selected sender and its menu row can mount separately. Share the lookup
+// even for accounts with no photo, so reopening the menu doesn't hit LinkedIn.
+const accountPhotos = new Map<string, Promise<string | undefined>>();
+
+function accountPhotoUrl(accountId: string) {
+  const existing = accountPhotos.get(accountId);
+  if (existing) return existing;
+  const lookup = retrieveOwnLinkedInProfile(accountId)
+    .then((profile) => httpsAvatarUrl(profile?.avatarUrl))
+    .catch(() => undefined);
+  accountPhotos.set(accountId, lookup);
+  setTimeout(() => accountPhotos.delete(accountId), 60_000).unref();
+  return lookup;
+}
+
 export async function GET(request: NextRequest) {
   const { userId } = await auth();
   if (!userId) return emptyImage(401);
@@ -55,6 +71,22 @@ export async function GET(request: NextRequest) {
     })
   ) {
     return emptyImage(429);
+  }
+
+  const linkedInAccountId = request.nextUrl.searchParams.get("linkedInAccountId")?.trim();
+  if (linkedInAccountId) {
+    if (linkedInAccountId.includes("/")) return emptyImage(400);
+    const workspace = await resolveActiveWorkspace(userId);
+    const account = await getLinkedInAccountForWorkspace(workspace.id, linkedInAccountId);
+    if (!account) return emptyImage(404);
+
+    const url = await accountPhotoUrl(account.accountId);
+    if (!url || !isLinkedInMediaUrl(url)) return emptyImage(404);
+
+    const avatar = await fetchLeadAvatarBytes(url);
+    if (avatar) return imageResponse(avatar.body, avatar.contentType);
+    // The CDN can accept a browser request even when it refused the server.
+    return NextResponse.redirect(url);
   }
 
   const leadId = request.nextUrl.searchParams.get("leadId")?.trim();

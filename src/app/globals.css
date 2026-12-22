@@ -8080,6 +8080,18 @@ body.app-compact:has(.dashboard-shell) .m3-text-field--textarea .m3-text-field__
   line-height: 18px;
 }
 
+.outreach-account-picker .m3-menu {
+  --md-sys-menu-item-padding-x: 10px;
+  margin-top: 4px;
+  padding-block: 4px;
+  border-radius: 14px;
+}
+
+.outreach-account-picker .m3-menu-item__label {
+  font-size: 14px;
+  line-height: 20px;
+}
+
 :root:has(.dashboard-shell) .m3-text-field--outlined[data-focused="true"] .m3-text-field__shell {
   border-color: var(--app-field-border-focus);
 }

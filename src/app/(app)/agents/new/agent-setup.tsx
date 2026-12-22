@@ -198,7 +198,7 @@ function linkedInAccountOptions(
       value: account.id,
       label,
       imageUrl: account.avatarUrl,
-      imageFallback: label,
+      imageRefreshUrl: `/api/app/avatar?linkedInAccountId=${encodeURIComponent(account.id)}`,
     };
   });
 }
@@ -1833,9 +1833,11 @@ export default function AgentSetup({
 
         <SelectField
           label="LinkedIn account"
+          className="outreach-account-picker"
           options={linkedInAccountSelectOptions}
           value={linkedInAccountId}
           onChange={setLinkedInAccountId}
+          clearable={false}
           placeholder="Select LinkedIn account"
         />
 

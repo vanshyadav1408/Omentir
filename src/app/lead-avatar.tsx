@@ -13,12 +13,14 @@ const DURABLE_RETRY_LIMIT = 8;
 export function LeadAvatar({
   name,
   avatarUrl,
+  refreshUrl,
   leadId,
   className,
   initialsClassName,
 }: {
   name: string;
   avatarUrl?: string;
+  refreshUrl?: string;
   leadId?: string;
   className: string;
   initialsClassName: string;
@@ -27,11 +29,12 @@ export function LeadAvatar({
   const [durableRetry, setDurableRetry] = useState(0);
   const candidates = useMemo(() => {
     const list = avatarImgCandidates({ leadId, avatarUrl });
+    if (refreshUrl) list.push(refreshUrl);
     const durable = durableLeadAvatarUrl(leadId);
     const retried = durableLeadAvatarUrlWithRetry(leadId, durableRetry);
     if (!durable || !retried || durableRetry <= 0) return list;
     return list.map((candidate) => (candidate === durable ? retried : candidate));
-  }, [leadId, avatarUrl, durableRetry]);
+  }, [leadId, avatarUrl, refreshUrl, durableRetry]);
   const candidateKey = candidates.join("\n");
   const src = candidates.find((candidate) => !failed.includes(candidate));
   const durable = durableLeadAvatarUrlWithRetry(leadId, durableRetry);
