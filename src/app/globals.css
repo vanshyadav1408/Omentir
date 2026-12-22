@@ -1153,6 +1153,8 @@ select:not([class*="border-0"]):not([class*="border-none"]):focus-visible {
   padding: 0 8px;
   font-size: 12px;
   line-height: 16px;
+  /* Keep the shell visible behind the query, even during browser autofill. */
+  background-clip: text !important;
 }
 .m3-text-field--compact .m3-text-field__affix {
   width: 28px;
