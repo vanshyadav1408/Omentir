@@ -198,6 +198,7 @@ export async function draftUpcomingMessagePreview(input: {
       conversation: conversation?.messages || [],
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
+      writingInstructions: campaign.writingInstructions,
       inviteNote: input.inviteNote,
     });
     if (!body.trim()) return undefined;

@@ -40,7 +40,11 @@ import {
   upsertProductProfile,
 } from "./data";
 import { sumAgentLeadTotals } from "@/lib/agent-lead-totals";
-import { NEW_AGENT_MESSAGE_TONE, sendWindowForOutreachAttach } from "@/lib/agent-setup-defaults";
+import {
+  MAX_WRITING_INSTRUCTIONS_CHARS,
+  NEW_AGENT_MESSAGE_TONE,
+  sendWindowForOutreachAttach,
+} from "@/lib/agent-setup-defaults";
 import {
   buildDefaultAiOutreachSteps,
   campaignStepsFromActions,
@@ -147,6 +151,8 @@ const agentOutreachFields = {
   steps: z.array(outreachSequenceActionSchema).min(1).max(20).optional(),
   messageTone: z.enum(["professional", "conversational", "direct"]).optional(),
   campaignGoal: z.enum(["warm", "demo"]).optional(),
+  // Empty string clears them.
+  writingInstructions: z.string().trim().max(MAX_WRITING_INSTRUCTIONS_CHARS).optional(),
 } as const;
 
 export const createAgentPayloadSchema = z
@@ -501,6 +507,7 @@ function agentOutreachSummary(agent: Agent, campaigns: Campaign[]) {
       notifyOnReply: primary?.notifyOnReply ?? null,
       messageTone: primary?.messageTone || null,
       campaignGoal: primary?.campaignGoal || null,
+      writingInstructions: primary?.writingInstructions || null,
       stepCount: primary?.steps?.length || 0,
     },
   };
@@ -559,6 +566,7 @@ async function ensureOutreachCampaign(input: {
   steps?: CampaignStep[];
   messageTone?: string;
   campaignGoal?: "warm" | "demo";
+  writingInstructions?: string;
 }) {
   const steps = input.steps ?? buildDefaultAiOutreachSteps();
   const usesAiMessages = steps.some(
@@ -587,6 +595,7 @@ async function ensureOutreachCampaign(input: {
     sendWindow: input.sendWindow,
     messageTone: input.messageTone || NEW_AGENT_MESSAGE_TONE,
     ...(input.campaignGoal ? { campaignGoal: input.campaignGoal } : {}),
+    ...(input.writingInstructions ? { writingInstructions: input.writingInstructions } : {}),
   });
   await enrollGroupInCampaign(input.workspaceId, campaign);
   return campaign;
@@ -776,6 +785,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
     sendWindow: SendWindow;
     messageTone: string;
     campaignGoal: "warm" | "demo" | null;
+    writingInstructions: string | null;
   } | null = null;
 
   if (wantsOutreach) {
@@ -799,6 +809,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
         steps: customSteps,
         messageTone: input.messageTone,
         campaignGoal: input.campaignGoal,
+        writingInstructions: input.writingInstructions,
       });
       outreachConfigured = true;
       outreachSummary = {
@@ -808,6 +819,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
         sendWindow,
         messageTone: input.messageTone || NEW_AGENT_MESSAGE_TONE,
         campaignGoal: input.campaignGoal || null,
+        writingInstructions: input.writingInstructions || null,
       };
     } catch (error) {
       // Roll back the agent so a failed outreach attach does not leave a
@@ -983,7 +995,8 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     input.bookingLink !== undefined ||
     input.notifyOnReply !== undefined ||
     input.messageTone !== undefined ||
-    input.campaignGoal !== undefined;
+    input.campaignGoal !== undefined ||
+    input.writingInstructions !== undefined;
 
   let outreach: {
     configured: boolean;
@@ -994,6 +1007,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     notifyOnReply?: boolean | null;
     messageTone?: string | null;
     campaignGoal?: "warm" | "demo" | null;
+    writingInstructions?: string | null;
   } | undefined;
 
   if (wantsOutreachPolicy) {
@@ -1024,6 +1038,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     const sendWindow = sendWindowForOutreachAttach(input.sendWindow, existing?.sendWindow);
     const messageTone = input.messageTone ?? existing?.messageTone ?? NEW_AGENT_MESSAGE_TONE;
     const campaignGoal = input.campaignGoal ?? existing?.campaignGoal;
+    const writingInstructions = input.writingInstructions ?? existing?.writingInstructions;
 
     let created = false;
     let sequencesUpdated = 0;
@@ -1052,6 +1067,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
         steps: customSteps,
         messageTone,
         campaignGoal,
+        writingInstructions,
       });
       created = true;
       sequencesUpdated = 1;
@@ -1065,6 +1081,9 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
           notifyOnReply,
           messageTone,
           ...(campaignGoal ? { campaignGoal } : {}),
+          ...(input.writingInstructions !== undefined
+            ? { writingInstructions: input.writingInstructions }
+            : {}),
           ...(input.sendWindow !== undefined ? { sendWindow: input.sendWindow } : {}),
         },
       );
@@ -1086,6 +1105,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       notifyOnReply,
       messageTone,
       campaignGoal: campaignGoal || null,
+      writingInstructions: writingInstructions || null,
     };
   }
 

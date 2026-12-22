@@ -1,3 +1,13 @@
+import { MAX_WRITING_INSTRUCTIONS_CHARS } from "./agent-setup-defaults";
+
+// Shared with the OpenAPI spec.
+export const writingInstructions = {
+  type: "string",
+  maxLength: MAX_WRITING_INSTRUCTIONS_CHARS,
+  description:
+    "Plain-language rules and example messages for AI-written notes, messages and replies. Beats messageTone. Cannot add links or prices. Empty string clears it.",
+} as const;
+
 export const agentToolInputSchemas = {
   omentir_get_context: {
     type: "object",
@@ -133,6 +143,7 @@ export const agentToolInputSchemas = {
         enum: ["warm", "demo"],
         description: "warm = conversations; demo = book meetings. Fed into AI message prompts.",
       },
+      writingInstructions,
       prompt: {
         type: "string",
         description:
@@ -248,6 +259,7 @@ export const agentToolInputSchemas = {
       },
       messageTone: { enum: ["professional", "conversational", "direct"] },
       campaignGoal: { enum: ["warm", "demo"] },
+      writingInstructions,
       prompt: {
         type: "string",
         description:

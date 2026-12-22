@@ -2634,6 +2634,8 @@ export async function updateCampaign(
       | "notifyOnReply"
       | "messageTone"
       | "campaignGoal"
+      | "writingInstructions"
+      | "skipExistingConnections"
     >
   >,
 ) {
@@ -2654,7 +2656,31 @@ export async function updateCampaign(
   if (patch.steps) {
     await remapCampaignEnrollments(workspaceId, campaignId, campaign.steps, patch.steps);
   }
+  if (
+    patch.writingInstructions !== undefined &&
+    patch.writingInstructions !== (campaign.writingInstructions || "")
+  ) {
+    await clearMessageDrafts(workspaceId, campaignId);
+  }
   return { ...campaign, ...next } as Campaign;
+}
+
+// Leads already waiting have a message drafted under the old instructions.
+// The send path writes a new one when there is no stored draft.
+async function clearMessageDrafts(workspaceId: string, campaignId: string) {
+  const snap = await collection<CampaignEnrollment>("campaignEnrollments")
+    .where("workspaceId", "==", workspaceId)
+    .where("campaignId", "==", campaignId)
+    .get();
+  const drafted = snap.docs.filter((doc) => doc.data().nextMessageDraft);
+
+  for (let index = 0; index < drafted.length; index += 400) {
+    const batch = getDb().batch();
+    for (const doc of drafted.slice(index, index + 400)) {
+      batch.update(doc.ref, { nextMessageDraft: FieldValue.delete() });
+    }
+    await batch.commit();
+  }
 }
 
 // The agent editor owns the send window, but the window lives on the campaign
@@ -2693,6 +2719,7 @@ export async function setOutreachPolicyForGroup(
       | "sendWindow"
       | "messageTone"
       | "campaignGoal"
+      | "writingInstructions"
     >
   >,
 ) {

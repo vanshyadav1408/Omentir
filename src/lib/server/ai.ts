@@ -1634,6 +1634,20 @@ The robotic version of the first example. Never write like this:
 
 const OUTREACH_CANDIDATE_COUNT = 3;
 
+// Part of the brief for the writer and the judge, so a draft that follows the
+// owner's rules isn't voted down for breaking the house style.
+function writingInstructionsForDrafting(instructions: string | undefined, maxChars: number) {
+  if (!instructions) return "";
+  return `
+
+The account owner's own writing instructions for this campaign:
+<writing_instructions>
+${instructions}
+</writing_instructions>
+Follow them. They win over the tone, opening, structure, and style guidance above and in your general rules, including whether to use the prospect's name. Skip rules meant for a different kind of message than this one. What they say about the sender and the sender's offer counts as sender facts. Example messages in them show style and structure only: never carry over what they say about another prospect.
+Whatever they ask, never go over ${maxChars} characters, invent facts, or add a link, price, attachment, or promise to send something that the brief above doesn't allow.`;
+}
+
 type OutreachCandidates = { candidates?: Array<{ message?: unknown } | string> };
 
 // Writer proposes several candidates, code drops the mechanical failures, and
@@ -1646,8 +1660,10 @@ async function writeOutreachMessage(input: {
   checks: OutreachCheckContext;
   judgeFocus: string;
 }) {
+  const instructions = input.checks.writingInstructions?.trim();
+  const brief = `${input.task}${writingInstructionsForDrafting(instructions, input.checks.maxChars)}`;
   const result = await generateJson<OutreachCandidates>(
-    `${input.task}
+    `${brief}
 
 Write ${OUTREACH_CANDIDATE_COUNT} versions. Make them genuinely different: each should lead with a different detail or angle, not reword the same sentence. Every version must work on its own and fit in ${input.checks.maxChars} characters.
 
@@ -1678,7 +1694,7 @@ ${input.facts}`,
   const judged = await generateJson<{ choice: number }>(
     `Pick the LinkedIn message the sender should actually send.
 
-Disqualify any candidate that states something about the prospect or the sender that the facts below don't support. Among the rest, pick the one that:
+Disqualify any candidate that states something about the prospect or the sender that the facts below${instructions ? " or the account owner's instructions" : ""} don't support. ${instructions ? "Then drop any that ignore the account owner's writing instructions, unless all of them do. " : ""}Among the rest, pick the one that:
 1. ${input.judgeFocus}
 2. Sounds most like a real person typed it, not software.
 3. Is most specific to this prospect and gives them the easiest reason to reply.
@@ -1686,7 +1702,7 @@ Disqualify any candidate that states something about the prospect or the sender 
 Return only JSON: {"choice": N}, where N is the candidate number, or 0 if every candidate is disqualified.
 
 The brief the writer followed:
-${input.task}
+${brief}
 
 Candidates:
 ${survivors.map((message, index) => `${index + 1}. ${message}`).join("\n")}
@@ -1724,6 +1740,7 @@ export async function draftCampaignMessage(input: {
   // The user's intent captured at campaign creation.
   campaignGoal?: "warm" | "demo";
   messageTone?: string;
+  writingInstructions?: string;
   // The note the connection request carried, if any. LinkedIn shows it in the
   // thread but it is never stored as a conversation message, so the first
   // message must be told about it to build on it instead of re-introducing.
@@ -1825,6 +1842,7 @@ Campaign: ${input.campaignName}${templateHintForDrafting(input.templateHint)}`;
       allowedNames: nameExemptionsForChecks(input.lead, input.productProfile),
       allowCallAsk: demoGoal,
       pricingAllowed: false,
+      writingInstructions: input.writingInstructions,
       maxChars: AI_OUTBOUND_MESSAGE_LIMIT,
     },
     judgeFocus:
@@ -1849,6 +1867,7 @@ export async function draftConnectionNote(input: {
   senderName?: string;
   campaignGoal?: "warm" | "demo";
   messageTone?: string;
+  writingInstructions?: string;
 }) {
   const firstName = input.lead.name.split(" ")[0] || "there";
   const companyName = input.productProfile?.companyName || "our company";
@@ -1893,6 +1912,7 @@ Campaign: ${input.campaignName}`;
       leadHasReplied: false,
       allowCallAsk: false,
       pricingAllowed: false,
+      writingInstructions: input.writingInstructions,
       maxChars: AI_CONNECTION_NOTE_LIMIT,
     },
     judgeFocus: "Gives this specific person a clear, low-pressure reason to accept.",
@@ -2151,6 +2171,7 @@ export async function draftCampaignReplyMessage(input: {
   // The user's intent captured at campaign creation.
   campaignGoal?: "warm" | "demo";
   messageTone?: string;
+  writingInstructions?: string;
   replyHandling?: CampaignReplyHandling;
   bookingLink?: string;
   // What their latest message asked for that text can't deliver. Pass it only
@@ -2245,6 +2266,7 @@ ${conversationContext}`,
       allowedLink: shareBookingLinkNow ? input.bookingLink : undefined,
       requireAllowedLink: shareBookingLinkNow,
       sendPromiseAllowed: Boolean(ownerRequest),
+      writingInstructions: input.writingInstructions,
       maxChars: AI_OUTBOUND_MESSAGE_LIMIT,
     },
     judgeFocus: "Answers the prospect's latest message directly and follows the brief.",

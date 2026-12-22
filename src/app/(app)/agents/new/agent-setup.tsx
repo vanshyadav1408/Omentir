@@ -29,6 +29,7 @@ import {
 } from "@/app/toast";
 import {
   agentFormOutreachDefaults,
+  MAX_WRITING_INSTRUCTIONS_CHARS,
   type AgentMessageTone,
 } from "@/lib/agent-setup-defaults";
 import type { Agent, CampaignReplyHandling, CampaignStep, SendWindow } from "@/lib/server/types";
@@ -92,6 +93,9 @@ type AgentSetupProps = {
   initialSendWindow?: SendWindow;
   // Same split as sendWindow: stored campaign tone on edit, new-agent default otherwise.
   initialMessageTone?: string;
+  initialCampaignGoal?: "warm" | "demo";
+  initialWritingInstructions?: string;
+  initialSkipExistingConnections?: boolean;
   // True only when a campaign already exists. Resume-at-plan-limit reuses an
   // agent row with no campaign; that is first-time outreach and must not use
   // the edit fallbacks (always / professional).
@@ -774,6 +778,9 @@ export default function AgentSetup({
   initialAgent,
   initialSendWindow,
   initialMessageTone,
+  initialCampaignGoal,
+  initialWritingInstructions,
+  initialSkipExistingConnections,
   hasExistingCampaign = false,
   initialSteps,
   initialReplyHandling,
@@ -862,6 +869,7 @@ export default function AgentSetup({
   const outreachDefaults = agentFormOutreachDefaults({
     storedSendWindow: initialSendWindow,
     storedMessageTone: initialMessageTone,
+    storedCampaignGoal: initialCampaignGoal,
     hasExistingCampaign,
   });
   // Extended hours is the default for NEW agents (every day 7am-10pm), including
@@ -895,15 +903,17 @@ export default function AgentSetup({
   const [aiConnectionNote, setAiConnectionNote] = useState(() =>
     Boolean(initialSteps?.some((step) => step.type === "connect" && step.aiNote)),
   );
-  const [campaignGoal, setCampaignGoal] = useState<"warm" | "demo">(
-    initialAgent ? "warm" : "demo",
-  );
+  const [campaignGoal, setCampaignGoal] = useState<"warm" | "demo">(outreachDefaults.campaignGoal);
   // Conversational is the default for NEW agents and for resume-at-plan-limit
   // (no campaign yet). Existing campaigns keep their stored tone; campaigns
   // with none stored keep professional, which is the voice the model already uses
   // when messageTone is missing.
   const [messageTone, setMessageTone] = useState<AgentMessageTone>(outreachDefaults.messageTone);
-  const [excludeFirstDegree, setExcludeFirstDegree] = useState(true);
+  const [writingInstructions, setWritingInstructions] = useState(initialWritingInstructions || "");
+  const [skipExistingConnections, setSkipExistingConnections] = useState(
+    // An imported list is hand-picked, so it starts off there.
+    initialSkipExistingConnections ?? (!hasExistingCampaign && !outreachOnly),
+  );
   const [prompt, setPrompt] = useState(initialAgent?.prompt || "");
   const [titles, setTitles] = useState<string[]>(initialAgent?.filters.titles ?? []);
   const [industries, setIndustries] = useState<string[]>(initialAgent?.filters.industries ?? []);
@@ -1765,7 +1775,7 @@ export default function AgentSetup({
             </p>
             <p>
               <span className="font-semibold text-zinc-900">First-degree connections: </span>
-              {excludeFirstDegree ? "Excluded" : "Included"}
+              {skipExistingConnections ? "Excluded" : "Included"}
             </p>
             <p>
               <span className="font-semibold text-zinc-900">When a lead replies: </span>
@@ -1913,9 +1923,6 @@ export default function AgentSetup({
           description={companyDescription}
           onEdit={() => setCompanyModalOpen(true)}
         />
-
-        <input type="hidden" name="campaignGoal" value={campaignGoal} />
-        <input type="hidden" name="messageTone" value={messageTone} />
 
         {/* Campaign Goal */}
         <div className="rounded-md border border-zinc-200 bg-white p-5">
@@ -2134,20 +2141,32 @@ export default function AgentSetup({
           </div>
         </div>
 
+        <div className="rounded-md border border-zinc-200 bg-white p-5">
+          <TextAreaField
+            label="Writing instructions"
+            value={writingInstructions}
+            onChange={(event) => setWritingInstructions(event.target.value)}
+            maxLength={MAX_WRITING_INSTRUCTIONS_CHARS}
+            rows={4}
+            placeholder={'Never say "happy to connect". End with a question.'}
+          />
+        </div>
+          </>
+        )}
+
         {/* Skip first-degree connections */}
-        <input type="hidden" name="excludeFirstDegree" value={excludeFirstDegree ? "on" : ""} />
         <button
           type="button"
-          onClick={() => setExcludeFirstDegree((v) => !v)}
+          onClick={() => setSkipExistingConnections((v) => !v)}
           className="flex w-full items-start gap-3 rounded-md border border-zinc-200 bg-white p-4 text-left transition hover:bg-zinc-50"
         >
           <span
             className={
               "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md transition " +
-              (excludeFirstDegree ? "bg-[#ffe8ea] text-[#e85e6b]" : "border border-zinc-300 bg-white")
+              (skipExistingConnections ? "bg-[#ffe8ea] text-[#e85e6b]" : "border border-zinc-300 bg-white")
             }
           >
-            {excludeFirstDegree ? (
+            {skipExistingConnections ? (
               <svg
                 className="h-3 w-3"
                 viewBox="0 0 24 24"
@@ -2170,8 +2189,6 @@ export default function AgentSetup({
             </span>
           </span>
         </button>
-          </>
-        )}
       </div>
     );
   }
@@ -2756,6 +2773,10 @@ export default function AgentSetup({
         <>
           <input type="hidden" name="aiDefaultOutreach" value="on" />
           {aiConnectionNote ? <input type="hidden" name="aiConnectionNote" value="on" /> : null}
+          {/* The outreach step is unmounted when Review submits. */}
+          <input type="hidden" name="campaignGoal" value={campaignGoal} />
+          <input type="hidden" name="messageTone" value={messageTone} />
+          <textarea hidden name="writingInstructions" value={writingInstructions} readOnly />
         </>
       ) : (
         <input type="hidden" name="manualDefaultOutreach" value="on" />
@@ -2783,6 +2804,7 @@ export default function AgentSetup({
         value={!stealCustomers && outreachMode === "manual" && !notifyOnReply ? "off" : "on"}
       />
       <input type="hidden" name="sendWindow" value={sendWindow} />
+      <input type="hidden" name="skipExistingConnections" value={skipExistingConnections ? "on" : "off"} />
       <input
         type="hidden"
         name="mode"

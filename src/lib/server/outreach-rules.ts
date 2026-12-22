@@ -231,3 +231,15 @@ export function canSendCampaignMessage(
     lead.outreachStatus === "replied"
   );
 }
+
+// What happens to a lead who turns out to be a connection before any invite.
+export function existingConnectionPatch(
+  campaign: Pick<Campaign, "skipExistingConnections">,
+  currentStepIndex: number,
+  nextActionAt: string,
+): Partial<CampaignEnrollment> {
+  if (campaign.skipExistingConnections) {
+    return { status: "stopped", lastError: "Skipped: already a connection." };
+  }
+  return { status: "connected", currentStepIndex: currentStepIndex + 1, nextActionAt };
+}

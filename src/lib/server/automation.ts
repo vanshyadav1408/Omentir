@@ -127,6 +127,7 @@ import {
 import {
   canSendCampaignMessage,
   connectionNoteFor,
+  existingConnectionPatch,
   fitConnectionNote,
   inviteNotesFor,
   isInviteRateLimitedErrorType,
@@ -1117,6 +1118,7 @@ async function runEnrollment(
       senderName: account.displayName,
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
+      writingInstructions: campaign.writingInstructions,
       replyHandling: campaign.replyHandling,
       // Campaign may override; otherwise use the My Product demo booking link.
       bookingLink: resolveBookingLink(campaign.bookingLink, profile?.schedulingLink),
@@ -1381,18 +1383,17 @@ async function runEnrollment(
     }
 
     // Already a 1st-degree connection (connected manually or via another
-    // campaign): skip the redundant invite and move straight to messaging.
+    // campaign): skip the lead, or skip the invite and go straight to messaging.
     const alreadyConnected = await isFirstDegreeConnection({
       accountId: account.accountId,
       identifier: lead.providerProfileId || lead.linkedInUrl,
     });
     if (alreadyConnected) {
+      await updateCurrentEnrollment(
+        existingConnectionPatch(campaign, enrollment.currentStepIndex, addMinutes(1)),
+      );
+      if (campaign.skipExistingConnections) return "skipped-connection";
       await updateLead(enrollment.workspaceId, lead.id, { outreachStatus: "connected" });
-      await updateCurrentEnrollment({
-        status: "connected",
-        currentStepIndex: enrollment.currentStepIndex + 1,
-        nextActionAt: addMinutes(1),
-      });
       return "already-connected";
     }
 
@@ -1441,6 +1442,7 @@ async function runEnrollment(
             senderName: account.displayName,
             campaignGoal: campaign.campaignGoal,
             messageTone: campaign.messageTone,
+            writingInstructions: campaign.writingInstructions,
           }),
         );
       } catch (error) {
@@ -1666,6 +1668,7 @@ async function runEnrollment(
         conversation: messages,
         campaignGoal: campaign.campaignGoal,
         messageTone: campaign.messageTone,
+        writingInstructions: campaign.writingInstructions,
         inviteNote: (latestEnrollment ?? enrollment).connectionNote,
       }));
   }

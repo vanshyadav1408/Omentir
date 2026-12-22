@@ -2,6 +2,8 @@ import type { SendWindow } from "@/lib/server/types";
 
 export type AgentMessageTone = "professional" | "conversational" | "direct";
 
+export const MAX_WRITING_INSTRUCTIONS_CHARS = 3000;
+
 // Pre-selected when a user creates a Leads + outreach agent and leaves the
 // picker alone. Existing campaigns must not pick these up just by being opened.
 export const NEW_AGENT_SEND_WINDOW: SendWindow = "extended";
@@ -33,17 +35,27 @@ export function messageToneForAgentForm(
   return hasExistingCampaign ? EXISTING_AGENT_MESSAGE_TONE_FALLBACK : NEW_AGENT_MESSAGE_TONE;
 }
 
+// The AI treats a missing goal as "warm", so an existing agent opens on that.
+export function campaignGoalForAgentForm(
+  stored: "warm" | "demo" | undefined,
+  hasExistingCampaign: boolean,
+): "warm" | "demo" {
+  return stored ?? (hasExistingCampaign ? "warm" : "demo");
+}
+
 // Resume-at-plan-limit reuses an agent row that never got a campaign. That is
 // first-time outreach, so hasExistingCampaign must be false even though
 // initialAgent is set. An agent row is not a campaign to preserve.
 export function agentFormOutreachDefaults(input: {
   storedSendWindow?: SendWindow;
   storedMessageTone?: string;
+  storedCampaignGoal?: "warm" | "demo";
   hasExistingCampaign: boolean;
-}): { sendWindow: SendWindow; messageTone: AgentMessageTone } {
+}): { sendWindow: SendWindow; messageTone: AgentMessageTone; campaignGoal: "warm" | "demo" } {
   return {
     sendWindow: sendWindowForAgentForm(input.storedSendWindow, input.hasExistingCampaign),
     messageTone: messageToneForAgentForm(input.storedMessageTone, input.hasExistingCampaign),
+    campaignGoal: campaignGoalForAgentForm(input.storedCampaignGoal, input.hasExistingCampaign),
   };
 }
 

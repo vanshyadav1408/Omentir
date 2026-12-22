@@ -56,7 +56,7 @@ import {
   upsertLead,
   stopLeadOutreach,
 } from "@/lib/server/data";
-import { parseAgentMessageTone } from "@/lib/agent-setup-defaults";
+import { MAX_WRITING_INSTRUCTIONS_CHARS, parseAgentMessageTone } from "@/lib/agent-setup-defaults";
 import { buildLinkedInLeadCsv, parseLinkedInLeadCsv } from "@/lib/linkedin-csv";
 import { parseLinkedInSearchUrl } from "@/lib/server/linkedin-own/web-search";
 import { isAnonymousLinkedInProfile } from "@/lib/server/outreach-rules";
@@ -1613,6 +1613,17 @@ export async function updateAgentForSetupAction(...args: Parameters<typeof updat
   return withActionErrors(() => updateAgentForSetupActionImpl(...args));
 }
 
+function parseCampaignGoal(value: FormDataEntryValue | null) {
+  return value === "demo" || value === "warm" ? value : undefined;
+}
+
+// Undefined for manual messages, so saving there keeps what the owner wrote.
+function writingInstructionsFromForm(formData: FormData) {
+  const value = formData.get("writingInstructions");
+  if (typeof value !== "string") return undefined;
+  return value.trim().slice(0, MAX_WRITING_INSTRUCTIONS_CHARS);
+}
+
 async function updateAgentActionImpl(formData: FormData) {
   const workspace = await requireWorkspace();
   requireActiveSubscription(workspace);
@@ -1623,6 +1634,11 @@ async function updateAgentActionImpl(formData: FormData) {
       : parseReplyHandling(formData.get("replyHandling"));
   const bookingLink = await bookingLinkFromForm(formData, replyHandling, workspace.id);
   const messageTone = parseAgentMessageTone(String(formData.get("messageTone") || ""));
+  const campaignGoal = parseCampaignGoal(formData.get("campaignGoal"));
+  const writingInstructions = writingInstructionsFromForm(formData);
+  const skipExistingConnections = formData.has("skipExistingConnections")
+    ? formData.get("skipExistingConnections") === "on"
+    : undefined;
   // Editing an agent does not go through createCampaignAction, so the send
   // window picker on the same form has to be applied to the agent's existing
   // campaigns here or it silently does nothing after launch. Tone is the same:
@@ -1661,6 +1677,9 @@ async function updateAgentActionImpl(formData: FormData) {
         replyHandling,
         bookingLink: bookingLink || "",
         ...(messageTone ? { messageTone } : {}),
+        ...(campaignGoal ? { campaignGoal } : {}),
+        ...(writingInstructions !== undefined ? { writingInstructions } : {}),
+        ...(skipExistingConnections !== undefined ? { skipExistingConnections } : {}),
         ...(steps ? { steps } : {}),
         ...(editsSenders ? { senderAccountIds: sendersByCampaign.get(campaign.id) || [] } : {}),
       }),
@@ -1894,6 +1913,11 @@ async function createCampaignActionImpl(formData: FormData) {
   }
 
   const messageTone = parseAgentMessageTone(String(formData.get("messageTone") || ""));
+  const campaignGoal = parseCampaignGoal(formData.get("campaignGoal"));
+  const writingInstructions = writingInstructionsFromForm(formData);
+  const skipExistingConnections = formData.has("skipExistingConnections")
+    ? formData.get("skipExistingConnections") === "on"
+    : undefined;
   const senderAccountIds = await senderAccountIdsFromForm(workspace.id, formData, account.id);
   const campaign = await createCampaign(workspace.id, {
     name: String(formData.get("name") || "LinkedIn campaign").trim(),
@@ -1907,10 +1931,10 @@ async function createCampaignActionImpl(formData: FormData) {
     notifyOnReply: formData.get("notifyOnReply") !== "off",
     sendWindow: parseSendWindow(formData.get("sendWindow")),
     // Firestore rejects undefined properties - only set intent when provided.
-    ...(formData.get("campaignGoal")
-      ? { campaignGoal: formData.get("campaignGoal") === "demo" ? ("demo" as const) : ("warm" as const) }
-      : {}),
+    ...(campaignGoal ? { campaignGoal } : {}),
     ...(messageTone ? { messageTone } : {}),
+    ...(writingInstructions ? { writingInstructions } : {}),
+    ...(skipExistingConnections !== undefined ? { skipExistingConnections } : {}),
   });
 
   // Only enroll leads for campaigns that are actually live. Draft campaigns are

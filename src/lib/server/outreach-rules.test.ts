@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   connectionNoteFor,
+  existingConnectionPatch,
   inviteNotesFor,
   isInviteRateLimitedErrorType,
   renderTemplate,
@@ -108,5 +109,23 @@ describe("isInviteRateLimitedErrorType", () => {
 
   test("a resend block stays with the three-distinct-leads rule, because one of those is usually about that one person", () => {
     expect(isInviteRateLimitedErrorType("errors/cannot_resend_yet", "connect")).toBe(false);
+  });
+});
+
+describe("existingConnectionPatch", () => {
+  test("an owner who skips connections never has a cold message sent to someone they know", () => {
+    const patch = existingConnectionPatch({ skipExistingConnections: true }, 0, "later");
+    expect(patch.status).toBe("stopped");
+    expect(patch).not.toHaveProperty("nextActionAt");
+  });
+
+  test("agents that never saved the choice keep messaging connections without an invite", () => {
+    for (const campaign of [{}, { skipExistingConnections: false }]) {
+      expect(existingConnectionPatch(campaign, 0, "later")).toEqual({
+        status: "connected",
+        currentStepIndex: 1,
+        nextActionAt: "later",
+      });
+    }
   });
 });

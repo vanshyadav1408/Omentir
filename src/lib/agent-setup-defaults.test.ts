@@ -52,7 +52,12 @@ describe("agentFormOutreachDefaults", () => {
     expect(agentFormOutreachDefaults({ hasExistingCampaign: false })).toEqual({
       sendWindow: "extended",
       messageTone: "conversational",
+      campaignGoal: "demo",
     });
+  });
+
+  test("an agent saved without a goal opens on warm, which is how the AI already treats it", () => {
+    expect(agentFormOutreachDefaults({ hasExistingCampaign: true }).campaignGoal).toBe("warm");
   });
 
   test("opening an existing campaign still preserves stored window and tone", () => {
@@ -60,9 +65,10 @@ describe("agentFormOutreachDefaults", () => {
       agentFormOutreachDefaults({
         storedSendWindow: "business",
         storedMessageTone: "direct",
+        storedCampaignGoal: "demo",
         hasExistingCampaign: true,
       }),
-    ).toEqual({ sendWindow: "business", messageTone: "direct" });
+    ).toEqual({ sendWindow: "business", messageTone: "direct", campaignGoal: "demo" });
   });
 });
 

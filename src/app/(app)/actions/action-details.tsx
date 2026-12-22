@@ -59,6 +59,7 @@ export function resultMessage(result: string, kind: ScheduledAction["kind"]) {
   if (result === "connection") return { ok: true, text: "Connection request sent. The next step has been scheduled automatically." };
   if (result === "message") return { ok: true, text: "Message sent. The next step has been scheduled automatically." };
   if (result === "already-connected") return { ok: true, text: "This lead is already connected. The sequence advanced to the next step." };
+  if (result === "skipped-connection") return { ok: true, text: "Already a connection, so this lead was skipped." };
   if (result === "action-claimed") return { ok: true, text: "This action is already being processed." };
   if (result === "invite-limit") return { ok: false, text: "Today’s connection-request limit has been reached. The action was rescheduled." };
   if (result === "invite-cooldown") return { ok: false, text: "New invitations are paused after LinkedIn rejected several attempts. This action remains scheduled; Send connection now will try again." };

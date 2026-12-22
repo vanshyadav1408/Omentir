@@ -27,6 +27,11 @@ describe("agent MCP tools", () => {
     expect(names).not.toContain("omentir_delete_workspace");
   });
 
+  test("writing instructions can be set on create and changed later, so a team can run its message style without the app", () => {
+    expect(agentToolInputSchemas.omentir_create_agent.properties).toHaveProperty("writingInstructions");
+    expect(agentToolInputSchemas.omentir_update_agent.properties).toHaveProperty("writingInstructions");
+  });
+
   test("switch workspace rebinds the existing token because minting a second key is human-only", () => {
     expect(agentToolInputSchemas.omentir_switch_workspace.required).toEqual(["workspaceId"]);
     expect(agentMcpTools.find((tool) => tool.name === "omentir_switch_workspace")?.annotations).toMatchObject({

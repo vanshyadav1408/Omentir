@@ -28,6 +28,9 @@ export type OutreachCheckContext = {
   // is a promise the owner has to keep, and they can't keep one they never
   // heard about.
   sendPromiseAllowed?: boolean;
+  // The owner's own rules beat the style checks, or every draft that obeys them
+  // would be thrown away. Length, links, pricing and promises stay checked.
+  writingInstructions?: string;
   maxChars: number;
 };
 
@@ -148,27 +151,33 @@ export function outreachMessageViolations(
   const violations: string[] = [];
   const cold = context.kind !== "reply" && !context.leadHasReplied;
   const questions = (text.match(/\?/g) || []).length;
+  const instructions = context.writingInstructions?.trim() || "";
+  // Phrase rules give way only when the owner's text uses that kind of phrase.
+  const ownerUses = (pattern: RegExp) => pattern.test(instructions);
 
   if (text.length > context.maxChars) violations.push(`over ${context.maxChars} characters`);
 
   // Addressing a stranger by first name reads as mail merge. Word-bounded so a
   // short name never matches inside an ordinary word ("Al" in "already").
   const name = context.leadFirstName.trim();
-  if (name.length > 1 && new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(text)) {
+  if (!instructions && name.length > 1 && new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(text)) {
     violations.push("addresses the lead by name");
   }
 
-  if (context.kind === "first") {
-    if (!text.startsWith("Hi,")) violations.push("first message must open with \"Hi,\"");
-    if (questions !== 1) violations.push("first message needs exactly one question");
-  } else if (context.kind === "note") {
-    if (!text.startsWith("Hi,")) violations.push("invite note must open with \"Hi,\"");
-  } else if (context.kind !== "reply" && GREETING.test(text)) {
-    violations.push("greeting in the middle of a thread");
+  // How to open and what to ask is the owner's call once they've written rules.
+  if (!instructions) {
+    if (context.kind === "first") {
+      if (!text.startsWith("Hi,")) violations.push("first message must open with \"Hi,\"");
+      if (questions !== 1) violations.push("first message needs exactly one question");
+    } else if (context.kind === "note") {
+      if (!text.startsWith("Hi,")) violations.push("invite note must open with \"Hi,\"");
+    } else if (context.kind !== "reply" && GREETING.test(text)) {
+      violations.push("greeting in the middle of a thread");
+    }
   }
 
   for (const [pattern, label] of ROBOTIC_PHRASES) {
-    if (pattern.test(text)) violations.push(label);
+    if (pattern.test(text) && !ownerUses(pattern)) violations.push(label);
   }
 
   const withoutAllowedLink = withoutAllowedNames(
@@ -198,12 +207,12 @@ export function outreachMessageViolations(
 
   if (cold) {
     // Nobody has answered yet: pressure and hype are what get a stranger ignored.
-    if (text.includes("!")) violations.push("exclamation mark in a cold message");
-    if (questions > 1) violations.push("more than one question");
-    if (PAIN_PROBE.test(text)) violations.push("probes for pain");
+    if (text.includes("!") && !instructions.includes("!")) violations.push("exclamation mark in a cold message");
+    if (!instructions && questions > 1) violations.push("more than one question");
+    if (PAIN_PROBE.test(text) && !ownerUses(PAIN_PROBE)) violations.push("probes for pain");
     const callAskAllowed =
       context.allowCallAsk && context.kind !== "first" && context.kind !== "note";
-    if (!callAskAllowed && CALL_ASK.test(text)) violations.push("asks for a call or demo");
+    if (!callAskAllowed && CALL_ASK.test(text) && !ownerUses(CALL_ASK)) violations.push("asks for a call or demo");
   }
 
   return violations;

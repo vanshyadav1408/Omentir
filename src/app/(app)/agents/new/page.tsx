@@ -192,6 +192,9 @@ export default async function NewAgentPage({
       initialAgent={agent}
       initialSendWindow={existingCampaign?.sendWindow}
       initialMessageTone={existingCampaign?.messageTone}
+      initialCampaignGoal={existingCampaign?.campaignGoal}
+      initialSkipExistingConnections={existingCampaign?.skipExistingConnections}
+      initialWritingInstructions={existingCampaign?.writingInstructions}
       hasExistingCampaign={Boolean(existingCampaign)}
       initialSteps={existingCampaign?.steps}
       initialSenderAccountIds={existingCampaign?.senderAccountIds}

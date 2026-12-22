@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { NEW_AGENT_SEND_WINDOW } from "@/lib/agent-setup-defaults";
+import { writingInstructions } from "@/lib/agent-tools";
 import { getAppBaseUrl } from "@/lib/server/runtime-config";
 
 export const dynamic = "force-dynamic";
@@ -106,6 +107,7 @@ const agentOutreachProperties = {
   steps: outreachSteps,
   messageTone: { enum: ["professional", "conversational", "direct"] },
   campaignGoal: { enum: ["warm", "demo"] },
+  writingInstructions,
 } as const;
 
 export async function GET() {

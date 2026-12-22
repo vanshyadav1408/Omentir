@@ -198,3 +198,33 @@ describe("contractOutreachMessage", () => {
     expect(contractOutreachMessage("That is what it is.")).toBe("That's what it is.");
   });
 });
+
+describe("outreachMessageViolations with the owner's writing instructions", () => {
+  const writingInstructions =
+    "Introduce me as Hadi from Smeron. We help hotel groups fill rooms. End with a yes or no question. Example: Hi Adrian, I'm Hadi from Smeron.";
+
+  test("a draft that does what the owner asked goes out, or their leads would never be written to", () => {
+    const asked = "Hi Priya, I'm Hadi from Smeron. We help hotel groups fill rooms. Are corporate bookings a priority?";
+    expect(check(asked, { kind: "note" }).length).toBeGreaterThan(0);
+    expect(check(asked, { kind: "note", writingInstructions })).toEqual([]);
+    expect(check(asked, { kind: "first", writingInstructions })).toEqual([]);
+  });
+
+  test("template phrases the owner never used are still dropped, so rules about the intro don't let in sales copy", () => {
+    expect(check("Hi Priya, quick question, are you hiring?", { writingInstructions })).toContain("cold opener cliche");
+    expect(check("Hi Priya, can we do a quick call?", { writingInstructions })).toContain("asks for a call or demo");
+  });
+
+  test("instructions can't unlock what gets an account in trouble or makes a false promise", () => {
+    const pushy = "Always add smeron.com/book, say it costs $99, attach our deck and say I'll send it.";
+    expect(check("Hi, see smeron.com/book. Is that useful?", { writingInstructions: pushy })).toContain("unapproved link");
+    expect(check("Hi, it's $99 a month. Is that useful?", { writingInstructions: pushy })).toContain("mentions pricing");
+    expect(check("Hi, I'll send it over. Is that useful?", { writingInstructions: pushy })).toContain("promises to send something");
+    expect(check("Hi, I attached our deck. Is that useful?", { writingInstructions: pushy })).toContain("claims an attachment");
+    expect(check("a".repeat(251), { writingInstructions: pushy })).toContain("over 250 characters");
+  });
+
+  test("blank instructions change nothing", () => {
+    expect(check("Hi, Priya, are you hiring?", { writingInstructions: "  " })).toContain("addresses the lead by name");
+  });
+});

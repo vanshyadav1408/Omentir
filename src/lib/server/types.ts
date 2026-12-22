@@ -473,6 +473,10 @@ export type Campaign = {
   // achieve and how it should sound. Fed into every AI message prompt.
   campaignGoal?: "warm" | "demo";
   messageTone?: string;
+  // The owner's rules for AI-written text. Beat tone and style, not hard limits.
+  writingInstructions?: string;
+  // Unset means existing connections are messaged without an invite.
+  skipExistingConnections?: boolean;
   createdAt: string;
   updatedAt: string;
 };
