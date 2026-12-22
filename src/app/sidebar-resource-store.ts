@@ -61,6 +61,8 @@ async function withStore<T>(
 }
 
 function recordKey(scope: string, resource: string) {
+  // Earlier inbox records lack the matched contacts and Overview replies.
+  if (resource === "conversations" || resource === "linkedinInbox") return `${scope}|${resource}:2`;
   return `${scope}|${resource}`;
 }
 
@@ -90,10 +92,11 @@ export function storeResource(scope: string, resource: string, data: Record<stri
   else setTimeout(write, 0);
 }
 
-// Whole-workspace lists the pages used to persist before Leads, Overview and
-// Agents moved to server-side pages and counts. Nothing reads them any more,
-// and on big workspaces each one is several MB of disk.
+// Obsolete inbox records and whole-workspace lists, some several MB each.
 const RETIRED_RESOURCES = [
+  "conversations",
+  "linkedinInbox",
+  "leadPreviews",
   "groups,leadPreviews",
   "agents,groups,leadDashboardPreviews,enrollmentPreviews,conversations",
   "agents,groups,leadAgentRefs,enrollmentPreviews",
@@ -103,13 +106,13 @@ const RETIRED_RESOURCES = [
 export async function pruneOtherUsers(userId: string) {
   const prefix = `${userId}:`;
   await withStore("readwrite", (store) => {
-    const cursorRequest = store.openCursor();
+    const cursorRequest = store.openKeyCursor();
     cursorRequest.onsuccess = () => {
       const cursor = cursorRequest.result;
       if (!cursor) return;
       const key = String(cursor.key);
       const resource = key.slice(key.indexOf("|") + 1);
-      if (!key.startsWith(prefix) || RETIRED_RESOURCES.includes(resource)) cursor.delete();
+      if (!key.startsWith(prefix) || RETIRED_RESOURCES.includes(resource)) store.delete(cursor.key);
       cursor.continue();
     };
   });

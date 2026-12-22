@@ -355,7 +355,7 @@ export async function findOwnedWorkspace(ownerId: string, workspaceId: string) {
 }
 
 async function workspaceIdsForOwner(ownerId: string, workspaceId?: string) {
-  const snap = await collection<Workspace>("workspaces").where("ownerId", "==", ownerId).get();
+  const snap = await collection<Workspace>("workspaces").where("ownerId", "==", ownerId).select().get();
   const ids = new Set(ownerBillingWorkspaceIds(ownerId, workspaceId));
   for (const doc of snap.docs) ids.add(doc.id);
   return [...ids];
@@ -372,10 +372,13 @@ function chunkIds(ids: string[]) {
   return chunks;
 }
 
-export async function listWorkspaceIdsSharingLinkedIn(workspaceId: string) {
-  const workspace = await findWorkspace(workspaceId);
-  if (!workspace) return [workspaceId];
-  return workspaceIdsForOwner(workspace.ownerId || workspace.id, workspaceId);
+export async function listWorkspaceIdsSharingLinkedIn(source: string | Workspace) {
+  if (typeof source === "string") {
+    const workspace = await findWorkspace(source);
+    if (!workspace) return [source];
+    source = workspace;
+  }
+  return workspaceIdsForOwner(source.ownerId || source.id, source.id);
 }
 
 export async function ownerWorkspaceForBilling(workspace: Workspace) {
@@ -402,19 +405,19 @@ async function listLinkedInAccountDocs(workspaceIds: string[], connectedOnly: bo
   return snaps.flatMap((snap) => snap.docs.map((doc) => doc.data()));
 }
 
-export async function listWorkspacesForOwner(ownerId: string) {
-  const primary = await ensureWorkspace(ownerId);
+export async function listWorkspacesForOwner(ownerId: string, primaryRead = ensureWorkspace(ownerId)) {
   try {
-    const snap = await collection<Workspace>("workspaces").where("ownerId", "==", ownerId).get();
-    const byId = new Map<string, Workspace>();
+    const [primary, snap] = await Promise.all([
+      primaryRead,
+      collection<Workspace>("workspaces").where("ownerId", "==", ownerId).get(),
+    ]);
+    // The parallel query can predate first-touch creation or a settings backfill.
+    const byId = new Map(snap.docs.map((doc) => [doc.id, doc.data()]));
     byId.set(primary.id, primary);
-    for (const doc of snap.docs) {
-      byId.set(doc.id, doc.data());
-    }
     return [...byId.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   } catch (error) {
     console.error("listWorkspacesForOwner failed", error);
-    return [primary];
+    return [await primaryRead];
   }
 }
 
@@ -1083,9 +1086,9 @@ export async function getLinkedInAccount(workspaceId: string) {
   return accounts[0] || null;
 }
 
-export async function listLinkedInAccounts(workspaceId: string) {
+export async function listLinkedInAccounts(workspace: string | Workspace) {
   return canonicalLinkedInAccountsByProvider(
-    await listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspaceId), true),
+    await listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspace), true),
   );
 }
 
@@ -1099,8 +1102,8 @@ export async function listAllLinkedInAccounts(workspaceId: string) {
 // Every LinkedIn account row this login owns, connected or not, across all of
 // its workspaces. Unlike listAllOwnedLinkedInAccounts, one row per document,
 // so a deletion can reach each of them.
-export async function listOwnerLinkedInAccountRows(workspaceId: string) {
-  return listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspaceId), false);
+export async function listOwnerLinkedInAccountRows(workspace: string | Workspace) {
+  return listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspace), false);
 }
 
 // Deletes account rows and the send-spacing doc keyed by each row id. Rows

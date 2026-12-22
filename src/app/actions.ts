@@ -126,11 +126,7 @@ import { resolveWebsiteFavicon } from "@/lib/server/website-favicon";
 import { withActionErrors } from "@/lib/server/action-errors";
 import { buildLeadsCsv } from "@/lib/leads-csv";
 import { resolveTimeZone } from "@/lib/time-zone";
-import {
-  cachedLeadPreviews,
-  invalidateWorkspaceLists,
-} from "@/lib/server/workspace-list-cache";
-import { findReplyLead, type ReplyLead } from "@/lib/overview-summary";
+import { invalidateWorkspaceLists } from "@/lib/server/workspace-list-cache";
 
 async function requireWorkspace() {
   return (await requireWorkspaceAccess()).workspace;
@@ -1200,28 +1196,6 @@ async function exportLeadGroupCsvActionImpl(groupId: string, timeZone: string) {
 
 export async function exportLeadGroupCsvAction(...args: Parameters<typeof exportLeadGroupCsvActionImpl>) {
   return withActionErrors(() => exportLeadGroupCsvActionImpl(...args));
-}
-
-// Overview's Replies card shows the lead behind each unread inbox thread. The
-// page no longer has every lead, so the match runs here against the cached
-// workspace list. Answers line up with `threads` by index (null = no lead).
-async function matchReplyLeadsActionImpl(
-  threads: Array<{ profileUrl?: string; profileName?: string }>,
-): Promise<Array<ReplyLead | null>> {
-  const workspace = await requireWorkspace();
-  requireActiveSubscription(workspace);
-  if (!Array.isArray(threads) || !threads.length) return [];
-  const leads = await cachedLeadPreviews(workspace.id);
-  return threads.slice(0, 200).map((thread) =>
-    findReplyLead(leads, {
-      profileUrl: typeof thread?.profileUrl === "string" ? thread.profileUrl : undefined,
-      profileName: typeof thread?.profileName === "string" ? thread.profileName : undefined,
-    }),
-  );
-}
-
-export async function matchReplyLeadsAction(...args: Parameters<typeof matchReplyLeadsActionImpl>) {
-  return withActionErrors(() => matchReplyLeadsActionImpl(...args));
 }
 
 async function stopLeadOutreachActionImpl(formData: FormData) {

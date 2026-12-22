@@ -61,7 +61,12 @@ function refresh<T>(key: string, entry: Entry<T>, load: () => Promise<T>) {
   return request;
 }
 
-async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+async function cached<T>(
+  key: string,
+  load: () => Promise<T>,
+  freshMs = FRESH_MS,
+  maxStaleMs = MAX_STALE_MS,
+): Promise<T> {
   const now = Date.now();
   evictIdle(now);
   let entry = entries.get(key) as Entry<T> | undefined;
@@ -73,8 +78,8 @@ async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
 
   if (entry.value !== undefined) {
     const age = now - entry.loadedAt;
-    if (age < FRESH_MS) return entry.value;
-    if (age < MAX_STALE_MS) {
+    if (age < freshMs) return entry.value;
+    if (age < maxStaleMs) {
       if (!entry.inflight) {
         refresh(key, entry, load).catch((error) => {
           console.error(
@@ -91,6 +96,17 @@ async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
 
 export function cachedLeadPreviews(workspaceId: string): Promise<LeadPreview[]> {
   return cached(`leads:${workspaceId}`, () => listLeadPreviews(workspaceId));
+}
+
+// Messages polls every five seconds. Keep its five-minute lead refresh, with
+// a short window to refresh in the background. Other pages still refresh the
+// same entry sooner, and user changes invalidate it immediately.
+export function cachedInboxLeads(workspaceId: string): Promise<LeadPreview[]> {
+  const key = `leads:${workspaceId}`;
+  const entry = entries.get(key);
+  // After a minute away, use the normal page freshness rules on return.
+  if (!entry || Date.now() - entry.usedAt >= 60_000) return cachedLeadPreviews(workspaceId);
+  return cached(key, () => listLeadPreviews(workspaceId), 5 * 60_000 - FRESH_MS, 5 * 60_000);
 }
 
 export function cachedEnrollmentPreviews(

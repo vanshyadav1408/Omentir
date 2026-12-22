@@ -7,7 +7,6 @@ import {
   ensureWorkspace,
   findOwnedWorkspace,
   listWorkspacesForOwner,
-  ownerWorkspaceForBilling,
 } from "./data";
 import type { Workspace } from "./types";
 import { listSharedWorkspaces, openSharedWorkspace } from "./workspace-team";
@@ -46,29 +45,31 @@ export type WorkspaceAccess = {
   primary: Workspace;
 };
 
-// Layout and page both resolve the workspace on a full load; cache per request
-// so that costs one Firestore read, not two.
+// The switcher and the active workspace share the same primary read per render.
+const primaryWorkspace = cache(ensureWorkspace);
+
 export const resolveActiveWorkspaceAccess = cache(async function resolveActiveWorkspaceAccess(
   userId: string,
 ): Promise<WorkspaceAccess> {
-  const primary = await ensureWorkspace(userId);
-  const own = (workspace: Workspace, owner: Workspace): WorkspaceAccess => ({
-    workspace: overlayOwnerExtraLinkedInSeats(workspace, owner),
+  const requestedId = await readActiveWorkspaceCookie();
+  const [primary, selected] = await Promise.all([
+    primaryWorkspace(userId),
+    requestedId && requestedId !== userId ? findOwnedWorkspace(userId, requestedId) : null,
+  ]);
+  const own = (workspace: Workspace): WorkspaceAccess => ({
+    workspace: overlayOwnerExtraLinkedInSeats(workspace, primary),
     role: "owner",
     primary,
   });
-  const requestedId = await readActiveWorkspaceCookie();
-  if (!requestedId || requestedId === primary.id) return own(primary, primary);
-
-  const selected = await findOwnedWorkspace(userId, requestedId);
-  if (selected) return own(selected, await ownerWorkspaceForBilling(selected));
+  if (!requestedId || requestedId === primary.id) return own(primary);
+  if (selected) return own(selected);
 
   const shared = await openSharedWorkspace(userId, requestedId, primary);
   if (shared.ok) return { workspace: shared.workspace, role: "member", primary };
   // A teammate waiting on a plan keeps the cookie, so they land in the shared
   // workspace once they pay. Anyone else was removed or never invited.
   if (shared.reason === "not_member") await clearActiveWorkspaceCookie();
-  return own(primary, primary);
+  return own(primary);
 });
 
 export async function resolveActiveWorkspace(userId: string): Promise<Workspace> {
@@ -91,7 +92,7 @@ export async function listOwnedWorkspaces(userId: string) {
 /** Owned workspaces first, then ones this person was invited into. */
 export async function listSwitchableWorkspaces(userId: string) {
   const [owned, shared] = await Promise.all([
-    listWorkspacesForOwner(userId),
+    listWorkspacesForOwner(userId, primaryWorkspace(userId)),
     listSharedWorkspaces(userId),
   ]);
   const ownedIds = new Set(owned.map((workspace) => workspace.id));

@@ -2,7 +2,14 @@ import {
   linkedInIdentityKeys,
   normalizePersonName,
 } from "./linkedin-identity";
-import type { LinkedInInboxThread } from "./server/types";
+import type { LeadPreview, LinkedInInboxThread } from "./server/types";
+
+// Messages matches against every lead, but only needs identity and display fields.
+export function inboxLead({ id, name, linkedInUrl, avatarUrl, title, company }: LeadPreview) {
+  return { id, name, linkedInUrl, avatarUrl, title, company };
+}
+
+export type InboxLead = ReturnType<typeof inboxLead>;
 
 const GENERIC_INBOX_NAMES = new Set([
   "linkedin chat",

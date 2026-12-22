@@ -25,13 +25,14 @@ describe("overview early-fetch", () => {
     expect(overview).toContain("overviewSummary");
   });
 
-  test("only Messages still asks for the whole lead list; Leads, Overview and Agents get pages and counts", async () => {
+  test("Messages gets contacts with its chats, so no page downloads the entire lead list", async () => {
     const { EARLY_FETCH_ROUTES } = await import("./sidebar-early-fetch");
     const wholeList = /(^|,)(leadPreviews|leadDashboardPreviews|leadAgentRefs|enrollmentPreviews)(,|$)/;
     const routesWithWholeList = Object.entries(EARLY_FETCH_ROUTES)
       .filter(([, resources]) => resources.some((resource) => wholeList.test(resource)))
       .map(([route]) => route);
-    expect(routesWithWholeList).toEqual(["/messages"]);
+    expect(routesWithWholeList).toEqual([]);
+    expect(EARLY_FETCH_ROUTES["/messages"]).toEqual(["conversations", "linkedinInbox"]);
   });
 });
 

@@ -46,24 +46,27 @@ export default async function HomePage({
   const ownsWorkspace = role === "owner";
   // Independent reads. Activating an unpaid workspace from Whop has to happen
   // before render (it decides the paywall); the LinkedIn seat sync does not,
-  // since Overview shows no seat count, so it runs after the response with the
-  // user read here (request APIs are unavailable inside after()).
-  const [setup, workspace, user] = await Promise.all([
-    getWorkspaceSetup(loadedWorkspace.id),
+  // since Overview shows no seat count. Start the user lookup during render
+  // (request APIs are unavailable inside after), but only wait for it there.
+  const seatUser = ownsWorkspace ? currentUser().catch((error) => {
+    console.error("[overview] LinkedIn seat user lookup failed:", error);
+    return null;
+  }) : null;
+  const [setup, workspace] = await Promise.all([
+    getWorkspaceSetup(loadedWorkspace),
     ownsWorkspace ? syncWorkspaceBillingIfInactive(loadedWorkspace) : loadedWorkspace,
-    currentUser(),
   ]);
-  after(() =>
-    (ownsWorkspace
-      ? syncWorkspaceLinkedInSeatsFromWhop(workspace, user)
-      : Promise.resolve(workspace)
-    ).catch((error) => {
-      console.error(
-        "[overview] LinkedIn seat sync failed:",
-        error instanceof Error ? error.message : error,
-      );
-    }),
-  );
+  if (seatUser) {
+    after(async () => {
+      const user = await seatUser;
+      if (user) await syncWorkspaceLinkedInSeatsFromWhop(workspace, user).catch((error) => {
+        console.error(
+          "[overview] LinkedIn seat sync failed:",
+          error instanceof Error ? error.message : error,
+        );
+      });
+    });
+  }
 
   if (!setup.productProfile) {
     redirect(workspace.onboarding ? "/workspace" : "/onboarding");
@@ -95,7 +98,6 @@ export default async function HomePage({
       {/* The reads behind this view are started before hydration from the root
           layout's early-fetch script (see sidebar-early-fetch). */}
       <OverviewView
-        linkedInThreads={[]}
         workspace={{ id: workspace.id, name: workspace.name }}
         userName={userName}
         averageTicketSize={setup.productProfile.averageTicketSize}

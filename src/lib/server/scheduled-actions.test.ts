@@ -9,7 +9,10 @@ const lead = (id: string, sourceAgentId: string) =>
 const leads = [lead("mine", "agent-1"), lead("theirs", "agent-2")];
 const enrollment = (leadId: string) =>
   ({ id: `e-${leadId}`, workspaceId: "ws", campaignId: "c1", leadId, status: "queued", currentStepIndex: 0, nextActionAt: "2026-10-18T10:00:00.000Z" }) as CampaignEnrollment;
-const enrollments = leads.map((item) => enrollment(item.id));
+const enrollments = [
+  ...leads.map((item) => enrollment(item.id)),
+  { ...enrollment("mine"), id: "previous", status: "replied" as const },
+];
 const campaign = {
   id: "c1", workspaceId: "ws", name: "Campaign", groupId: "g1", status: "active",
   steps: [{ id: "s1", type: "connect", includeNote: false, noteTemplate: "" }],
@@ -43,7 +46,7 @@ mock.module("./data", () => ({
   updateEnrollment: async () => undefined,
 }));
 
-const { listScheduledActions } = await import("./scheduled-actions");
+const { listScheduledActions, loadScheduledActionData } = await import("./scheduled-actions");
 
 beforeEach(() => {
   reads.length = 0;
@@ -64,4 +67,13 @@ test("the workspace queue still covers every agent's leads", async () => {
 
   expect(actions.map((action) => action.lead?.id).sort()).toEqual(["mine", "theirs"]);
   expect(reads).toContain("every enrollment");
+});
+
+test("agent totals include finished outreach without loading another agent's enrollments", async () => {
+  const data = await loadScheduledActionData("ws", { agentId: "agent-1" });
+
+  expect(data.leads.map((item) => item.id)).toEqual(["mine"]);
+  expect(data.enrollments.map((item) => item.id)).toEqual(["e-mine", "previous"]);
+  expect(data.actions).toHaveLength(1);
+  expect(reads).toEqual(["agent leads", "enrollments of mine"]);
 });

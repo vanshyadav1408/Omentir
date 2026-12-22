@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { matchReplyLeadsAction, setAverageTicketSizeAction } from "@/app/actions";
+import { setAverageTicketSizeAction } from "@/app/actions";
 import { useToast, userFacingError } from "@/app/toast";
 import { unwrapAction } from "@/lib/action-result";
 import AnalysisChart from "@/app/analysis-chart";
@@ -17,8 +17,9 @@ import NewAgentButton from "@/app/(app)/agents/new-agent-button";
 import { HotLeadSkeletonRows, ReplySkeletonRows, Skeleton } from "@/app/app-skeletons";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import { useHydrated } from "@/app/use-hydrated";
-import type { ActivityDay, LinkedInInboxThread } from "@/lib/server/types";
-import type { OverviewSummary, ReplyLead } from "@/lib/overview-summary";
+import type { ActivityDay } from "@/lib/server/types";
+import type { OverviewSummary } from "@/lib/overview-summary";
+import type { RecentReply } from "@/lib/server/inbox-leads";
 import { toActivityDayKey } from "@/lib/activity-overview";
 import { TextField } from "@/app/ui/text-field";
 import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
@@ -28,7 +29,6 @@ import { LeadAvatar } from "@/app/lead-avatar";
 import Spinner from "@/app/ui/spinner";
 
 type OverviewViewProps = {
-  linkedInThreads: LinkedInInboxThread[];
   workspace: { id: string; name: string };
   userName: string;
   averageTicketSize?: number;
@@ -52,17 +52,12 @@ const RANGE_OPTIONS: Array<{ key: RangeKey; label: string; caption: string; days
   { key: "month", label: "MTD", caption: "This month", days: 0 },
 ];
 
-const selectLinkedInThreads = (data: Record<string, unknown>) =>
-  data.threads as LinkedInInboxThread[] || [];
+const selectRecentReplies = (data: Record<string, unknown>) =>
+  data.recentReplies as RecentReply[] || [];
 const selectDashboardData = (data: Record<string, unknown>) =>
   (data.overviewSummary as OverviewSummary | undefined) ?? null;
 const selectActivityDays = (data: Record<string, unknown>) =>
   data.activityDays as ActivityDay[] || [];
-
-// Unread threads are matched to leads on the server; this keys the answers.
-function replyIdentityKey(thread: Pick<LinkedInInboxThread, "profileUrl" | "profileName">) {
-  return `${thread.profileUrl ?? ""}|${thread.profileName ?? ""}`;
-}
 
 function timeAgo(iso?: string) {
   if (!iso) return "";
@@ -88,7 +83,6 @@ function FitScore({ score }: { score: number }) {
 }
 
 export default function OverviewView({
-  linkedInThreads,
   averageTicketSize,
 }: OverviewViewProps) {
   // Stat cards, hot leads and the chart's live days, computed on the server.
@@ -111,19 +105,16 @@ export default function OverviewView({
   const chartLoading = dashboardLoading || activityDaysLoading;
   const linkedInInboxResource = useSidebarResource(
     LINKEDIN_INBOX_RESOURCE,
-    linkedInThreads,
-    selectLinkedInThreads,
+    [] as RecentReply[],
+    selectRecentReplies,
   );
-  const loadedLinkedInThreads = linkedInInboxResource.value;
+  const recentReplies = linkedInInboxResource.value;
   const reloadLinkedInInbox = linkedInInboxResource.reload;
-  // Lead behind each unread thread, by replyIdentityKey; null = no lead.
-  const [replyLeads, setReplyLeads] = useState<Record<string, ReplyLead | null>>({});
-  const dashboardLoadingRef = useRef(dashboardLoading);
-  const activityDaysLoadingRef = useRef(activityDaysLoading);
-  const inboxLoadingRef = useRef(linkedInInboxResource.loading);
-  dashboardLoadingRef.current = dashboardLoading;
-  activityDaysLoadingRef.current = activityDaysLoading;
-  inboxLoadingRef.current = linkedInInboxResource.loading;
+  const refreshReadyResources = useEffectEvent(() => {
+    if (!dashboardLoading) reloadDashboard();
+    if (!activityDaysLoading) reloadActivityDays();
+    if (!linkedInInboxResource.loading) reloadLinkedInInbox();
+  });
   const [range, setRange] = useState<RangeKey>("30d");
   const [now, setNow] = useState(() => Date.now());
   const timeZone = useWorkspaceTimeZone();
@@ -146,9 +137,7 @@ export default function OverviewView({
     const refresh = (maxAgeMs: number) => {
       if (document.hidden || Date.now() - dataLoadedAt < maxAgeMs) return;
       dataLoadedAt = Date.now();
-      if (!dashboardLoadingRef.current) reloadDashboard();
-      if (!activityDaysLoadingRef.current) reloadActivityDays();
-      if (!inboxLoadingRef.current) reloadLinkedInInbox();
+      refreshReadyResources();
     };
     const interval = window.setInterval(() => {
       setNow(Date.now());
@@ -162,7 +151,7 @@ export default function OverviewView({
       window.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [reloadDashboard, reloadActivityDays, reloadLinkedInInbox]);
+  }, []);
 
   // Average ticket size lives on the product profile. Mirror it locally so the
   // pipeline card updates instantly when set from the modal, before the server
@@ -218,79 +207,7 @@ export default function OverviewView({
 
   const hotLeads = summary?.hotLeads ?? [];
 
-  // The five newest unread replies. Which lead each one is does not change the
-  // order, so only these five are matched to leads.
-  const latestReplies = useMemo(() => {
-    return loadedLinkedInThreads
-      .filter((thread) => thread.unread)
-      .map((thread) => {
-        const inbound = [...thread.messages]
-          .reverse()
-          .find((message) => message.direction === "inbound");
-        return inbound ? { thread, inbound } : null;
-      })
-      .filter((reply): reply is NonNullable<typeof reply> => Boolean(reply))
-      .sort(
-        (a, b) =>
-          new Date(b.inbound.createdAt ?? 0).getTime() -
-          new Date(a.inbound.createdAt ?? 0).getTime(),
-      )
-      .slice(0, 5);
-  }, [loadedLinkedInThreads]);
-
-  const unmatchedReplies = latestReplies.filter(
-    ({ thread }) => !(replyIdentityKey(thread) in replyLeads),
-  );
-  const unmatchedKey = unmatchedReplies.map(({ thread }) => replyIdentityKey(thread)).join("\n");
-
-  useEffect(() => {
-    if (!unmatchedKey) return;
-    const threads = unmatchedReplies.map(({ thread }) => ({
-      profileUrl: thread.profileUrl,
-      profileName: thread.profileName,
-    }));
-    const keys = unmatchedReplies.map(({ thread }) => replyIdentityKey(thread));
-    let cancelled = false;
-    void matchReplyLeadsAction(threads)
-      .then((result) => unwrapAction(result))
-      // A failed match only costs the lead's title and company; the thread's
-      // own name and headline still show.
-      .catch(() => keys.map(() => null))
-      .then((leads) => {
-        if (cancelled) return;
-        setReplyLeads((current) => {
-          const next = { ...current };
-          keys.forEach((key, index) => {
-            next[key] = leads[index] ?? null;
-          });
-          return next;
-        });
-      });
-    return () => {
-      cancelled = true;
-    };
-    // unmatchedKey captures unmatchedReplies' identities.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unmatchedKey]);
-
-  const recentReplies = latestReplies.map(({ thread, inbound }) => {
-    const lead = replyLeads[replyIdentityKey(thread)];
-    return {
-      id: thread.id,
-      leadName: lead?.name ?? thread.profileName ?? thread.title ?? "LinkedIn lead",
-      title: lead?.title ?? thread.profileHeadline ?? "",
-      company: lead?.company ?? "",
-      avatarUrl: lead?.avatarUrl || thread.avatarUrl,
-      leadId: lead?.id,
-      body: inbound.body,
-      when: inbound.createdAt,
-    };
-  });
-  // Skeleton until the first matches land; a reply that arrives later shows
-  // with the thread's own details for the moment its match takes.
-  const repliesLoading =
-    linkedInInboxResource.loading ||
-    (unmatchedReplies.length > 0 && Object.keys(replyLeads).length === 0);
+  const repliesLoading = linkedInInboxResource.loading;
 
   const activityHeading = (
     <div>

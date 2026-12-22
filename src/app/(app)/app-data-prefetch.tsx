@@ -10,17 +10,12 @@ import {
   LINKEDIN_INBOX_RESOURCE,
 } from "@/app/sidebar-early-fetch";
 
-// Each page's first view, all small since Leads, Overview and Agents are paged
-// and counted on the server. The whole lead list (Messages' leadPreviews,
-// ~9 MB on the largest workspace) is deliberately not warmed: downloading it in
-// the background on every app page is what this change removes.
+// Keep Leads first. Overview shares its conversation and agent reads with
+// Messages and Agents when those pages warm in the same request.
 const FIRESTORE_WARMUP = [
   LEADS_RESOURCE,
-  "conversations",
-  DASHBOARD_RESOURCE,
-  AGENTS_RESOURCE,
-  ACTIVITY_DAYS_RESOURCE,
-  "agentApiKeys",
+  `conversations,${DASHBOARD_RESOURCE},${AGENTS_RESOURCE}`,
+  `${ACTIVITY_DAYS_RESOURCE},agentApiKeys`,
 ];
 
 // LinkedIn calls. Kept off the Firestore warmup so a 3s inbox fetch on

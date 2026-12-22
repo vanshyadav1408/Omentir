@@ -72,9 +72,17 @@ export type ScheduledAction = {
   };
 };
 
-export async function listScheduledActions(
+type ActionFilters = { campaignId?: string; agentId?: string; leadId?: string };
+
+export async function listScheduledActions(workspaceId: string, filters: ActionFilters = {}) {
+  return (await loadScheduledActionData(workspaceId, filters)).actions;
+}
+
+// The agent overview also needs leads and enrollments with no pending action.
+// Return the rows already read for the queue before filtering out finished work.
+export async function loadScheduledActionData(
   workspaceId: string,
-  filters: { campaignId?: string; agentId?: string; leadId?: string } = {},
+  filters: ActionFilters = {},
 ) {
   // One lead (the /leads panel) reads only its own docs, all in parallel. The
   // workspace-wide path reads every enrolled lead and took 14-60s on big
@@ -252,7 +260,12 @@ export async function listScheduledActions(
     }];
   });
 
-  return outreach.sort((a, b) => a.at.localeCompare(b.at));
+  return {
+    actions: outreach.sort((a, b) => a.at.localeCompare(b.at)),
+    leads,
+    enrollments,
+    campaigns,
+  };
 }
 
 // Saves the message the user wrote for one unsent sequence step of this lead.

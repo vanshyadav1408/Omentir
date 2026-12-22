@@ -17,7 +17,7 @@ const MAX_QUERY_RESPONSES = 30;
 const inflightRequests = new Map<string, Promise<Record<string, unknown> | null>>();
 // Per-resource-name refcount of the requests currently in flight. Keyed by name
 // rather than by the comma-joined resource string so a background prefetch can
-// tell that "leadPreviews" is already being fetched as part of some other
+// tell that "groups" is already being fetched as part of some other
 // combination and skip it instead of re-running the same query.
 const inflightNames = new Map<string, number>();
 
@@ -25,7 +25,6 @@ const RESOURCE_FIELDS: Record<string, string[]> = {
   agents: ["agents"],
   agentApiKeys: ["agentApiKeys"],
   groups: ["groups"],
-  leadPreviews: ["leads"],
   leadPage: ["leadPage"],
   overviewSummary: ["overviewSummary"],
   agentMetrics: ["agentMetrics"],
@@ -36,7 +35,7 @@ const RESOURCE_FIELDS: Record<string, string[]> = {
   activityItems: ["items"],
   activityDays: ["activityDays"],
   linkedinAccounts: ["accounts"],
-  linkedinInbox: ["threads", "senderAccounts", "error"],
+  linkedinInbox: ["threads", "recentReplies", "senderAccounts", "error"],
 };
 
 function resourceNames(resource: string) {

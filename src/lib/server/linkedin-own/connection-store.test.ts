@@ -38,6 +38,9 @@ class Query {
   doc(id: string) { return new Ref(`${this.name}/${id}`); }
   where(field: string, operator: string, value: unknown) { return new Query(this.name, [...this.filters, [field, operator, value]], this.count); }
   limit(count: number) { return new Query(this.name, this.filters, count); }
+  select() {
+    return { get: async () => ({ docs: (await this.get()).docs.map(({ id }) => ({ id })) }) };
+  }
   async get() {
     const docs = [...rows].filter(([path, row]) => path.startsWith(`${this.name}/`) && this.filters.every(([field, op, value]) => op === "in" ? (value as unknown[]).includes(row[field]) : row[field] === value))
       .slice(0, this.count).map(([path]) => new Snap(new Ref(path)));

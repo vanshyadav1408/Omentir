@@ -3,9 +3,9 @@ import "server-only";
 import type { AgentSendKind, AgentStatusFacts } from "@/lib/agent-status";
 import { getAutomationSafetyMode, isWorkspaceAutomationPaused } from "./automation-safety";
 import { findNextScheduledStepIndex } from "./campaign-sequence";
-import { findWorkspace, getInviteCooldown, getLinkedInAccountForWorkspace, listAgents, listCampaigns, listLinkedInAccounts } from "./data";
+import { getInviteCooldown, getLinkedInAccountForWorkspace, listAgents, listCampaigns, listLinkedInAccounts } from "./data";
 import { getDb } from "./firebase";
-import type { Campaign, CampaignEnrollment, LinkedInAccount } from "./types";
+import type { Agent, Campaign, CampaignEnrollment, LinkedInAccount, Workspace } from "./types";
 
 // Enrollments overdue by more than this are left out of "next send". They are
 // either stuck or parked with a stale time, and an old timestamp would read as
@@ -98,19 +98,18 @@ async function campaignFacts(
   };
 }
 
-// agentId narrows the read to one agent (its page), so only that agent's
-// campaign queue is queried.
+// The detail page already has the agent and needs the same accounts for its sender list.
 export async function loadAgentStatusFacts(
-  workspaceId: string,
-  agentId?: string,
+  workspace: Workspace,
+  agent?: Agent,
+  accounts = listLinkedInAccounts(workspace),
 ): Promise<Record<string, AgentStatusFacts>> {
-  const [allAgents, campaigns, connected, workspace] = await Promise.all([
-    listAgents(workspaceId),
+  const workspaceId = workspace.id;
+  const [agents, campaigns, connected] = await Promise.all([
+    agent ? [agent] : listAgents(workspaceId),
     listCampaigns(workspaceId),
-    listLinkedInAccounts(workspaceId),
-    findWorkspace(workspaceId),
+    accounts,
   ]);
-  const agents = agentId ? allAgents.filter((agent) => agent.id === agentId) : allAgents;
   const automationPaused = isWorkspaceAutomationPaused(getAutomationSafetyMode(), workspaceId);
 
   // Several agents can share a group, so each campaign is read once.
@@ -164,7 +163,7 @@ export async function loadAgentStatusFacts(
         nextRunAt: agent.nextRunAt,
         accountConnected: facts?.accountConnected ?? agentAccountConnected.get(agent.id) ?? false,
         automationPaused,
-        outreachOff: workspace?.settings.outreachPaused === true,
+        outreachOff: workspace.settings.outreachPaused === true,
         campaignStatus: campaign?.status,
         inviteLimitUntil: facts?.inviteLimitUntil,
         nextSend: facts?.nextSend,

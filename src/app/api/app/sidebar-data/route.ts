@@ -20,9 +20,11 @@ import {
 } from "@/lib/server/data";
 import {
   cachedEnrollmentPreviews,
+  cachedInboxLeads,
   cachedLeadPreviews,
 } from "@/lib/server/workspace-list-cache";
 import { pageLeads, parseLeadPageQuery } from "@/lib/lead-page";
+import { conversationsWithLeads, matchInboxLeads, recentInboxReplies } from "@/lib/server/inbox-leads";
 import { buildOverviewSummary } from "@/lib/overview-summary";
 import { buildAgentMetrics } from "@/lib/agent-metrics";
 import { resolveTimeZone } from "@/lib/time-zone";
@@ -43,6 +45,7 @@ import { loadDurableActivityDays } from "@/lib/server/sidebar-activity-days";
 type SidebarFetchCache = {
   agents?: ReturnType<typeof listAgents>;
   groups?: ReturnType<typeof listGroups>;
+  conversations?: ReturnType<typeof listConversations>;
 };
 
 const ACTIVITY_RECONCILE_MIN_MS = 30_000;
@@ -66,6 +69,11 @@ function requestGroups(workspaceId: string, cache: SidebarFetchCache) {
   return cache.groups;
 }
 
+function requestConversations(workspaceId: string, cache: SidebarFetchCache) {
+  cache.conversations ||= listConversations(workspaceId);
+  return cache.conversations;
+}
+
 // Warm the persisted avatar for leads about to be shown, so their pictures
 // survive LinkedIn's expiring media URLs.
 function warmLeadAvatars(workspaceId: string, leads: Array<{ id: string; avatarUrl?: string }>) {
@@ -81,16 +89,21 @@ function warmLeadAvatars(workspaceId: string, leads: Array<{ id: string; avatarU
   });
 }
 
-async function reconcileActivityForSidebar(
-  workspaceId: string,
-  input: Parameters<typeof reconcileActivityFromLive>[1],
-) {
+async function reconcileActivityForSidebar(workspaceId: string) {
   const inflight = activityReconcileInflight.get(workspaceId);
   if (inflight) return inflight;
   const last = lastActivityReconcileAt.get(workspaceId) || 0;
   if (Date.now() - last < ACTIVITY_RECONCILE_MIN_MS) return;
 
-  const work = reconcileActivityFromLive(workspaceId, input)
+  // Apply the cooldown before paging through the workspace's full history.
+  const work = Promise.all([
+    cachedLeadPreviews(workspaceId),
+    cachedEnrollmentPreviews(workspaceId),
+    listConversationsForActivity(workspaceId),
+  ])
+    .then(([leads, enrollments, conversations]) =>
+      reconcileActivityFromLive(workspaceId, { leads, enrollments, conversations }),
+    )
     .then(() => {
       lastActivityReconcileAt.set(workspaceId, Date.now());
     })
@@ -119,15 +132,9 @@ async function loadFirestoreResource(
   const query = queryAt === -1 ? "" : item.slice(queryAt + 1);
 
   if (resource === "agents") return { agents: await requestAgents(workspaceId, cache) };
-  if (resource === "agentStatus") return { agentStatus: await loadAgentStatusFacts(workspaceId) };
+  if (resource === "agentStatus") return { agentStatus: await loadAgentStatusFacts(workspace) };
   if (resource === "agentApiKeys") return { agentApiKeys: await listAgentApiKeys(workspaceId) };
   if (resource === "groups") return { groups: await requestGroups(workspaceId, cache) };
-  if (resource === "leadPreviews") {
-    // Messages still matches threads against every lead.
-    const leads = await cachedLeadPreviews(workspaceId);
-    warmLeadAvatars(workspaceId, leads);
-    return { leads };
-  }
   if (resource === "leadPage") {
     const [leads, groups] = await Promise.all([
       cachedLeadPreviews(workspaceId),
@@ -143,7 +150,7 @@ async function loadFirestoreResource(
       requestGroups(workspaceId, cache),
       cachedLeadPreviews(workspaceId),
       cachedEnrollmentPreviews(workspaceId),
-      listConversations(workspaceId),
+      requestConversations(workspaceId, cache),
     ]);
     return {
       overviewSummary: buildOverviewSummary({
@@ -165,7 +172,13 @@ async function loadFirestoreResource(
     return { agentMetrics: buildAgentMetrics(agents, leads, enrollments) };
   }
   if (resource === "campaigns") return { campaigns: await listCampaigns(workspaceId) };
-  if (resource === "conversations") return { conversations: await listConversations(workspaceId) };
+  if (resource === "conversations") {
+    const [conversations, leads] = await Promise.all([
+      requestConversations(workspaceId, cache),
+      loadInboxLeads(workspaceId),
+    ]);
+    return { conversations: conversationsWithLeads(conversations, leads) };
+  }
   if (resource === "automationRuns") return { runs: await listAutomationRuns(workspaceId) };
   if (resource === "activityDays") {
     // Durable days are enough for first paint. Live CRM paging and persist
@@ -175,24 +188,21 @@ async function loadFirestoreResource(
       scheduleAfter: (work) => {
         after(work);
       },
-      reconcileLive: async () => {
-        const [leads, enrollments, conversations] = await Promise.all([
-          cachedLeadPreviews(workspaceId),
-          cachedEnrollmentPreviews(workspaceId),
-          listConversationsForActivity(workspaceId),
-        ]);
-        await reconcileActivityForSidebar(workspaceId, {
-          leads,
-          enrollments,
-          conversations,
-        });
-      },
+      reconcileLive: () => reconcileActivityForSidebar(workspaceId),
     });
   }
   if (resource === "linkedinConnected") {
     return { connected: Boolean(await getVerifiedLinkedInAccount(workspaceId)) };
   }
   return null;
+}
+
+// Even if a lead read fails, the inbox must still show the messages.
+function loadInboxLeads(workspaceId: string) {
+  return cachedInboxLeads(workspaceId).catch((error) => {
+    console.error("[sidebar-data] inbox lead lookup failed:", error);
+    return [];
+  });
 }
 
 export async function GET(request: Request) {
@@ -390,11 +400,9 @@ export async function GET(request: Request) {
     // it off the critical path (it still runs for the connected/accounts
     // resources). If an account is stale, its inbox call simply returns empty.
     const workspace = await workspacePromise;
-    const [subscribed, accounts] = await Promise.all([
-      subscribedPromise,
-      listLinkedInAccounts(workspace.id),
-    ]);
-    if (!subscribed) return subscriptionRequired();
+    if (!(await subscribedPromise)) return subscriptionRequired();
+    const leads = loadInboxLeads(workspace.id);
+    const accounts = await listLinkedInAccounts(workspace);
     const seenAccountIds = new Set<string>();
     const uniqueAccounts = accounts.filter((account) => {
       if (seenAccountIds.has(account.accountId)) return false;
@@ -445,8 +453,10 @@ export async function GET(request: Request) {
         );
       }),
     );
+    const contacts = threads.length ? await leads : [];
     return NextResponse.json({
-      threads,
+      threads: matchInboxLeads(threads, contacts),
+      recentReplies: recentInboxReplies(threads, contacts),
       senderAccounts: uniqueAccounts.map((account) => ({
         accountId: account.accountId,
         displayName: account.displayName,

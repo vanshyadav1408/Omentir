@@ -48,8 +48,9 @@ describe("persisted sidebar data", () => {
   test("drops the old whole-workspace lists, which nothing reads and can be MBs each", async () => {
     storeResource(alice, "groups,leadPreviews", { leads: [{ id: "lead-1" }] });
     storeResource(alice, "agents,groups,leadAgentRefs,enrollmentPreviews", { leads: [] });
-    // Messages still uses the plain lead list, so that record stays.
     storeResource(alice, "leadPreviews", { leads: [] });
+    storeResource(alice, "conversations", { conversations: [] });
+    storeResource(alice, "linkedinInbox", { threads: [], recentReplies: [] });
     storeResource(alice, LEADS, { leadPage: {} });
     await flushWrites();
 
@@ -59,7 +60,9 @@ describe("persisted sidebar data", () => {
     expect(
       await readStoredResource(alice, "agents,groups,leadAgentRefs,enrollmentPreviews"),
     ).toBeUndefined();
-    expect(await readStoredResource(alice, "leadPreviews")).toEqual({ leads: [] });
+    expect(await readStoredResource(alice, "leadPreviews")).toBeUndefined();
+    expect(await readStoredResource(alice, "conversations")).toEqual({ conversations: [] });
+    expect(await readStoredResource(alice, "linkedinInbox")).toEqual({ threads: [], recentReplies: [] });
     expect(await readStoredResource(alice, LEADS)).toEqual({ leadPage: {} });
   });
 

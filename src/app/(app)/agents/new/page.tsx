@@ -99,7 +99,7 @@ export default async function NewAgentPage({
   const workspace = await resolveActiveWorkspace(userId);
   const params = await searchParams;
   const [linkedInAccounts, requestedAgent, profile] = await Promise.all([
-    listLinkedInAccounts(workspace.id),
+    listLinkedInAccounts(workspace),
     params.id ? getAgent(workspace.id, params.id) : null,
     getProductProfile(workspace.id),
   ]);

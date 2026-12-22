@@ -14,7 +14,6 @@ import { ContentReveal, MessagesInboxSkeleton, Skeleton } from "@/app/app-skelet
 import type {
   Conversation,
   ConversationMessage,
-  LeadPreview,
   LinkedInInboxAttachment,
   LinkedInInboxMessage,
   LinkedInInboxThread,
@@ -28,10 +27,9 @@ import {
   conversationHasMeetingBooked,
   type ConversationCategory,
 } from "@/lib/conversation-category";
-import { pickLeadForProviderIdentity } from "@/lib/linkedin-identity";
 import {
-  dedupeLinkedInInboxThreads,
   storedConversationIsLiveMirror,
+  type InboxLead,
 } from "@/lib/inbox-threads";
 import { LeadAvatar } from "@/app/lead-avatar";
 
@@ -52,7 +50,7 @@ type InboxThread =
       latestMessageId?: string;
       chatId: string;
       accountId: string;
-      lead?: LeadPreview;
+      lead?: InboxLead;
       conversation?: Conversation;
     }
   | {
@@ -67,7 +65,7 @@ type InboxThread =
       unread: boolean;
       messages: ConversationMessage[];
       chatId?: never;
-      lead?: LeadPreview;
+      lead?: InboxLead;
       conversation: Conversation;
     };
 
@@ -115,22 +113,19 @@ function mergeWithLocalMessages<T extends ConversationMessage | LinkedInInboxMes
   return [...messages, ...visible];
 }
 
+type LiveThread = LinkedInInboxThread & { lead?: InboxLead };
+type InboxConversation = Conversation & { lead?: InboxLead };
+
 function buildThreads(
-  conversations: Conversation[],
-  leads: LeadPreview[],
-  linkedInThreads: LinkedInInboxThread[] = [],
+  conversations: InboxConversation[],
+  linkedInThreads: LiveThread[] = [],
   hydratedMessages: Record<string, LinkedInInboxMessage[]> = {},
   localMessages: Record<string, LocalMessage[]> = {},
   leadChats: Record<string, LeadChat> = {},
 ): InboxThread[] {
-  const uniqueLive = dedupeLinkedInInboxThreads(linkedInThreads);
-  const live: InboxThread[] = uniqueLive.map((thread) => {
+  const live: InboxThread[] = linkedInThreads.map((thread) => {
     const id = `linkedin:${thread.id}`;
-    const lead = pickLeadForProviderIdentity(leads, {
-      providerProfileId: thread.attendeeProviderId,
-      linkedInUrl: thread.profileUrl,
-      name: thread.profileName,
-    }) || undefined;
+    const lead = thread.lead;
     const leadHeadline = [lead?.title, lead?.company].filter(Boolean).join(" at ");
     // The inbox poll carries each chat's newest message. Merge it into the
     // loaded history so a new message shows right away instead of waiting for
@@ -163,8 +158,8 @@ function buildThreads(
     };
   });
   const stored: InboxThread[] = conversations.flatMap((thread): InboxThread[] => {
-    const lead = leads.find((item) => item.id === thread.leadId);
-    if (storedConversationIsLiveMirror(uniqueLive, lead, thread.messages)) return [];
+    const lead = thread.lead;
+    if (storedConversationIsLiveMirror(linkedInThreads, lead, thread.messages)) return [];
     const id = `stored:${thread.id}`;
     const last = thread.messages[thread.messages.length - 1];
     const base = {
@@ -393,36 +388,27 @@ const TABS: Array<{ id: MessageTab; label: string }> = [
   { id: "denied", label: "Denied" },
 ];
 const selectConversations = (data: Record<string, unknown>) =>
-  (data.conversations as Conversation[]) || [];
-const selectLeads = (data: Record<string, unknown>) => (data.leads as LeadPreview[]) || [];
-// Conversations and the live inbox refresh every few seconds. Leads rarely
-// change and reading all of them is the expensive query (12 MB on the largest
-// workspace), so they refresh every 5 minutes, or on return to the tab once
-// they are a minute old.
+  (data.conversations as InboxConversation[]) || [];
 const POLL_INTERVAL_MS = 5000;
-const LEAD_REFRESH_MS = 5 * 60_000;
-const LEAD_RETURN_REFRESH_MS = 60_000;
 type SenderAccount = { accountId: string; displayName: string; avatarUrl?: string };
 type LinkedInInboxResource = {
-  threads: LinkedInInboxThread[];
+  threads: LiveThread[];
   senderAccounts: SenderAccount[];
   error?: string;
 };
 const selectLinkedInInbox = (data: Record<string, unknown>): LinkedInInboxResource => ({
-  threads: data.threads as LinkedInInboxThread[] || [],
+  threads: data.threads as LiveThread[] || [],
   senderAccounts: data.senderAccounts as SenderAccount[] || [],
   error: typeof data.error === "string" ? data.error : undefined,
 });
 
 export default function MessagesView({
   conversations,
-  leads,
   linkedInThreads = [],
   senderAccounts = [],
 }: {
-  conversations: Conversation[];
-  leads: LeadPreview[];
-  linkedInThreads?: LinkedInInboxThread[];
+  conversations: InboxConversation[];
+  linkedInThreads?: LiveThread[];
   senderAccounts?: Array<{ accountId: string; displayName: string; avatarUrl?: string }>;
 }) {
   const router = useRouter();
@@ -432,11 +418,8 @@ export default function MessagesView({
     conversations,
     selectConversations,
   );
-  const leadsResource = useSidebarResource("leadPreviews", leads, selectLeads);
   const loadedConversations = conversationsResource.value;
-  const loadedLeads = leadsResource.value;
   const reloadConversations = conversationsResource.reload;
-  const reloadLeads = leadsResource.reload;
   const linkedInInboxResource = useSidebarResource(
     "linkedinInbox",
     { threads: linkedInThreads, senderAccounts },
@@ -444,8 +427,7 @@ export default function MessagesView({
   );
   const linkedInInbox = linkedInInboxResource.value;
   const reloadLinkedInInbox = linkedInInboxResource.reload;
-  const isInitialLoading =
-    conversationsResource.loading || leadsResource.loading || linkedInInboxResource.loading;
+  const isInitialLoading = conversationsResource.loading || linkedInInboxResource.loading;
   const loadedLinkedInThreads = linkedInInbox.threads;
   const loadedSenderAccounts = linkedInInbox.senderAccounts;
   const linkedInInboxError = linkedInInbox.error;
@@ -480,7 +462,6 @@ export default function MessagesView({
     () =>
       buildThreads(
         loadedConversations || [],
-        loadedLeads || [],
         loadedLinkedInThreads || [],
         hydratedMessages,
         localMessages,
@@ -488,7 +469,6 @@ export default function MessagesView({
       ),
     [
       loadedConversations,
-      loadedLeads,
       loadedLinkedInThreads,
       hydratedMessages,
       localMessages,
@@ -516,27 +496,21 @@ export default function MessagesView({
   }, [linkedInInboxError]);
 
   useEffect(() => {
-    let leadsLoadedAt = Date.now();
-    const refresh = (leadsMaxAgeMs: number) => {
+    const refresh = () => {
       // A background tab needs no live inbox; it refreshes when shown again.
       if (document.hidden) return;
       reloadConversations();
       reloadLinkedInInbox();
-      if (Date.now() - leadsLoadedAt < leadsMaxAgeMs) return;
-      leadsLoadedAt = Date.now();
-      reloadLeads();
     };
-    const poll = () => refresh(LEAD_REFRESH_MS);
-    const refreshAll = () => refresh(LEAD_RETURN_REFRESH_MS);
-    const interval = window.setInterval(poll, POLL_INTERVAL_MS);
-    window.addEventListener("focus", refreshAll);
-    document.addEventListener("visibilitychange", refreshAll);
+    const interval = window.setInterval(refresh, POLL_INTERVAL_MS);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearInterval(interval);
-      window.removeEventListener("focus", refreshAll);
-      document.removeEventListener("visibilitychange", refreshAll);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [reloadConversations, reloadLeads, reloadLinkedInInbox]);
+  }, [reloadConversations, reloadLinkedInInbox]);
 
   const filtered = useMemo(() => {
     return threads.filter((thread) => {

@@ -2,10 +2,10 @@ import "server-only";
 
 import { cache } from "react";
 import { after } from "next/server";
-import { getLatestLinkedInAccount, getProductProfile, listAgents, listLinkedInAccounts } from "./data";
+import { getProductProfile, hasAnyAgent, listOwnerLinkedInAccountRows } from "./data";
 import { listVerifiedLinkedInAccounts } from "./linkedin-accounts";
 import { hasUsableBookingLink } from "@/lib/scheduling-link";
-import type { ProductProfile } from "./types";
+import type { ProductProfile, Workspace } from "./types";
 
 export type WorkspaceSetup = {
   productProfile: ProductProfile | null;
@@ -22,15 +22,18 @@ export type WorkspaceSetup = {
 // the reconnect prompt from the next visit instead of costing every visit that
 // check.
 export const getWorkspaceSetup = cache(async function getWorkspaceSetup(
-  workspaceId: string,
+  workspace: Workspace,
 ): Promise<WorkspaceSetup> {
-  const [productProfile, storedAccounts, agents, latestLinkedInAccount] = await Promise.all([
+  const workspaceId = workspace.id;
+  const [productProfile, storedAccounts, hasAgent] = await Promise.all([
     getProductProfile(workspaceId),
-    listLinkedInAccounts(workspaceId),
-    listAgents(workspaceId),
-    getLatestLinkedInAccount(workspaceId),
+    listOwnerLinkedInAccountRows(workspace),
+    hasAnyAgent(workspaceId),
   ]);
-  if (storedAccounts.length) {
+  // Check every row before deduplication: an older disconnected row and a
+  // connected row can refer to the same account in different workspaces.
+  const linkedInConnected = storedAccounts.some((account) => account.status === "connected");
+  if (linkedInConnected) {
     after(() =>
       listVerifiedLinkedInAccounts(workspaceId).catch((error) => {
         console.error(
@@ -40,13 +43,11 @@ export const getWorkspaceSetup = cache(async function getWorkspaceSetup(
       }),
     );
   }
-  const linkedInConnected = storedAccounts.length > 0;
   const hasBookingLink = hasUsableBookingLink(productProfile?.schedulingLink);
-  const hasAgent = agents.length > 0;
   return {
     productProfile,
     linkedInConnected,
-    needsLinkedInReconnect: !linkedInConnected && Boolean(latestLinkedInAccount),
+    needsLinkedInReconnect: !linkedInConnected && storedAccounts.length > 0,
     hasBookingLink,
     hasAgent,
     setupDone: linkedInConnected && hasBookingLink && hasAgent,

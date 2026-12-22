@@ -62,8 +62,17 @@ describe("warmOtherPageData", () => {
       expect(fetched.some((resource) => resource.split(",").includes("leadPage"))).toBe(true);
       releaseInbox();
       await warming;
-      // ~9 MB on the largest workspace; downloading it on every app page is
-      // what slowed first loads.
+      // Cold warmup uses three Firestore requests. Already fetched groups
+      // are skipped, and the other pages can reuse their fragments.
+      expect(fetched.filter((item) => !item.startsWith("linkedin"))).toEqual([
+        "groups,leadPage",
+        "conversations,overviewSummary,agents,agentMetrics",
+        "activityDays,agentApiKeys",
+      ]);
+      const count = fetched.length;
+      await prefetchSidebarResource("agents,groups,agentMetrics");
+      await prefetchSidebarResource("conversations");
+      expect(fetched).toHaveLength(count);
       expect(fetched.some((resource) => resource.split(",").includes("leadPreviews"))).toBe(false);
     } finally {
       releaseInbox();

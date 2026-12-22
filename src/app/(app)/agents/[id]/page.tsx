@@ -7,14 +7,13 @@ import {
   getAgent,
   listAgentLeads,
   listCampaignEnrollmentPreviews,
-  listCampaigns,
   listLinkedInAccounts,
 } from "@/lib/server/data";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { loadAgentStatusFacts } from "@/lib/server/agent-status";
-import { listScheduledActions, type ScheduledAction } from "@/lib/server/scheduled-actions";
-import type { Agent, Campaign, CampaignEnrollmentPreview, CampaignStep, Lead } from "@/lib/server/types";
+import { listScheduledActions, loadScheduledActionData, type ScheduledAction } from "@/lib/server/scheduled-actions";
+import type { Agent, Campaign, CampaignEnrollmentPreview, CampaignStep, Lead, Workspace } from "@/lib/server/types";
 import {
   agentModeLabel,
   describeAgentStatus,
@@ -185,12 +184,7 @@ export default async function AgentPage(props: {
             </Suspense>
           ) : (
             <Suspense fallback={<AgentOverviewSkeleton />}>
-              <AgentOverview
-                agent={agent}
-                workspaceId={workspace.id}
-                timezone={workspace.timezone}
-                subscriptionActive={hasActiveSubscription(workspace)}
-              />
+              <AgentOverview agent={agent} workspace={workspace} />
             </Suspense>
           )}
         </div>
@@ -201,23 +195,20 @@ export default async function AgentPage(props: {
 
 async function AgentOverview({
   agent,
-  workspaceId,
-  timezone,
-  subscriptionActive,
+  workspace,
 }: {
   agent: Agent;
-  workspaceId: string;
-  timezone?: string;
-  subscriptionActive: boolean;
+  workspace: Workspace;
 }) {
-  const [statusFacts, leads, enrollments, campaigns, accounts, queue] = await Promise.all([
-    loadAgentStatusFacts(workspaceId, agent.id),
-    listAgentLeads(workspaceId, agent.id),
-    listCampaignEnrollmentPreviews(workspaceId),
-    listCampaigns(workspaceId),
-    listLinkedInAccounts(workspaceId),
-    listScheduledActions(workspaceId, { agentId: agent.id }),
+  const { timezone } = workspace;
+  const subscriptionActive = hasActiveSubscription(workspace);
+  const accountsRead = listLinkedInAccounts(workspace);
+  const [statusFacts, accounts, data] = await Promise.all([
+    loadAgentStatusFacts(workspace, agent, accountsRead),
+    accountsRead,
+    loadScheduledActionData(workspace.id, { agentId: agent.id }),
   ]);
+  const { leads, enrollments: agentEnrollments, campaigns, actions: queue } = data;
   const nowMs = new Date().getTime();
   const formatAt = (iso: string) => formatStatusTime(iso, timezone, nowMs);
 
@@ -234,8 +225,6 @@ async function AgentOverview({
   };
   const status = facts ? describeAgentStatus(facts, { subscriptionActive, nowMs, formatAt }) : null;
 
-  const leadIds = new Set(leads.map((lead) => lead.id));
-  const agentEnrollments = enrollments.filter((item) => leadIds.has(item.leadId));
   const campaign = contactingCampaign(agent, campaigns, agentEnrollments);
   const accountId = campaign?.linkedInAccountId ?? agent.linkedInAccountId;
   const account = accounts.find((item) => item.id === accountId) ?? accounts[0];

@@ -47,6 +47,43 @@ afterEach(() => {
 });
 
 describe("workspace list cache", () => {
+  test("five-second inbox polls share one lead scan and respect deletes and other pages' refreshes", async () => {
+    const id = "w-inbox";
+    const first = cache.cachedInboxLeads(id);
+    const second = cache.cachedInboxLeads(id);
+    expect(scans).toHaveLength(1);
+    scans[0].resolve(["original"]);
+    await Promise.all([first, second]);
+    for (let poll = 0; poll < 55; poll++) {
+      advance(5000);
+      await cache.cachedInboxLeads(id);
+    }
+    expect(scans).toHaveLength(1);
+    advance(5000);
+    expect(await cache.cachedInboxLeads(id)).toBe(await first);
+    expect(scans).toHaveLength(2);
+    scans[1].resolve(["updated"]);
+    await flush();
+    expect(await cachedLeadPreviews(id)).toEqual(["updated"]);
+    invalidateWorkspaceLists(id);
+    const afterDelete = cache.cachedInboxLeads(id);
+    expect(scans).toHaveLength(3);
+    scans[2].resolve([]);
+    expect(await afterDelete).toEqual([]);
+  });
+
+  test("returning after a minute away refreshes inbox contacts early", async () => {
+    const id = "w-return";
+    const first = cache.cachedInboxLeads(id);
+    scans[0].resolve([]);
+    await first;
+    advance(61_000);
+    await cache.cachedInboxLeads(id);
+    expect(scans).toHaveLength(2);
+    scans[1].resolve([]);
+    await flush();
+  });
+
   test("pages loading at the same moment share one Firestore scan", async () => {
     const first = cachedLeadPreviews("w-share");
     const second = cachedLeadPreviews("w-share");

@@ -1,6 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { dedupeLinkedInInboxThreads } from "./inbox-threads";
-import type { LinkedInInboxThread } from "./server/types";
+import { dedupeLinkedInInboxThreads, inboxLead } from "./inbox-threads";
+import type { LeadPreview, LinkedInInboxThread } from "./server/types";
+
+test("Messages keeps matching and display fields without shipping discovery evidence for every lead", () => {
+  const identity = {
+    id: "lead-1",
+    name: "Ada",
+    linkedInUrl: "https://www.linkedin.com/in/ada",
+    avatarUrl: "https://example.com/ada.jpg",
+    title: "Founder",
+    company: "Example",
+  };
+  const lead = { ...identity, signalText: "Long post", leadReason: "Fit", groupIds: ["g"] } as LeadPreview;
+  expect(inboxLead(lead)).toEqual(identity);
+  expect(lead.signalText).toBe("Long post");
+});
 
 function thread(
   overrides: Partial<LinkedInInboxThread> & Pick<LinkedInInboxThread, "id">,
