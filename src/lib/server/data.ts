@@ -20,8 +20,11 @@ import {
   nextAnchoredAgentRunAt,
   nextLocalAgentRunAt,
   planSendSchedule,
+  queuedMessageEarliestAt,
+  queuedSendKind,
   zonedParts,
   zonedTimeToUtc,
+  type ReservedSend,
   type SendActionKind,
 } from "./send-schedule";
 import { remapStepIndex } from "./enrollment-remap";
@@ -46,7 +49,12 @@ import {
 } from "./enrollment-sync";
 import { getExclusionKeys } from "./blacklist";
 import { isLeadExcluded } from "@/lib/exclusions";
-import { assignSenders, campaignSenderIds, rotatesSenders } from "@/lib/sender-rotation";
+import {
+  assignSenders,
+  campaignSenderIds,
+  enrollmentSenderId,
+  rotatesSenders,
+} from "@/lib/sender-rotation";
 import { isOriginalWorkspace, ownerBillingWorkspaceIds } from "@/lib/workspace-ownership";
 import {
   extraLinkedInSeatsCount,
@@ -2978,13 +2986,25 @@ export async function enrollNewLeadsInCampaign(
 //
 // connection_sent is excluded: those nextActionAt values are give-up dates,
 // not send times. Counting them as reserved slots packed the planner around
-// 21-day parks that will never send.
+// 21-day parks that will never send. queuedSendKind drops the other times that
+// are not sends.
 //
 // Read earliest-first, so a queue deeper than this loses only its far tail -
 // the slots a new action would never be planned into anyway.
 const RESERVED_SLOT_SCAN_LIMIT = 1000;
+const RESERVED_SEND_FIELDS = [
+  "campaignId",
+  "nextActionAt",
+  "status",
+  "currentStepIndex",
+  "pausedDeferredAt",
+  "linkedInAccountId",
+] as const;
 
-async function listReservedActionSlots(workspaceId: string, linkedInAccountId?: string) {
+async function listReservedSends(
+  workspaceId: string,
+  linkedInAccountId?: string,
+): Promise<ReservedSend[]> {
   const campaigns = await listCampaigns(workspaceId);
   // A campaign with no stored account sends from the workspace default, and
   // the send path passes that default's real id. Resolve it so both name the
@@ -3012,6 +3032,15 @@ async function listReservedActionSlots(workspaceId: string, linkedInAccountId?: 
     const campaign = campaignsById.get(enrollment.campaignId);
     return Boolean(campaign) && (enrollment.linkedInAccountId || primaryOf(campaign!)) === target;
   };
+  const toReservedSend = (doc: FirebaseFirestore.QueryDocumentSnapshot): ReservedSend[] => {
+    const enrollment = doc.data() as CampaignEnrollment;
+    const campaign = campaignsById.get(enrollment.campaignId);
+    if (!campaign || !onThisAccount(enrollment)) return [];
+    if (["stopped", "replied", "connection_sent"].includes(enrollment.status)) return [];
+    const kind = queuedSendKind(enrollment, campaign);
+    const at = Date.parse(enrollment.nextActionAt);
+    return kind && Number.isFinite(at) ? [{ id: doc.id, at, kind }] : [];
+  };
 
   try {
     // The campaign filter runs IN the query, not after it. Filtering a
@@ -3035,18 +3064,13 @@ async function listReservedActionSlots(workspaceId: string, linkedInAccountId?: 
           .where("campaignId", "in", chunk)
           .where("nextActionAt", ">=", since)
           .orderBy("nextActionAt", "asc")
-          .select("campaignId", "nextActionAt", "status", "linkedInAccountId")
+          .select(...RESERVED_SEND_FIELDS)
           .limit(RESERVED_SLOT_SCAN_LIMIT)
           .get(),
       ),
     );
 
-    return results
-      .flatMap((snap) => snap.docs.map((doc) => doc.data()))
-      .filter(onThisAccount)
-      .filter((enrollment) => !["stopped", "replied", "connection_sent"].includes(enrollment.status))
-      .map((enrollment) => Date.parse(enrollment.nextActionAt))
-      .filter((ms) => Number.isFinite(ms));
+    return results.flatMap((snap) => snap.docs.flatMap(toReservedSend));
   } catch (error) {
     // Keep the schedule accurate while the composite index is still building.
     // This equality-only query uses Firestore's automatic single-field index;
@@ -3059,30 +3083,23 @@ async function listReservedActionSlots(workspaceId: string, linkedInAccountId?: 
     );
     const fallback = await collection<CampaignEnrollment>("campaignEnrollments")
       .where("workspaceId", "==", workspaceId)
-      .select("campaignId", "nextActionAt", "status", "linkedInAccountId")
+      .select(...RESERVED_SEND_FIELDS)
       .get();
     const now = Date.now();
     return fallback.docs
-      .map((doc) => doc.data())
-      .filter(
-        (enrollment) =>
-          sharingAccount.has(enrollment.campaignId) &&
-          onThisAccount(enrollment) &&
-          !["stopped", "replied", "connection_sent"].includes(enrollment.status),
-      )
-      .map((enrollment) => Date.parse(enrollment.nextActionAt))
-      .filter((ms) => Number.isFinite(ms) && ms >= now)
-      .sort((a, b) => a - b)
+      .flatMap(toReservedSend)
+      .filter((send) => send.at >= now)
+      .sort((a, b) => a.at - b.at)
       .slice(0, RESERVED_SLOT_SCAN_LIMIT);
   }
 }
 
-// The Firestore half of planning: reserved slots plus today's spent quota.
+// The Firestore half of planning: queued sends plus today's spent quota.
 // Split out from planActionSlots so a caller processing many enrollments (the
 // tick) can fetch it ONCE per account and reuse it. Doing it per enrollment
 // meant two queries for every deferral, every two minutes.
 export type SchedulingContext = {
-  reservedSlots: number[];
+  reservedSends: ReservedSend[];
   usedByDay: Record<string, { invites: number; messages: number }>;
 };
 
@@ -3099,11 +3116,11 @@ export async function loadSchedulingContext(
     campaign.linkedInAccountId ||
     (await getLinkedInAccount(workspace.id))?.id ||
     undefined;
-  const [reservedSlots, usedByDay] = await Promise.all([
-    listReservedActionSlots(workspace.id, accountId),
+  const [reservedSends, usedByDay] = await Promise.all([
+    listReservedSends(workspace.id, accountId),
     getDailyQuotaUsage(workspace.id, workspace.timezone, accountId),
   ]);
-  return { reservedSlots, usedByDay };
+  return { reservedSends, usedByDay };
 }
 
 // Single entry point for "when should these actions actually fire". Gathers the
@@ -3120,8 +3137,8 @@ export async function planActionSlots(input: {
     earliestAt: number;
     timezone?: string;
   }[];
-  // Extra slots claimed earlier in the same tick that are not yet persisted.
-  additionalReserved?: number[];
+  // Extra sends planned earlier in the same tick that are not yet persisted.
+  additionalReserved?: ReservedSend[];
   // Pre-fetched context, to avoid re-reading it per enrollment.
   context?: SchedulingContext;
   // The account these actions send from. Defaults to the campaign's.
@@ -3138,9 +3155,82 @@ export async function planActionSlots(input: {
     dailyInviteLimit: workspace.settings.dailyInviteLimit,
     dailyMessageLimit: workspace.settings.dailyMessageLimit,
     usedByDay: context.usedByDay,
-    reservedSlots: [...context.reservedSlots, ...(input.additionalReserved || [])],
+    reservedSends: [...context.reservedSends, ...(input.additionalReserved || [])],
     actions: input.actions,
   });
+}
+
+// Brings queued messages forward to the slot the planner gives them now, for
+// the ones booked days behind a queue of invites before invites stopped holding
+// them back. Never moves one later, or ahead of its wait step. Planned as one
+// batch per campaign and sender, so the spacing, send window and daily message
+// cap spread them out like any other sends.
+export async function bringQueuedMessagesForward(workspaceId: string) {
+  const [workspace, campaigns, snap] = await Promise.all([
+    getWorkspace(workspaceId),
+    listCampaigns(workspaceId),
+    collection<CampaignEnrollment>("campaignEnrollments")
+      .where("workspaceId", "==", workspaceId)
+      .where("status", "in", ["connected", "message_sent"])
+      .where("nextActionAt", ">", nowIso())
+      .orderBy("nextActionAt")
+      .get(),
+  ]);
+  const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
+
+  const groups = new Map<
+    string,
+    { campaign: Campaign; sender?: string; entries: { doc: (typeof snap.docs)[number]; earliestAt: number }[] }
+  >();
+  for (const doc of snap.docs) {
+    const enrollment = doc.data();
+    const campaign = campaignsById.get(enrollment.campaignId);
+    const earliestAt = campaign && queuedMessageEarliestAt(enrollment, campaign);
+    if (!campaign || earliestAt === undefined) continue;
+    const sender = enrollmentSenderId(campaign, enrollment);
+    const key = `${campaign.id} ${sender || ""}`;
+    const group = groups.get(key) ?? { campaign, sender, entries: [] };
+    group.entries.push({ doc, earliestAt });
+    groups.set(key, group);
+  }
+
+  let moved = 0;
+  for (const { campaign, sender, entries } of groups.values()) {
+    const leads = await getLeadsByIds(workspaceId, entries.map(({ doc }) => doc.data().leadId));
+    const locations = new Map(leads.map((lead) => [lead.id, lead.location]));
+    const plan = await planActionSlots({
+      workspace,
+      campaign,
+      linkedInAccountId: sender,
+      actions: entries.map(({ doc, earliestAt }) => ({
+        id: doc.id,
+        kind: "message",
+        earliestAt,
+        timezone: sendWindowTimeZoneForLead(
+          locations.get(doc.data().leadId),
+          workspace.timezone,
+        ),
+      })),
+    });
+    for (const { doc } of entries) {
+      const slot = plan.get(doc.id);
+      if (slot === undefined || slot >= Date.parse(doc.data().nextActionAt)) continue;
+      try {
+        // Skipped if a reply, a stop or a manual send changed it meanwhile.
+        await doc.ref.update(
+          { nextActionAt: new Date(slot).toISOString(), updatedAt: nowIso() },
+          { lastUpdateTime: doc.updateTime },
+        );
+        moved += 1;
+      } catch (error) {
+        console.warn(
+          `[data] left queued message ${doc.id} at its old time:`,
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
+  }
+  return moved;
 }
 
 // Initial enrollment at campaign creation is just the incremental enroller with
@@ -4375,9 +4465,10 @@ export async function hasDailyQuotaRemaining(
 }
 
 // How much of each local day's allowance is already spent, for the planner's
-// usedByDay input. Only today is read: future days are always empty, and the
-// planner treats a missing key as zero. Pass the sending account for its own
-// count; without one this is the old workspace-wide total.
+// usedByDay input. Only today is read: nothing has been sent on a future day,
+// and the planner counts what is queued there from the reserved sends. Pass the
+// sending account for its own count; without one this is the old workspace-wide
+// total.
 export async function getDailyQuotaUsage(
   workspaceId: string,
   timezone: string | undefined,

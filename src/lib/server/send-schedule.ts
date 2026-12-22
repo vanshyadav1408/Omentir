@@ -23,7 +23,7 @@
 // They wait a random 2-15 minutes after the inbound so the send is not a
 // fixed timer. claimActionSlot still serializes them against the last real send.
 
-import type { SendWindow } from "./types";
+import type { Campaign, CampaignEnrollment, SendWindow } from "./types";
 
 // One action per account per 5 minutes, invites and messages alike. Was
 // invite-only (data.ts claimInviteSendSlot); replies and follow-ups now share
@@ -333,6 +333,49 @@ export type PlannedAction = {
   timezone?: string;
 };
 
+// A send already queued on a LinkedIn account's line.
+export type ReservedSend = { id: string; at: number; kind: SendActionKind };
+
+// What a queued enrollment will send when nextActionAt arrives, or undefined
+// when nothing goes out then: a wait step, or an enrollment the tick will park
+// because its campaign or agent is paused. Those must not hold a slot or a
+// place in a day's cap that real outreach could use.
+export function queuedSendKind(
+  enrollment: Pick<CampaignEnrollment, "status" | "currentStepIndex" | "pausedDeferredAt">,
+  campaign: Pick<Campaign, "status" | "steps">,
+): SendActionKind | undefined {
+  if (campaign.status !== "active" || enrollment.pausedDeferredAt) return undefined;
+  if (enrollment.status === "reply_received") return "reply";
+  const step = campaign.steps[enrollment.currentStepIndex];
+  if (step?.type === "connect") return "invite";
+  return step?.type === "message" ? "message" : undefined;
+}
+
+// The earliest a queued sequence message could go: its wait step, counted from
+// the enrollment's last write. That write is at or after the moment the wait
+// began, so this is never too early. Undefined for anything whose time means
+// something else: a retry after an error, a send in flight, or a message with
+// no wait step before it.
+export function queuedMessageEarliestAt(
+  enrollment: Pick<
+    CampaignEnrollment,
+    | "status"
+    | "currentStepIndex"
+    | "pausedDeferredAt"
+    | "lastError"
+    | "pendingAction"
+    | "updatedAt"
+  >,
+  campaign: Pick<Campaign, "status" | "steps">,
+) {
+  if (enrollment.lastError || enrollment.pendingAction) return undefined;
+  if (queuedSendKind(enrollment, campaign) !== "message") return undefined;
+  const wait = campaign.steps[enrollment.currentStepIndex - 1];
+  if (wait?.type !== "wait") return undefined;
+  const earliestAt = Date.parse(enrollment.updatedAt) + wait.delayMinutes * 60 * 1000;
+  return Number.isFinite(earliestAt) ? earliestAt : undefined;
+}
+
 export type SchedulePlanInput = {
   nowMs: number;
   // The workspace's zone: daily caps are counted on its calendar days, and it
@@ -341,10 +384,12 @@ export type SchedulePlanInput = {
   window: SendWindow;
   dailyInviteLimit: number;
   dailyMessageLimit: number;
-  // Actions already counted against today's caps, keyed by local day.
+  // Sends already made, keyed by local day. Queued sends are counted from
+  // reservedSends, so this only ever needs today.
   usedByDay?: Record<string, { invites?: number; messages?: number }>;
-  // Slots already reserved on this LinkedIn account's line.
-  reservedSlots?: number[];
+  // Sends already queued on this LinkedIn account's line. Each one holds its
+  // slot and a place in its own day's cap.
+  reservedSends?: ReservedSend[];
   actions: PlannedAction[];
   spacingMinutes?: number;
 };
@@ -393,10 +438,30 @@ function insertSorted(taken: number[], value: number) {
 // answer verbatim instead of maintaining a second, drifting estimate.
 export function planSendSchedule(input: SchedulePlanInput): Map<string, number> {
   const spacingMs = (input.spacingMinutes ?? SPACING_MINUTES) * 60 * 1000;
-  const taken = [...(input.reservedSlots || [])].sort((a, b) => a - b);
+  // An action being planned gives up the slot it held before.
+  const planning = new Set(input.actions.map((action) => action.id));
+  const reserved = (input.reservedSends || [])
+    .filter((send) => !planning.has(send.id))
+    .sort((a, b) => a.at - b.at);
+  const taken = reserved.map((send) => send.at);
+  // A follow-up only keeps clear of other messages. Queued invites yield to it:
+  // they used to push a first message behind every one of them, days past its
+  // wait step. claimActionSlot still keeps the real sends a full interval apart.
+  const takenByMessages = reserved
+    .filter((send) => send.kind !== "invite")
+    .map((send) => send.at);
   const used = new Map<string, { invites: number; messages: number }>();
   for (const [dayKey, counts] of Object.entries(input.usedByDay || {})) {
     used.set(dayKey, { invites: counts.invites || 0, messages: counts.messages || 0 });
+  }
+  // Queued sends spend their day's cap too. Actions are mostly planned one at a
+  // time, and with only today's sends counted every invite past the cap saw an
+  // empty tomorrow: hundreds were booked into a day that sends 30.
+  for (const send of reserved) {
+    const dayKey = zonedParts(input.timezone, send.at).dayKey;
+    const dayUsed = used.get(dayKey) || { invites: 0, messages: 0 };
+    dayUsed[send.kind === "invite" ? "invites" : "messages"] += 1;
+    used.set(dayKey, dayUsed);
   }
 
   // Replies first, then follow-ups, then invites; ties broken by the earliest
@@ -418,6 +483,7 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
       const slot = Math.max(action.earliestAt, input.nowMs);
       result.set(action.id, slot);
       insertSorted(taken, slot);
+      insertSorted(takenByMessages, slot);
       continue;
     }
 
@@ -427,6 +493,7 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
     const limit = quotaKind === "invites" ? input.dailyInviteLimit : input.dailyMessageLimit;
     // The window is the recipient's; the quota day below stays the workspace's.
     const windowZone = action.timezone || input.timezone;
+    const blocking = action.kind === "invite" ? taken : takenByMessages;
 
     let candidate = Math.max(action.earliestAt, input.nowMs);
 
@@ -444,7 +511,7 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
       }
 
       // Push clear of every reserved slot within one spacing interval.
-      const cleared = clearOfReservedSlots(taken, candidate, spacingMs);
+      const cleared = clearOfReservedSlots(blocking, candidate, spacingMs);
       if (cleared !== candidate) {
         candidate = cleared;
         continue;
@@ -475,6 +542,7 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
 
     result.set(action.id, candidate);
     insertSorted(taken, candidate);
+    if (action.kind !== "invite") insertSorted(takenByMessages, candidate);
   }
 
   return result;
