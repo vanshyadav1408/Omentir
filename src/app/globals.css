@@ -10776,8 +10776,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* Per asset kind (see CustomerLogoWall): wordmarks go grey and darken
-   (light) or lift (dark); app-icon tiles go grey as they are; silhouettes
-   and the knockout mark take the page ink. Hover restores colour where the
+   (light) or lift (dark); app-icon tiles go grey as they are; the
+   knockout mark takes the page ink. Hover restores colour where the
    asset has any. */
 .cal-logo-img {
   opacity: 0.72;
@@ -10788,10 +10788,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 .cal-logo-img[data-own-plate] {
   opacity: 0.8;
   filter: grayscale(1);
-}
-
-.cal-logo-img[data-silhouette] {
-  filter: brightness(0);
 }
 
 /* White mark on a black square, shown as page ink through the logo's
@@ -10818,10 +10814,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   filter: grayscale(1) brightness(1.15);
 }
 
-:root:not([data-site-theme="light"]) .cal-logo-img[data-silhouette] {
-  filter: brightness(0) invert(1);
-}
-
 :root:not([data-site-theme="light"]) .cal-logo-knockout {
   filter: none;
 }
@@ -10830,7 +10822,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   opacity: 1;
 }
 
-.cal-logo-link:is(:hover, :focus-visible) .cal-logo-img:not([data-silhouette], .cal-logo-knockout) {
+.cal-logo-link:is(:hover, :focus-visible) .cal-logo-img:not(.cal-logo-knockout) {
   filter: none;
 }
 

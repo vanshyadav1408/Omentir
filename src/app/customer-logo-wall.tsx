@@ -10,12 +10,10 @@ import { siteT } from "./site-messages";
  * Shown as a slow marquee of muted marks (see `.cal-logos` in globals.css).
  * The assets are mixed, so each kind gets its own treatment:
  * - ownPlate: the mark sits on its own filled tile; shown in greyscale.
- * - silhouette: one solid colour on transparency (Codi's blue C); drawn in
- *   the page ink so it reads on both themes.
  * - knockout: a white mark on an opaque black square (Dibe); drawn as page
  *   ink through a luminance mask, so only the mark shows.
  * - everything else: a coloured wordmark, shown in greyscale.
- * Hovering a mark brings back its own colours (silhouettes stay ink).
+ * Hovering a mark brings back its own colours.
  * OutreachPanda and Dibe Agency get slight optical-size tweaks.
  */
 const CUSTOMERS = [
@@ -60,12 +58,12 @@ const CUSTOMERS = [
     ownPlate: true,
   },
   {
-    name: "Codi",
-    href: "https://codi.com",
-    src: "/customer-logos/codi.webp",
+    name: "Smeron",
+    href: "https://www.smeron.com",
+    src: "/customer-logos/smeron.svg",
     width: 40,
     height: 40,
-    silhouette: true,
+    ownPlate: true,
   },
   {
     name: "Nunar",
@@ -126,7 +124,6 @@ function LogoLink({ customer, hidden }: { customer: (typeof CUSTOMERS)[number]; 
           unoptimized
           draggable={false}
           data-own-plate={"ownPlate" in customer ? "" : undefined}
-          data-silhouette={"silhouette" in customer ? "" : undefined}
           className={`cal-logo-img block ${LOGO_SIZE[sizeKey]} w-auto object-contain object-center`}
           style={{ width: "auto", maxWidth: "none" }}
         />
