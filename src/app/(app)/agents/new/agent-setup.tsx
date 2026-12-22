@@ -12,6 +12,7 @@ import MobileHeaderPortal from "@/app/mobile-header-portal";
 import { SelectField, type SelectOption } from "@/app/ui/select";
 import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
 import { TextAreaField, TextField } from "@/app/ui/text-field";
+import { sameLinkedInPage } from "@/lib/competitor-pages";
 import { normalizeSchedulingLink } from "@/lib/scheduling-link";
 import {
   LINKEDIN_CSV_MAX_BYTES,
@@ -78,6 +79,7 @@ type AgentSetupProps = {
   createAgent: (formData: FormData) => Promise<void | { agentId: string } | ActionFailure>;
   prepareAgent: (formData: FormData) => Promise<PreparedAgent | ActionFailure>;
   draftSetup: () => Promise<AgentSetupDraft | ActionFailure>;
+  suggestCompetitors: () => Promise<string[] | ActionFailure>;
   saveProductProfile?: (
     formData: FormData,
   ) => Promise<void | { ok: true } | { ok: false; error: string } | ActionFailure>;
@@ -767,6 +769,7 @@ export default function AgentSetup({
   createAgent,
   prepareAgent,
   draftSetup,
+  suggestCompetitors,
   saveProductProfile,
   profile,
   initialAgent,
@@ -816,6 +819,8 @@ export default function AgentSetup({
   const [pending, startTransition] = useTransition();
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState("");
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestError, setSuggestError] = useState("");
   const [discovering, setDiscovering] = useState(false);
   const [discoveryError, setDiscoveryError] = useState("");
   const [submitError, setSubmitError] = useState("");
@@ -1289,6 +1294,32 @@ export default function AgentSetup({
     });
   }
 
+  function applySuggestedCompetitors() {
+    setSuggestError("");
+    setSuggesting(true);
+    void (async () => {
+      try {
+        const pages = unwrapAction(await suggestCompetitors());
+        if (!pages.length) {
+          setSuggestError("We couldn't confirm any competitor pages. Paste the ones you know below.");
+          return;
+        }
+        setSetupStepError("");
+        // Keep whatever the user already typed; only add what is missing.
+        setCompetitorUrls((current) => [
+          ...current,
+          ...pages.filter((page) => !current.some((url) => sameLinkedInPage(url, page))),
+        ]);
+      } catch (error) {
+        setSuggestError(
+          userFacingError(error, "Could not look up competitors. Try again, or paste their pages below."),
+        );
+      } finally {
+        setSuggesting(false);
+      }
+    })();
+  }
+
   function applyDraft() {
     setDraftError("");
     setDrafting(true);
@@ -1400,20 +1431,34 @@ export default function AgentSetup({
     if (step === "competitors")
       return (
         <div className="flex flex-col gap-6">
-          <div>
-            <h2
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2
+                style={{ fontFamily: "var(--font-varta)" }}
+                className="text-[20px] font-semibold tracking-tight text-zinc-950"
+              >
+                Competitors To Watch
+              </h2>
+              <p className="mt-1 text-[14px] font-medium text-zinc-700">
+                Omentir scans posts from these LinkedIn pages, reads comments, and
+                AI-reaches out to people who are likely to buy your product.
+              </p>
+              {suggestError ? (
+                <p className="mt-2 text-[12px] font-light text-red-600">{suggestError}</p>
+              ) : null}
+              {setupStepError ? (
+                <p className="mt-2 text-[12px] font-light text-red-600">{setupStepError}</p>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={applySuggestedCompetitors}
+              disabled={suggesting}
               style={{ fontFamily: "var(--font-varta)" }}
-              className="text-[20px] font-semibold tracking-tight text-zinc-950"
+              className="m3-btn m3-btn-outlined h-8 shrink-0 self-start disabled:cursor-not-allowed disabled:opacity-60 sm:self-center"
             >
-              Competitors To Watch
-            </h2>
-            <p className="mt-1 text-[14px] font-medium text-zinc-700">
-              Omentir scans posts from these LinkedIn pages, reads comments, and
-              AI-reaches out to people who are likely to buy your product.
-            </p>
-            {setupStepError ? (
-              <p className="mt-2 text-[12px] font-light text-red-600">{setupStepError}</p>
-            ) : null}
+              <span className="translate-y-px">{suggesting ? "Finding..." : "Find competitors"}</span>
+            </button>
           </div>
           <p className="text-[13px] font-medium leading-5 text-zinc-600">
             Buyer fit uses your company profile in{" "}
@@ -2762,6 +2807,11 @@ export default function AgentSetup({
       <AiLoadingOverlay
         open={drafting}
         title="Finding your ideal customer profile with AI"
+        note="Usually takes 20 seconds"
+      />
+      <AiLoadingOverlay
+        open={suggesting}
+        title="Finding your competitors on LinkedIn"
         note="Usually takes 20 seconds"
       />
       <AiLoadingOverlay

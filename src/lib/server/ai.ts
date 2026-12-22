@@ -1240,6 +1240,39 @@ function enumValue<T extends string>(value: unknown, allowed: readonly T[], fall
   return allowed.includes(next as T) ? (next as T) : fallback;
 }
 
+/**
+ * Who a buyer would compare this product with. LinkedIn addresses are left out
+ * on purpose: the model guesses them, so competitor-suggestions.ts looks the
+ * pages up and checks them instead.
+ */
+export async function findCompetitors(profile: ProductProfile) {
+  const text = await askWithSearch(
+    `Find direct competitors of this product: companies the same buyer would compare with it before choosing. Match the kind of business, the customer it serves, and the market it sells in. Prefer companies that are active on LinkedIn. Leave out the company itself, marketplaces, review sites, and companies that have shut down.
+
+Return only JSON, closest competitor first: {"competitors": [{"name": "...", "website": "https://..."}]}. List up to 8. website is the company's own homepage as search shows it. Return fewer rather than guess.
+
+Product:
+${JSON.stringify({
+  companyName: profile.companyName,
+  websiteUrl: profile.websiteUrl,
+  description: profile.description,
+  industry: profile.industry,
+  useCases: profile.useCases,
+  targetBuyers: profile.targetBuyers,
+  preferredLocations: profile.preferredLocations,
+})}`,
+    { temperature: 0.2, timeoutMs: 40_000 },
+  );
+  const parsed = parseJson<{ competitors?: Array<{ name?: unknown; website?: unknown }> }>(text, {});
+  return (Array.isArray(parsed.competitors) ? parsed.competitors : [])
+    .map((item) => ({
+      name: String(item?.name || "").trim(),
+      website: String(item?.website || "").trim(),
+    }))
+    .filter((item) => item.name && item.website)
+    .slice(0, 8);
+}
+
 export async function draftAgentSetup(profile: ProductProfile | null) {
   const fallback: AgentSetupDraft = {
     agentName: profile?.companyName ? `${profile.companyName} Growth Agent` : "New Agent",
@@ -2091,7 +2124,7 @@ function intentReplyGuidance(intent?: ReplyIntent, nextStepHint?: string) {
     case "meeting_booked":
       return `- Classified intent: MEETING BOOKED. Confirm briefly. Do not sell, ask another question, or send the scheduling link again.`;
     case "warm":
-      return `- Classified intent: WARM. Answer what they asked, add one helpful detail, and offer a light next step only if it fits naturally.`;
+      return `- Classified intent: WARM. Answer what they asked and add one helpful detail. The booking rules below decide whether to offer a call.`;
     case "question":
       return `- Classified intent: QUESTION. Answer their question first and clearly. Do not hard-pitch a call unless they already asked for one.`;
     case "not_now":
@@ -2129,9 +2162,6 @@ export async function draftCampaignReplyMessage(input: {
   const companyName = input.productProfile?.companyName || "our company";
   const leadFirstName = input.lead.name.split(" ")[0] || "Lead";
   const ownerRequest = normalizeOwnerRequest(input.ownerRequest);
-  const sendingGuidance = ownerRequest
-    ? `They asked for this, and you can't attach or link anything from this chat: ${ownerRequest}. Tell them in a few plain words that you'll send it over yourself, and leave it there. Don't say when: no "today", "shortly", "right away", or "in a moment". Nothing has been sent yet, so don't say it's attached or already sent, and don't describe what's in it.`
-    : "You can only type text in this chat. Don't promise to send, share, email, or attach anything.";
   const latestInboundBody =
     [...input.conversation].reverse().find((message) => message.direction === "inbound")?.body || "";
   const latestInboundAsksAboutPricing = asksAboutPricing(latestInboundBody);
@@ -2155,6 +2185,9 @@ export async function draftCampaignReplyMessage(input: {
     bookingLinkAlreadyShared,
     pricingDiscussionNeeded,
   });
+  const sendingGuidance = ownerRequest
+    ? `They asked for this, and you can't attach or link anything from this chat: ${ownerRequest}. Tell them in a few plain words that you'll send it over yourself${shareBookingLinkNow ? "" : ", and leave it there"}. Don't say when: no "today", "shortly", "right away", or "in a moment". Nothing has been sent yet, so don't say it's attached or already sent, and don't describe what's in it.`
+    : "You can only type text in this chat. Don't promise to send, share, email, or attach anything.";
   const pricingGuidance = latestInboundAsksAboutPricing
     ? approvedPricing
       ? "They asked about pricing. Answer with only the approved pricing in the sender facts, briefly, then tie it to what they need."
@@ -2166,7 +2199,7 @@ export async function draftCampaignReplyMessage(input: {
   if (input.replyHandling !== "ai_until_booked") {
     bookingGuidance = "Don't send a scheduling link. The user takes over before anything gets booked.";
   } else if (shareBookingLinkNow) {
-    bookingGuidance = `${pricingDiscussionNeeded ? "No approved price is available." : "They've shown real interest."} Include this exact scheduling link with a short, natural invitation to book a call or demo, never a bare link: ${input.bookingLink}`;
+    bookingGuidance = `${pricingDiscussionNeeded ? "No approved price is available." : "They've shown real interest."} Include this exact scheduling link with a short, natural invitation to book a call or demo, never a bare link: ${input.bookingLink} The link counts toward the length, so keep the rest under ${AI_OUTBOUND_MESSAGE_LIMIT - (input.bookingLink?.length ?? 0) - 20} characters.`;
   } else if (bookingLinkAlreadyShared) {
     bookingGuidance = "The scheduling link is already in the thread. Don't send it again.";
   } else {
@@ -2177,7 +2210,7 @@ export async function draftCampaignReplyMessage(input: {
     ? `You are ${input.senderName}, replying from your own LinkedIn account. You work at "${companyName}".`
     : `You are replying from a LinkedIn account at "${companyName}". No personal role or biography is available.`;
 
-  const finalMessage = await writeOutreachMessage({
+  return writeOutreachMessage({
     task: `${senderIdentity}
 
 Write your next reply in this conversation. Their latest message is what matters. Answer it first, in the fewest normal words that are still clear. If the sender facts don't contain the answer, say so plainly instead of guessing. Match their length, formality, and energy. Don't restart with a greeting when the conversation is already going.
@@ -2187,7 +2220,11 @@ ${intentReplyGuidance(input.replyIntent, input.nextStepHint)}
 - ${bookingGuidance}
 - ${sendingGuidance}
 - Never claim a meeting is booked until they say they booked it.`,
-    facts: `${campaignIntentForDrafting(input)}
+    // Until-booked campaigns rarely carry a goal, and an unset goal tells the
+    // model a meeting is not the ask. Here the owner asked for exactly that.
+    facts: `${campaignIntentForDrafting(
+      input.replyHandling === "ai_until_booked" ? { ...input, campaignGoal: "demo" } : input,
+    )}
 
 Prospect facts:
 ${leadContextForDrafting(input.lead)}
@@ -2213,16 +2250,6 @@ ${conversationContext}`,
     },
     judgeFocus: "Answers the prospect's latest message directly and follows the brief.",
   });
-
-  if (shareBookingLinkNow && input.bookingLink) {
-    const invitation = finalMessage.replace(input.bookingLink, " ");
-    const hasBookingVerb = /\b(?:book|schedule|pick|choose)\b/i.test(invitation);
-    const hasBookingObject = /\b(?:demo|call|meeting|slot|time)\b/i.test(invitation);
-    if (!finalMessage.includes(input.bookingLink) || !hasBookingVerb || !hasBookingObject) {
-      throw new Error("AI reply omitted the required booking invitation; retrying later.");
-    }
-  }
-  return finalMessage;
 }
 
 const PUBLIC_PROFILE_COPY_LIMIT = 4000;

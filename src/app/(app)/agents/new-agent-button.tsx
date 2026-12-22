@@ -74,6 +74,31 @@ export default function NewAgentButton({
 
               <div className="mt-5 grid gap-2 md:gap-3">
                 <Link
+                  href="/agents/new?mode=steal"
+                  onClick={() => setOpen(false)}
+                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:items-start md:py-3.5"
+                >
+                  <span
+                    className="material-symbols-outlined shrink-0 text-xl font-light leading-none text-[#ba3871] md:mt-0.5"
+                    aria-hidden="true"
+                  >
+                    group
+                  </span>
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                      Steal Customers
+                      <span className="inline-flex h-4 items-center rounded-[3px] border border-[#ba3871] bg-[rgba(186,56,113,0.08)] px-1.5 text-[9px] font-bold uppercase leading-none tracking-wide text-[#ba3871]">
+                        Alpha
+                      </span>
+                    </span>
+                    <span className="mt-0.5 hidden text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)] md:block">
+                      Find people who comment under competitor posts and AI-reach out with that
+                      post and comment context.
+                    </span>
+                  </span>
+                </Link>
+
+                <Link
                   href="/agents/new?mode=leads"
                   onClick={() => setOpen(false)}
                   className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:items-start md:py-3.5"
@@ -135,31 +160,6 @@ export default function NewAgentButton({
                     </span>
                     <span className="mt-0.5 hidden text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)] md:block">
                       Upload LinkedIn profiles and set up messaging without lead discovery.
-                    </span>
-                  </span>
-                </Link>
-
-                <Link
-                  href="/agents/new?mode=steal"
-                  onClick={() => setOpen(false)}
-                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:items-start md:py-3.5"
-                >
-                  <span
-                    className="material-symbols-outlined shrink-0 text-xl font-light leading-none text-[#ba3871] md:mt-0.5"
-                    aria-hidden="true"
-                  >
-                    group
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-2 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
-                      Steal Customers
-                      <span className="inline-flex h-4 items-center rounded-[3px] border border-[#ba3871] bg-[rgba(186,56,113,0.08)] px-1.5 text-[9px] font-bold uppercase leading-none tracking-wide text-[#ba3871]">
-                        Alpha
-                      </span>
-                    </span>
-                    <span className="mt-0.5 hidden text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)] md:block">
-                      Find people who comment under competitor posts and AI-reach out with that
-                      post and comment context.
                     </span>
                   </span>
                 </Link>

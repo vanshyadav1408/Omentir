@@ -1,8 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import PricingCards from "./pricing-cards";
 import { pricingPlans } from "./pricing-plans";
+
+// Marks what next/link renders, so a test can tell it from a plain link.
+mock.module("next/link", () => ({
+  default: (props: Record<string, unknown>) => createElement("a", { ...props, "data-next-link": "" }),
+}));
+const { default: PricingCards } = await import("./pricing-cards");
 
 const GUARANTEE = "Get 3 bookings weekly or receive a full refund.";
 
@@ -20,6 +25,21 @@ describe("upgrade page plan cards", () => {
       const html = renderToStaticMarkup(createElement(PricingCards, { site }));
       expect(html).toContain("Pro renews every month until you cancel.");
       expect(html).toContain("Settings, under Subscription");
+    }
+  });
+
+  // next/link fetches its page before a click. A fetch of /checkout creates a
+  // Whop checkout and logs checkout_started, so looking at the price would
+  // count as starting to pay and the drop-off could not be measured.
+  test("Subscribe is a plain link, so seeing the price never starts a checkout", () => {
+    for (const site of [true, false]) {
+      const links = renderToStaticMarkup(createElement(PricingCards, { site })).match(/<a [^>]*>/g) ?? [];
+      const checkout = links.filter((link) => link.includes('href="/checkout'));
+      const demo = links.filter((link) => link.includes('href="/demo"'));
+      expect(checkout).toHaveLength(1);
+      expect(checkout[0]).not.toContain("data-next-link");
+      // Proves the marker works: an ordinary page still goes through next/link.
+      expect(demo[0]).toContain("data-next-link");
     }
   });
 

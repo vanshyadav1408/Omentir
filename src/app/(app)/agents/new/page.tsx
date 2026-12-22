@@ -7,6 +7,7 @@ import {
   launchExistingAgentFromSetupAction,
   launchOutreachAgentFromSetupAction,
   saveProductProfileAction,
+  suggestCompetitorPagesAction,
   updateAgentAction,
 } from "@/app/actions";
 import {
@@ -186,6 +187,7 @@ export default async function NewAgentPage({
         agent?.mode === "steal_customers" || (!agent && params.mode === "steal")
       }
       draftSetup={draftAgentSetupAction}
+      suggestCompetitors={suggestCompetitorPagesAction}
       saveProductProfile={saveProductProfileAction}
       initialAgent={agent}
       initialSendWindow={existingCampaign?.sendWindow}

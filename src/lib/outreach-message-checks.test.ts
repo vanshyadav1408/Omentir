@@ -166,6 +166,22 @@ describe("outreachMessageViolations", () => {
     ).toEqual([]);
   });
 
+  // One interested lead, one chance to book. Rejecting ordinary wording left
+  // that lead with no answer; a bare link leaves them guessing what it is.
+  test("a required booking link goes out in any normal wording that says what it books", () => {
+    const link = "https://cal.com/vansh/demo";
+    const reply = { kind: "reply" as const, leadHasReplied: true, allowedLink: link, requireAllowedLink: true };
+    for (const message of [
+      `Easier to show you. Grab a time here: ${link}`,
+      `If you want to see it on your own leads, book a call: ${link}`,
+      `Happy to do a quick demo whenever suits you: ${link}`,
+    ]) {
+      expect(check(message, reply)).toEqual([]);
+    }
+    expect(check(`It saves time on research. ${link}`, reply)).toContain("link without saying what it books");
+    expect(check("It finds the people and drafts the messages.", reply)).toContain("missing scheduling link");
+  });
+
   test("rejects over-length drafts instead of truncating them mid-thought", () => {
     expect(check(`Hi, ${"a ".repeat(140)}?`)).toContain("over 250 characters");
   });

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { pricingPlans as plans, type PricingPlan } from "@/app/pricing-plans";
 import { useSiteLocale } from "@/app/site-locale-context";
 import { christmasOfferEndsHere, isChristmasOfferLive } from "@/lib/whop-plan-selection";
@@ -225,6 +225,21 @@ function planKeyFromHref(href: string): PlanKey {
   return href.includes("plan=solo") ? "solo" : "enterprise";
 }
 
+// Checkout gets a plain link on purpose: next/link prefetches it, and every
+// GET of /checkout creates a Whop checkout and logs checkout_started, so people
+// who only looked at the price were counted as buyers who gave up.
+function PlanLink({ href, className, children }: { href: string; className: string; children: ReactNode }) {
+  return href.startsWith("/checkout") ? (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ) : (
+    <Link href={href} className={className}>
+      {children}
+    </Link>
+  );
+}
+
 /** Marketing card: a white top (name, note, price, arrow button) on a cream
  *  card that holds the feature list. The featured plan sits in a gradient
  *  frame with a label. Styled by `.cal-price-*`. */
@@ -279,10 +294,10 @@ function SitePricingCard({
             <ArrowIcon />
           </a>
         ) : (
-          <Link href={plan.href} className={buttonClass}>
+          <PlanLink href={plan.href} className={buttonClass}>
             {t(cta)}
             <ArrowIcon />
-          </Link>
+          </PlanLink>
         )}
       </div>
       <div className="cal-price-body">
@@ -423,9 +438,9 @@ function PricingCard({
             {cta}
           </a>
         ) : (
-          <Link href={plan.href} className={ctaClass}>
+          <PlanLink href={plan.href} className={ctaClass}>
             {cta}
-          </Link>
+          </PlanLink>
         )}
       </div>
     </article>

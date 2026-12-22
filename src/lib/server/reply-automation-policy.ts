@@ -2,6 +2,7 @@ import type { CampaignEnrollment, CampaignReplyHandling, ReplyIntent } from "./t
 
 export const HOT_INTEREST_CONFIDENCE = 0.7;
 export const MEETING_BOOKED_CONFIDENCE = 0.7;
+const WARM_INVITE_CONFIDENCE = 0.7;
 
 export type LeadOutcomeNotificationKind = "interest" | "meeting";
 
@@ -72,6 +73,9 @@ export function shouldStopForReply(input: {
   return input.replyHandling !== "ai_until_booked" && isHotReply(input.intent, input.confidence);
 }
 
+// Warm counts as well as hot. The classifier is told to pick warm over hot when
+// unsure, so waiting for hot left "yeah sure, give me a look" without a way to
+// book. The link still goes out at most once per thread.
 export function shouldShareBookingLink(input: {
   replyHandling: CampaignReplyHandling | undefined;
   intent: ReplyIntent | undefined;
@@ -84,7 +88,9 @@ export function shouldShareBookingLink(input: {
     input.replyHandling === "ai_until_booked" &&
     Boolean(input.bookingLink) &&
     !input.bookingLinkAlreadyShared &&
-    (isHotReply(input.intent, input.confidence) || Boolean(input.pricingDiscussionNeeded))
+    (isHotReply(input.intent, input.confidence) ||
+      (input.intent === "warm" && (input.confidence || 0) >= WARM_INVITE_CONFIDENCE) ||
+      Boolean(input.pricingDiscussionNeeded))
   );
 }
 

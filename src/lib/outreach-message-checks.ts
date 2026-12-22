@@ -62,6 +62,11 @@ const ROBOTIC_PHRASES: Array<[RegExp, string]> = [
 const CALL_ASK =
   /\b(?:demo|meeting|zoom|calendly|hop on|jump on|walk you through|show you around|a call|(?:quick|short|brief|15[- ]?min(?:ute)?|20[- ]?min(?:ute)?) (?:call|chat))\b/i;
 
+// What a scheduling link is for. Without one of these the lead gets a link and
+// no idea what clicking it does.
+const BOOKING_PURPOSE =
+  /\b(?:demo|call|meeting|slot|chat|walkthrough|(?:a|any|some|whatever|pick|grab|find) time)\b/i;
+
 const BARE_DOMAIN = /\b[a-z0-9-]+\.(?:com|io|ai|co|app|dev|net|org)\b/i;
 const LINK = new RegExp(`https?:\\/\\/\\S+|\\bwww\\.\\S+|${BARE_DOMAIN.source}`, "i");
 
@@ -171,8 +176,9 @@ export function outreachMessageViolations(
     context.allowedNames,
   );
   if (LINK.test(withoutAllowedLink)) violations.push("unapproved link");
-  if (context.requireAllowedLink && context.allowedLink && !text.includes(context.allowedLink)) {
-    violations.push("missing scheduling link");
+  if (context.requireAllowedLink && context.allowedLink) {
+    if (!text.includes(context.allowedLink)) violations.push("missing scheduling link");
+    else if (!BOOKING_PURPOSE.test(withoutAllowedLink)) violations.push("link without saying what it books");
   }
 
   if (!context.pricingAllowed && containsPricingDetails(text)) violations.push("mentions pricing");

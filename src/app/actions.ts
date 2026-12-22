@@ -93,6 +93,7 @@ import {
 import { executeScheduledActionNow } from "@/lib/server/automation";
 import { getLeadOutreach, saveScheduledMessageEdit } from "@/lib/server/scheduled-actions";
 import { analyzeWebsiteOrSearch, draftAgentSetup } from "@/lib/server/ai";
+import { suggestCompetitorPages } from "@/lib/server/competitor-suggestions";
 import { hasActiveSubscription, requireActiveSubscription } from "@/lib/server/subscription";
 import {
   APPSUMO_CLAIM_COOKIE,
@@ -1672,6 +1673,16 @@ async function draftAgentSetupActionImpl() {
 
 export async function draftAgentSetupAction(...args: Parameters<typeof draftAgentSetupActionImpl>) {
   return withActionErrors(() => draftAgentSetupActionImpl(...args));
+}
+
+async function suggestCompetitorPagesActionImpl() {
+  const workspace = await requireWorkspace();
+  requireActiveSubscription(workspace);
+  return suggestCompetitorPages(await getProductProfile(workspace.id));
+}
+
+export async function suggestCompetitorPagesAction() {
+  return withActionErrors(() => suggestCompetitorPagesActionImpl());
 }
 
 async function createAgentAndDiscoverLeadsActionImpl(formData: FormData) {
