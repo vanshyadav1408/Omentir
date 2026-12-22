@@ -29,7 +29,7 @@ import type { Workspace } from "./types";
 // version of this lookup: either would let a stranger claim a paying
 // customer's plan. Checkouts started in Omentir still activate through the
 // Whop webhook, which finds the workspace from checkout metadata.
-function verifiedUserEmails(user: Awaited<ReturnType<typeof currentUser>>) {
+export function verifiedUserEmails(user: Awaited<ReturnType<typeof currentUser>>) {
   const addresses = [user?.primaryEmailAddress, ...(user?.emailAddresses ?? [])];
   return extraSeatBuyerEmails(
     addresses.map((item) =>

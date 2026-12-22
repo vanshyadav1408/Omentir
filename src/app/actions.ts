@@ -107,6 +107,7 @@ import {
 } from "@/lib/server/linkedin";
 import { deleteOwnerLinkedInData, forgetLinkedInSession } from "@/lib/server/linkedin-accounts";
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
+import { cancelOwnPlan } from "@/lib/server/plan-cancellation";
 import { addExclusions, listExclusions, removeExclusion } from "@/lib/server/blacklist";
 import { BLOCKABLE_COUNTRIES, parseCountryExclusion, parseExclusionInput } from "@/lib/exclusions";
 import type { CampaignReplyHandling, CampaignStep, ProductProfile, SendWindow } from "@/lib/server/types";
@@ -1306,6 +1307,17 @@ async function deleteLinkedInDataActionImpl() {
 
 export async function deleteLinkedInDataAction() {
   return withActionErrors(() => deleteLinkedInDataActionImpl());
+}
+
+// Settings > Subscription > Cancel plan. The login's own plan, never the
+// active workspace's: in a shared one that would be the owner's.
+export async function cancelPlanAction() {
+  return withActionErrors(async () => {
+    const { userId } = await auth();
+    if (!userId) throw new Error("Unauthorized");
+    if (isLocalMode()) throw new Error("A self-hosted Omentir has no plan to cancel.");
+    return cancelOwnPlan(userId);
+  });
 }
 
 // Settings > Data controls. Deletes everything this login owns, then the

@@ -543,6 +543,9 @@ export default function SettingsView({
   const planRenewsOnWhop =
     ownBilling !== undefined && billingRenewsOnWhop({ ...ownBilling, extraLinkedInSeats: 0 });
   const [cancelPlanOpen, setCancelPlanOpen] = useState(false);
+  // Set once the plan is cancelled here. The stored billing keeps saying active
+  // until Whop ends the paid period.
+  const [cancelledPlan, setCancelledPlan] = useState<{ endsAt: string | null } | null>(null);
   const [notifFlags, setNotifFlags] = useState({ campaign: true, product: true });
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -1110,7 +1113,7 @@ export default function SettingsView({
                           ? "Upgrade or change your payment method on Whop"
                           : "Cancel or upgrade anytime"
                     }
-                    onCancel={planRenewsOnWhop ? () => setCancelPlanOpen(true) : undefined}
+                    onCancel={planRenewsOnWhop && !cancelledPlan ? () => setCancelPlanOpen(true) : undefined}
                     detail={
                       appSumoTier ? (
                         `${includedLinkedInAccounts} LinkedIn ${
@@ -1122,12 +1125,12 @@ export default function SettingsView({
                         "Custom billing terms."
                       ) : (
                         <>
-                          Renews on{" "}
+                          {cancelledPlan ? "Cancelled. You keep access until" : "Renews on"}{" "}
                           {formatZonedDate(
-                            ownBilling?.currentPeriodEnd,
+                            cancelledPlan?.endsAt || ownBilling?.currentPeriodEnd,
                             timeZone,
                             { month: "long", day: "numeric", year: "numeric" },
-                            "Jun 2, 2025",
+                            cancelledPlan ? "the end of your billing period" : "Jun 2, 2025",
                           )}
                         </>
                       )
@@ -1181,7 +1184,13 @@ export default function SettingsView({
                 <div className="my-8 h-px bg-zinc-200" />
 
                 {cancelPlanOpen ? (
-                  <CancelPlanDialog onClose={() => setCancelPlanOpen(false)} />
+                  <CancelPlanDialog
+                    onClose={() => setCancelPlanOpen(false)}
+                    onCancelled={(endsAt) => {
+                      setCancelledPlan({ endsAt });
+                      setCancelPlanOpen(false);
+                    }}
+                  />
                 ) : null}
 
                 <SectionHeader title="Billing details" />

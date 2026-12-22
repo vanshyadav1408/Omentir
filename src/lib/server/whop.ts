@@ -78,6 +78,7 @@ export type WhopActiveMembership = {
   plan: BillingPlan;
   payerEmail: string;
   currentPeriodEnd?: string;
+  metadata?: { [key: string]: unknown } | null;
 };
 
 function unixToIso(value?: string | null) {
@@ -195,11 +196,16 @@ export async function getWhopCheckoutPlanId(billingPlan: BillingPlan = "solo") {
 }
 
 export async function findActiveWhopMembershipByEmail(email: string) {
+  return (await listActiveWhopMembershipsByEmail(email))[0] ?? null;
+}
+
+/** Every active plan this buyer holds. Extra LinkedIn seats are a separate product and not included. */
+export async function listActiveWhopMembershipsByEmail(email: string): Promise<WhopActiveMembership[]> {
   const companyId = process.env.WHOP_COMPANY_ID;
-  if (!companyId) return null;
+  if (!companyId) return [];
 
   const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail) return null;
+  if (!normalizedEmail) return [];
 
   const whop = getWhopClient();
   const configuredPlans = getConfiguredWhopPlanIds();
@@ -228,8 +234,7 @@ export async function findActiveWhopMembershipByEmail(email: string) {
     (item) => item.user?.email?.trim().toLowerCase() === normalizedEmail,
   );
 
-  if (!member) return null;
-  if (!member.user?.id) return null;
+  if (!member?.user?.id) return [];
 
   const memberships = await whop.memberships.list({
     company_id: companyId,
@@ -244,23 +249,48 @@ export async function findActiveWhopMembershipByEmail(email: string) {
     first: 10,
   });
 
-  const membership = memberships.data.find(
-    (item) => item.user?.id === member.user?.id || item.member?.id === member.id,
-  );
-  if (!membership) return null;
-  // Never default to a higher tier: an unmatched membership must not grant
-  // Startup limits (unlimited agents) to a Basic buyer.
-  const matchedPlan = planIds.find((item) => item?.id && payloadContainsString(membership, item.id));
-  if (!matchedPlan) return null;
+  return memberships.data.flatMap((membership) => {
+    if (membership.user?.id !== member.user?.id && membership.member?.id !== member.id) return [];
+    // Never default to a higher tier: an unmatched membership must not grant
+    // Startup limits (unlimited agents) to a Basic buyer.
+    const matchedPlan = planIds.find((item) => item?.id && payloadContainsString(membership, item.id));
+    if (!matchedPlan) return [];
 
-  return {
-    memberId: member.id,
-    membershipId: membership.id,
-    manageUrl: membership.manage_url || undefined,
-    plan: matchedPlan.plan,
-    payerEmail: membership.user?.email?.trim().toLowerCase() || normalizedEmail,
-    currentPeriodEnd: unixToIso(membership.renewal_period_end),
-  } satisfies WhopActiveMembership;
+    return [{
+      memberId: member.id,
+      membershipId: membership.id,
+      manageUrl: membership.manage_url || undefined,
+      plan: matchedPlan.plan,
+      payerEmail: membership.user?.email?.trim().toLowerCase() || normalizedEmail,
+      currentPeriodEnd: unixToIso(membership.renewal_period_end),
+      metadata: membership.metadata,
+    }];
+  });
+}
+
+/**
+ * Stop a plan from renewing. The buyer keeps access until the paid period ends,
+ * and Whop then sends membership.deactivated as usual.
+ *
+ * Do not switch this to memberships.cancel: on Whop's current API that endpoint
+ * ends access immediately unless told otherwise. This update can only fail to
+ * schedule, which the check below reports. SDK 0.0.42 predates the field, so
+ * the request is sent directly with a pinned API version.
+ */
+export async function cancelWhopMembershipAtPeriodEnd(membershipId: string) {
+  const membership = await getWhopClient().patch<{
+    status?: string;
+    cancel_at_period_end?: boolean;
+    current_period_end?: string | null;
+  }>(`/memberships/${encodeURIComponent(membershipId)}`, {
+    body: { cancel_at_period_end: true },
+    headers: { "Api-Version-Date": "2026-12-19" },
+  });
+  const ended = membership.status === "canceled" || membership.status === "expired";
+  if (membership.cancel_at_period_end !== true && !ended) {
+    throw new Error(`Whop did not schedule the cancellation of ${membershipId}.`);
+  }
+  return membership.current_period_end || undefined;
 }
 
 export async function cancelWhopSeatMembership(membershipId: string | undefined | null) {

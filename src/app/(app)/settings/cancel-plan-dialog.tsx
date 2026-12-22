@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { usePostHog } from "posthog-js/react";
+import { cancelPlanAction } from "@/app/actions";
 import { TextAreaField, TextField } from "@/app/ui/text-field";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import {
@@ -16,6 +17,7 @@ import {
   OTHER_REASON,
   type CancellingAnswers,
 } from "@/lib/posthog-cancelling";
+import { unwrapAction } from "@/lib/action-result";
 
 const { reason, comeBack, improve } = CANCELLING_SURVEY_QUESTIONS;
 const LABEL_CLASS = "mb-2 block text-[13px] font-medium leading-5 text-[var(--site-text)]";
@@ -77,8 +79,18 @@ function Options({
   );
 }
 
-/** Collect feedback here before opening Whop to finish cancellation. */
-export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
+/**
+ * Collect feedback, then cancel right here. Whop asks for a cancellation reason
+ * on its own page and has no setting to turn that off, so the buyer only goes
+ * there if cancelling from Omentir fails.
+ */
+export default function CancelPlanDialog({
+  onClose,
+  onCancelled,
+}: {
+  onClose: () => void;
+  onCancelled: (endsAt: string | null) => void;
+}) {
   const posthog = usePostHog();
   const [submissionId] = useState(() => crypto.randomUUID());
   const [answers, setAnswers] = useState<CancellingAnswers>({
@@ -88,6 +100,9 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
     improve: "",
   });
   const shown = useRef(false);
+  const sent = useRef(false);
+  const [pending, startCancel] = useTransition();
+  const [failed, setFailed] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
   const surface = useRef<HTMLDivElement>(null);
   useBodyScrollLock(true);
@@ -104,9 +119,13 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
   }, [step]);
 
   const keepPlan = useCallback(() => {
-    posthog?.capture(CANCELLING_SURVEY_DISMISSED_EVENT, cancellingSurveyProperties());
+    // Closing mid-request would hide whether the plan was cancelled.
+    if (pending) return;
+    if (!sent.current) {
+      posthog?.capture(CANCELLING_SURVEY_DISMISSED_EVENT, cancellingSurveyProperties());
+    }
     onClose();
-  }, [posthog, onClose]);
+  }, [posthog, onClose, pending]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -117,6 +136,22 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
   }, [keepPlan]);
 
   const submission = step === 2 ? cancellingSurveySentProperties(answers, submissionId) : null;
+
+  const cancelPlan = () => {
+    if (!submission) return;
+    if (!sent.current) {
+      sent.current = true;
+      posthog?.capture(CANCELLING_SURVEY_SENT_EVENT, submission);
+    }
+    setFailed(false);
+    startCancel(async () => {
+      try {
+        onCancelled(unwrapAction(await cancelPlanAction()).endsAt);
+      } catch {
+        setFailed(true);
+      }
+    });
+  };
 
   return createPortal(
     <div
@@ -146,7 +181,7 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
         <p id="cancel-plan-description" className="m3-dialog-body">
           {step === 1
             ? "Please answer all three questions to continue."
-            : "Answer both questions, then confirm cancellation in a new tab."}
+            : "Answer both questions to cancel. You keep access until your current billing period ends."}
         </p>
 
         <div key={step} className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
@@ -211,31 +246,38 @@ export default function CancelPlanDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
+        {failed ? (
+          <p role="alert" className="mt-4 text-[13px] leading-5 text-[var(--site-text)]">
+            We could not cancel your plan.{" "}
+            <a href="/billing/manage" target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+              Cancel on Whop
+            </a>{" "}
+            or try again.
+          </p>
+        ) : null}
+
         <div className="m3-dialog-actions max-sm:[&>*]:min-h-11!">
           <button
             type="button"
+            disabled={pending}
             onClick={step === 1 ? keepPlan : () => setStep(1)}
             className="m3-dialog-btn m3-dialog-btn--text"
           >
             {step === 1 ? "Keep my plan" : "Back"}
           </button>
-          {submission ? (
-            <a
-              href="/billing/manage"
-              target="_blank"
-              rel="noopener noreferrer"
+          {step === 2 ? (
+            <button
+              type="button"
+              disabled={!submission || pending}
+              onClick={cancelPlan}
               className="m3-dialog-btn m3-dialog-btn--filled"
-              onClick={() => {
-                posthog?.capture(CANCELLING_SURVEY_SENT_EVENT, submission);
-                onClose();
-              }}
             >
-              Continue
-            </a>
+              {pending ? "Cancelling" : "Cancel plan"}
+            </button>
           ) : (
             <button
               type="button"
-              disabled={step === 2 || !hasCancellationReason(answers)}
+              disabled={!hasCancellationReason(answers)}
               onClick={() => setStep(2)}
               className="m3-dialog-btn m3-dialog-btn--filled"
             >
