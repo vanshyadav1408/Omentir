@@ -2639,6 +2639,7 @@ export async function updateCampaign(
       | "messageTone"
       | "campaignGoal"
       | "writingInstructions"
+      | "writingRulesEnabled"
       | "replyWritingRules"
       | "skipExistingConnections"
     >
@@ -2653,6 +2654,7 @@ export async function updateCampaign(
   }
 
   const draftChanged =
+    (patch.writingRulesEnabled !== undefined && patch.writingRulesEnabled !== campaign.writingRulesEnabled) ||
     (patch.writingInstructions !== undefined &&
       patch.writingInstructions !== (campaign.writingInstructions || "")) ||
     (patch.steps && !isDeepStrictEqual(patch.steps, campaign.steps));
@@ -2726,6 +2728,7 @@ export async function setOutreachPolicyForGroup(
       | "messageTone"
       | "campaignGoal"
       | "writingInstructions"
+      | "writingRulesEnabled"
       | "replyWritingRules"
     >
   >,

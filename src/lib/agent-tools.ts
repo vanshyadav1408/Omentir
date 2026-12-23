@@ -1,6 +1,11 @@
 import { MAX_WRITING_INSTRUCTIONS_CHARS } from "./agent-setup-defaults";
 
 // Shared with the OpenAPI spec.
+export const writingRulesEnabled = {
+  type: "boolean",
+  description: "Turn custom AI writing rules on or off. False keeps the saved rules for later. Defaults to off unless rules are supplied.",
+} as const;
+
 export const writingInstructions = {
   type: "string",
   maxLength: MAX_WRITING_INSTRUCTIONS_CHARS,
@@ -175,6 +180,7 @@ export const agentToolInputSchemas = {
         enum: ["warm", "demo"],
         description: "warm = conversations; demo = book meetings. Fed into AI message prompts.",
       },
+      writingRulesEnabled,
       writingInstructions,
       replyWritingRules,
       prompt: {
@@ -293,6 +299,7 @@ export const agentToolInputSchemas = {
       },
       messageTone: { enum: ["professional", "conversational", "direct"] },
       campaignGoal: { enum: ["warm", "demo"] },
+      writingRulesEnabled,
       writingInstructions,
       replyWritingRules,
       prompt: {

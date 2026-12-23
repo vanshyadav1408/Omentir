@@ -248,3 +248,10 @@ describe("mandatory step rules", () => {
     });
   }
 });
+
+test("punctuation and invisible formatting must not disguise a banned phrase", () => {
+  const writingRules = { bannedPhrases: ["Happy to connect", "I am excited"] };
+  for (const text of ["Happy, to connect", "Happy to con\u200bnect", "I'm excited"]) {
+    expect(check(text, { writingRules })).toContain("contains a banned phrase");
+  }
+});

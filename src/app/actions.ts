@@ -1611,6 +1611,9 @@ async function updateAgentActionImpl(formData: FormData) {
   const campaignGoal = parseCampaignGoal(formData.get("campaignGoal"));
   const writingInstructions = writingInstructionsFromForm(formData);
   const replyWritingRules = replyRulesFromForm(formData);
+  const writingRulesEnabled = formData.has("writingRulesEnabled")
+    ? formData.get("writingRulesEnabled") === "on"
+    : undefined;
   const skipExistingConnections = formData.has("skipExistingConnections")
     ? formData.get("skipExistingConnections") === "on"
     : undefined;
@@ -1653,6 +1656,7 @@ async function updateAgentActionImpl(formData: FormData) {
         bookingLink: bookingLink || "",
         ...(messageTone ? { messageTone } : {}),
         ...(campaignGoal ? { campaignGoal } : {}),
+        ...(writingRulesEnabled !== undefined ? { writingRulesEnabled } : {}),
         ...(replyWritingRules ? { replyWritingRules } : {}),
         ...(writingInstructions !== undefined ? { writingInstructions } : {}),
         ...(skipExistingConnections !== undefined ? { skipExistingConnections } : {}),
@@ -1892,6 +1896,9 @@ async function createCampaignActionImpl(formData: FormData) {
   const campaignGoal = parseCampaignGoal(formData.get("campaignGoal"));
   const writingInstructions = writingInstructionsFromForm(formData);
   const replyWritingRules = replyRulesFromForm(formData);
+  const writingRulesEnabled = formData.has("writingRulesEnabled")
+    ? formData.get("writingRulesEnabled") === "on"
+    : undefined;
   const skipExistingConnections = formData.has("skipExistingConnections")
     ? formData.get("skipExistingConnections") === "on"
     : undefined;
@@ -1911,6 +1918,7 @@ async function createCampaignActionImpl(formData: FormData) {
     ...(campaignGoal ? { campaignGoal } : {}),
     ...(messageTone ? { messageTone } : {}),
     ...(writingInstructions ? { writingInstructions } : {}),
+    ...(writingRulesEnabled !== undefined ? { writingRulesEnabled } : {}),
     ...(replyWritingRules ? { replyWritingRules } : {}),
     ...(skipExistingConnections !== undefined ? { skipExistingConnections } : {}),
   });

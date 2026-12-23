@@ -34,7 +34,7 @@ import { sendWindowTimeZoneForLead } from "./lead-time-zone";
 import { nextAiReplyAt } from "./send-schedule";
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { classifyReplyIntent, draftCampaignMessage, type ReplyIntentClassification } from "./ai";
-import { abVariantFor, writtenSequenceMessage } from "./outreach-rules";
+import { abVariantFor, activeWritingRules, writtenSequenceMessage } from "./outreach-rules";
 import { enrollmentSenderId } from "@/lib/sender-rotation";
 import { findMigratedMessage, MIGRATED_REPLY_WINDOW } from "./migrated-message-match";
 import {
@@ -207,13 +207,13 @@ export async function draftUpcomingMessagePreview(input: {
       conversation: conversation?.messages || [],
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
-      writingInstructions: campaign.writingInstructions,
-      writingRules: messageStep.writingRules,
+      ...activeWritingRules(campaign, messageStep.writingRules),
       inviteNote: input.inviteNote,
     });
     if (!body.trim()) return undefined;
     return {
       stepIndex: messageStepIndex,
+      rulesReviewed: true,
       body,
       senderAccountId: account.id,
       ...(campaign.draftRevision ? { draftRevision: campaign.draftRevision } : {}),

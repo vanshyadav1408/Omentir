@@ -43,6 +43,7 @@ import {
   MAX_WRITING_INSTRUCTIONS_CHARS,
   NEW_AGENT_MESSAGE_TONE,
   sendWindowForOutreachAttach,
+  writingRulesEnabledFor,
 } from "@/lib/agent-setup-defaults";
 import {
   buildDefaultAiOutreachSteps,
@@ -152,6 +153,7 @@ const agentOutreachFields = {
   steps: z.array(outreachSequenceActionSchema).min(1).max(20).optional(),
   messageTone: z.enum(["professional", "conversational", "direct"]).optional(),
   campaignGoal: z.enum(["warm", "demo"]).optional(),
+  writingRulesEnabled: z.boolean().optional(),
   replyWritingRules: writingRulesSchema.optional(),
   // Empty string clears them.
   writingInstructions: z.string().trim().max(MAX_WRITING_INSTRUCTIONS_CHARS).optional(),
@@ -509,6 +511,7 @@ function agentOutreachSummary(agent: Agent, campaigns: Campaign[]) {
       notifyOnReply: primary?.notifyOnReply ?? null,
       messageTone: primary?.messageTone || null,
       campaignGoal: primary?.campaignGoal || null,
+      writingRulesEnabled: primary ? writingRulesEnabledFor(primary) : false,
       writingInstructions: primary?.writingInstructions || null,
       replyWritingRules: primary?.replyWritingRules ?? {},
       steps: campaignActionsFromSteps(primary?.steps ?? []),
@@ -571,6 +574,7 @@ async function ensureOutreachCampaign(input: {
   messageTone?: string;
   campaignGoal?: "warm" | "demo";
   writingInstructions?: string;
+  writingRulesEnabled?: boolean;
   replyWritingRules?: Campaign["replyWritingRules"];
 }) {
   const steps = input.steps ?? buildDefaultAiOutreachSteps();
@@ -600,6 +604,7 @@ async function ensureOutreachCampaign(input: {
     sendWindow: input.sendWindow,
     messageTone: input.messageTone || NEW_AGENT_MESSAGE_TONE,
     ...(input.campaignGoal ? { campaignGoal: input.campaignGoal } : {}),
+    ...(input.writingRulesEnabled !== undefined ? { writingRulesEnabled: input.writingRulesEnabled } : {}),
     ...(input.writingInstructions ? { writingInstructions: input.writingInstructions } : {}),
     ...(input.replyWritingRules ? { replyWritingRules: input.replyWritingRules } : {}),
   });
@@ -738,8 +743,8 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
     input.bookingLink !== undefined ||
     input.notifyOnReply !== undefined;
 
-  if (!wantsOutreach && input.replyWritingRules !== undefined) {
-    throw new AgentApiOperationError("Set up outreach before adding AI reply rules.", 400);
+  if (!wantsOutreach && (input.replyWritingRules !== undefined || input.writingRulesEnabled !== undefined)) {
+    throw new AgentApiOperationError("Set up outreach before changing AI writing rules.", 400);
   }
 
   const agent = await createAgent(context.workspace.id, {
@@ -795,6 +800,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
     sendWindow: SendWindow;
     messageTone: string;
     campaignGoal: "warm" | "demo" | null;
+    writingRulesEnabled: boolean;
     writingInstructions: string | null;
     replyWritingRules: Campaign["replyWritingRules"];
     steps: ReturnType<typeof campaignActionsFromSteps>;
@@ -821,6 +827,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
         steps: customSteps,
         messageTone: input.messageTone,
         campaignGoal: input.campaignGoal,
+        writingRulesEnabled: input.writingRulesEnabled,
         writingInstructions: input.writingInstructions,
         replyWritingRules: input.replyWritingRules,
       });
@@ -832,6 +839,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
         sendWindow,
         messageTone: input.messageTone || NEW_AGENT_MESSAGE_TONE,
         campaignGoal: input.campaignGoal || null,
+        writingRulesEnabled: writingRulesEnabledFor(campaign),
         writingInstructions: input.writingInstructions || null,
         replyWritingRules: input.replyWritingRules ?? {},
         steps: campaignActionsFromSteps(campaign.steps),
@@ -1011,6 +1019,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     input.notifyOnReply !== undefined ||
     input.messageTone !== undefined ||
     input.campaignGoal !== undefined ||
+    input.writingRulesEnabled !== undefined ||
     input.writingInstructions !== undefined ||
     input.replyWritingRules !== undefined;
 
@@ -1023,6 +1032,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     notifyOnReply?: boolean | null;
     messageTone?: string | null;
     campaignGoal?: "warm" | "demo" | null;
+    writingRulesEnabled: boolean;
     writingInstructions?: string | null;
     replyWritingRules?: Campaign["replyWritingRules"];
     steps: ReturnType<typeof campaignActionsFromSteps>;
@@ -1033,9 +1043,11 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       (campaign) => campaign.groupId === updated.targetGroupId,
     );
     const existing = campaigns.find((campaign) => campaign.status === "active") ?? campaigns[0];
-    if (!existing && input.replyWritingRules !== undefined && !input.setupOutreach &&
-        !customSteps && !input.replyHandling && updated.mode !== "steal_customers") {
-      throw new AgentApiOperationError("Set up outreach before adding AI reply rules.", 400);
+    if (
+      !existing && (input.replyWritingRules !== undefined || input.writingRulesEnabled !== undefined) &&
+      !input.setupOutreach && !customSteps && !input.replyHandling && updated.mode !== "steal_customers"
+    ) {
+      throw new AgentApiOperationError("Set up outreach before changing AI writing rules.", 400);
     }
     const replyHandling =
       input.replyHandling ??
@@ -1062,6 +1074,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     const campaignGoal = input.campaignGoal ?? existing?.campaignGoal;
     const writingInstructions = input.writingInstructions ?? existing?.writingInstructions;
     const replyWritingRules = input.replyWritingRules ?? existing?.replyWritingRules;
+    const writingRulesEnabled = input.writingRulesEnabled ?? existing?.writingRulesEnabled;
     let steps = customSteps ?? existing?.steps;
 
     let created = false;
@@ -1091,6 +1104,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
         steps: customSteps,
         messageTone,
         campaignGoal,
+        writingRulesEnabled,
         writingInstructions,
         replyWritingRules,
       });
@@ -1108,6 +1122,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
           messageTone,
           ...(campaignGoal ? { campaignGoal } : {}),
           ...(customSteps ? { steps: customSteps } : {}),
+          ...(input.writingRulesEnabled !== undefined ? { writingRulesEnabled } : {}),
           ...(input.replyWritingRules !== undefined ? { replyWritingRules } : {}),
           ...(input.writingInstructions !== undefined
             ? { writingInstructions: input.writingInstructions }
@@ -1126,6 +1141,9 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       notifyOnReply,
       messageTone,
       campaignGoal: campaignGoal || null,
+      writingRulesEnabled: writingRulesEnabledFor({
+        writingRulesEnabled, writingInstructions, replyWritingRules, steps: steps ?? [],
+      }),
       writingInstructions: writingInstructions || null,
       replyWritingRules: replyWritingRules ?? {},
       steps: campaignActionsFromSteps(steps ?? []),

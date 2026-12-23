@@ -30,6 +30,7 @@ import {
 import {
   agentFormOutreachDefaults,
   MAX_WRITING_INSTRUCTIONS_CHARS,
+  writingRulesEnabledFor,
   type AgentMessageTone,
 } from "@/lib/agent-setup-defaults";
 import type { Agent, CampaignReplyHandling, CampaignStep, SendWindow, WritingRules } from "@/lib/server/types";
@@ -101,6 +102,7 @@ type AgentSetupProps = {
   initialMessageTone?: string;
   initialCampaignGoal?: "warm" | "demo";
   initialWritingInstructions?: string;
+  initialWritingRulesEnabled?: boolean;
   initialReplyWritingRules?: WritingRules;
   initialSkipExistingConnections?: boolean;
   // True only when a campaign already exists. Resume-at-plan-limit reuses an
@@ -787,6 +789,7 @@ export default function AgentSetup({
   initialMessageTone,
   initialCampaignGoal,
   initialWritingInstructions,
+  initialWritingRulesEnabled,
   initialReplyWritingRules,
   initialSkipExistingConnections,
   hasExistingCampaign = false,
@@ -920,6 +923,12 @@ export default function AgentSetup({
   // with none stored keep professional, which is the voice the model already uses
   // when messageTone is missing.
   const [messageTone, setMessageTone] = useState<AgentMessageTone>(outreachDefaults.messageTone);
+  const [writingRulesEnabled, setWritingRulesEnabled] = useState(() => writingRulesEnabledFor({
+    writingRulesEnabled: initialWritingRulesEnabled,
+    writingInstructions: initialWritingInstructions,
+    steps: initialSteps ?? [],
+    replyWritingRules: initialReplyWritingRules,
+  }));
   const [writingInstructions, setWritingInstructions] = useState(initialWritingInstructions || "");
   const [replyRules, setReplyRules] = useState<WritingRules>(initialReplyWritingRules ?? {});
   const [editedRules, setEditedRules] = useState<Record<number, WritingRules & { requireNote?: boolean }>>({});
@@ -2019,7 +2028,7 @@ export default function AgentSetup({
                   Add an AI-written note to each invite
                 </div>
                 <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
-                  {aiActions.some((item) => item.requireNote) && aiConnectionNote
+                  {writingRulesEnabled && aiActions.some((item) => item.requireNote) && aiConnectionNote
                     ? "Invites wait when you run out of LinkedIn notes."
                     : "When you run out of LinkedIn notes, invites go out without one."}
                 </div>
@@ -2169,43 +2178,6 @@ export default function AgentSetup({
           </div>
         </div>
 
-        <div className="rounded-md border border-zinc-200 bg-white p-5">
-          <TextAreaField
-            label="Writing instructions for all steps"
-            value={writingInstructions}
-            onChange={(event) => setWritingInstructions(event.target.value)}
-            maxLength={MAX_WRITING_INSTRUCTIONS_CHARS}
-            rows={4}
-            placeholder="Keep it conversational. Use the sender’s first name."
-          />
-          {setupStepError ? <p role="alert" className="mt-2 text-xs text-red-600">{setupStepError}</p> : null}
-          <div className="mt-5">
-            {aiActions.map((item, index) => {
-              const note = item.kind === "connect";
-              if (item.mode !== "ai" || (note && !aiConnectionNote)) return null;
-              const position = aiActions.slice(0, index).filter((action) => action.kind !== "connect").length;
-              const title = note ? "Connection note" : position ? `Follow-up ${position}` : "First message";
-              return (
-                <StepWritingFields
-                  key={index}
-                  title={title}
-                  note={note}
-                  value={item}
-                  onChange={(patch) => setEditedRules((previous) => ({
-                    ...previous, [index]: { ...previous[index], ...patch },
-                  }))}
-                />
-              );
-            })}
-            {replyHandling !== "handoff" ? (
-              <StepWritingFields
-                title="AI replies"
-                value={replyRules}
-                onChange={(patch) => setReplyRules((previous) => ({ ...previous, ...patch }))}
-              />
-            ) : null}
-          </div>
-        </div>
           </>
         )}
 
@@ -2244,6 +2216,68 @@ export default function AgentSetup({
             </span>
           </span>
         </button>
+
+        {stealCustomers || outreachMode === "automatic" ? (
+          <div className="rounded-md border border-zinc-200 bg-white">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={writingRulesEnabled}
+              aria-controls="agent-writing-rules"
+              onClick={() => setWritingRulesEnabled((enabled) => !enabled)}
+              className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md p-4 text-left text-sm font-semibold text-zinc-950"
+            >
+              Custom AI writing rules
+              <span
+                aria-hidden="true"
+                className="relative h-[18px] w-8 shrink-0 rounded-full transition-colors"
+                style={{ backgroundColor: writingRulesEnabled ? "#16a34a" : "#000" }}
+              >
+                <span
+                  className={"absolute top-0.5 left-0.5 size-3.5 rounded-full bg-[#fff] shadow-sm transition-transform " +
+                    (writingRulesEnabled ? "translate-x-3.5" : "")}
+                />
+              </span>
+            </button>
+            <div id="agent-writing-rules" hidden={!writingRulesEnabled} className="px-4 pb-1 pt-1">
+              <TextAreaField
+                label="Writing instructions for all steps"
+                value={writingInstructions}
+                onChange={(event) => setWritingInstructions(event.target.value)}
+                maxLength={MAX_WRITING_INSTRUCTIONS_CHARS}
+                rows={4}
+                placeholder="Keep it conversational. Use the sender’s first name."
+              />
+              <div className="mt-5">
+                {aiActions.map((item, index) => {
+                  const note = item.kind === "connect";
+                  if (item.mode !== "ai" || (note && !aiConnectionNote)) return null;
+                  const position = aiActions.slice(0, index).filter((action) => action.kind !== "connect").length;
+                  const title = note ? "Connection note" : position ? `Follow-up ${position}` : "First message";
+                  return (
+                    <StepWritingFields
+                      key={index}
+                      title={title}
+                      note={note}
+                      value={item}
+                      onChange={(patch) => setEditedRules((previous) => ({
+                        ...previous, [index]: { ...previous[index], ...patch },
+                      }))}
+                    />
+                  );
+                })}
+                {replyHandling !== "handoff" ? (
+                  <StepWritingFields
+                    title="AI replies"
+                    value={replyRules}
+                    onChange={(patch) => setReplyRules((previous) => ({ ...previous, ...patch }))}
+                  />
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
+        {setupStepError ? <p role="alert" className="text-xs text-red-600">{setupStepError}</p> : null}
       </div>
     );
   }
@@ -2854,6 +2888,7 @@ export default function AgentSetup({
           {/* The outreach step is unmounted when Review submits. */}
           <input type="hidden" name="campaignGoal" value={campaignGoal} />
           <input type="hidden" name="messageTone" value={messageTone} />
+          <input type="hidden" name="writingRulesEnabled" value={writingRulesEnabled ? "on" : "off"} />
           <input type="hidden" name="sequence" value={JSON.stringify(sequence)} />
           <input type="hidden" name="replyWritingRules" value={JSON.stringify(cleanRules(replyRules))} />
           <textarea hidden name="writingInstructions" value={writingInstructions} readOnly />

@@ -485,6 +485,7 @@ export type Campaign = {
   messageTone?: string;
   // The owner's rules for AI-written text. Beat tone and style, not hard limits.
   writingInstructions?: string;
+  writingRulesEnabled?: boolean;
   replyWritingRules?: WritingRules;
   // A preview still being generated during an edit can finish after the old drafts were cleared.
   draftRevision?: string;
@@ -535,6 +536,7 @@ export type CampaignEnrollment = {
   // the Actions page can show exactly what will be sent; the send path reuses
   // it when stepIndex still matches, then clears it.
   nextMessageDraft?: {
+    rulesReviewed?: boolean;
     draftRevision?: string;
     senderAccountId?: string;
     stepIndex: number;

@@ -49,7 +49,7 @@ const valid = "Hi Adrian, I'm Priya. Are corporate bookings a priority?";
 const rejected = { candidates: ["Happy to connect?", "Hello.", "Visit https://example.org?"] };
 
 test("the writer regenerates an entire failed batch and only passes compliant notes to the judge", async () => {
-  responses.push(rejected, { candidates: [valid, "Interested? Happy to connect."] }, { choice: 1 });
+  responses.push(rejected, { candidates: [valid, "Interested? Happy to connect."] }, { choice: 1, approved: true });
   expect(await draftConnectionNote(input)).toBe(valid);
   expect(prompts).toHaveLength(3);
   expect(prompts[1]).toContain("contains a banned phrase");
@@ -69,6 +69,41 @@ test("exhausting both batches must hold a follow-up for retry", async () => {
 });
 
 test("the reply writer also filters banned phrases before selecting a reply", async () => {
-  responses.push({ candidates: ["Happy to connect?", valid] }, { choice: 1 });
+  responses.push({ candidates: ["Happy to connect?", valid] }, { choice: 1, approved: true });
   expect(await draftCampaignReplyMessage({ ...input, conversation: [] })).toBe(valid);
+});
+
+test("a reviewer rejection triggers fresh drafts instead of accepting the best rule breaker", async () => {
+  const offTopic = "Hi Adrian, are you hiring?";
+  responses.push(
+    { candidates: [offTopic] }, { choice: 1, approved: false },
+    { candidates: [valid] }, { choice: 1, approved: true },
+  );
+  expect(await draftConnectionNote(input)).toBe(valid);
+  expect(prompts[3]).not.toContain(offTopic);
+});
+
+test("an agent-wide instruction needs approval even with no structured step rules", async () => {
+  const draft = { candidates: ["Hi, happy to connect."] };
+  responses.push(draft, { choice: 0, approved: false }, draft, { choice: 0, approved: false });
+  await expect(draftConnectionNote({
+    ...input, writingRules: undefined, writingInstructions: "Never say happy to connect. End with a question.",
+  })).rejects.toThrow("quality checks");
+  expect(prompts).toHaveLength(4);
+});
+
+test("the reply writer must never choose an unchecked fallback after a malformed review", async () => {
+  const draft = { candidates: [valid] };
+  for (const review of [
+    { choice: 1 }, { choice: 1, approved: "true" }, { choice: 2, approved: true },
+    { choice: 0.9, approved: true }, { choice: "1", approved: true }, null,
+  ]) {
+    responses.push(draft, review, draft, review);
+    await expect(draftCampaignReplyMessage({ ...input, conversation: [] })).rejects.toThrow("quality checks");
+  }
+});
+
+test("a broken candidates payload cannot turn into an approved single character or object", async () => {
+  responses.push({ candidates: "Bad draft" }, { candidates: [{ message: { text: "hello" } }] });
+  await expect(draftCampaignMessage({ ...input, writingRules: undefined })).rejects.toThrow("quality checks");
 });

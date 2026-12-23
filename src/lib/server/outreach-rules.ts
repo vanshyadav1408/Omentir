@@ -1,13 +1,29 @@
-import type { Campaign, CampaignEnrollment, Lead } from "./types";
+import { writingRuleViolations } from "../outreach-message-checks";
+import type { Campaign, CampaignEnrollment, Lead, WritingRules } from "./types";
+
+export function activeWritingRules(
+  campaign: Pick<Campaign, "writingRulesEnabled" | "writingInstructions">,
+  rules?: WritingRules,
+) {
+  return campaign.writingRulesEnabled === false
+    ? {}
+    : { writingInstructions: campaign.writingInstructions, writingRules: rules };
+}
 
 export function currentMessageDraft(
-  campaign: Pick<Campaign, "draftRevision">,
+  campaign: Pick<Campaign, "draftRevision" | "steps" | "writingInstructions" | "writingRulesEnabled">,
   enrollment: Pick<CampaignEnrollment, "nextMessageDraft">,
   senderAccountId: string | undefined,
 ) {
   const draft = enrollment.nextMessageDraft;
   if (!draft || draft.draftRevision !== campaign.draftRevision) return undefined;
   if (draft.senderAccountId && draft.senderAccountId !== senderAccountId) return undefined;
+  const step = campaign.steps[draft.stepIndex];
+  if (step?.type !== "message") return undefined;
+  // Older drafts could pass when the reviewer rejected every option.
+  const { writingInstructions, writingRules } = activeWritingRules(campaign, step.writingRules);
+  if ((writingInstructions?.trim() || writingRules) && !draft.rulesReviewed) return undefined;
+  if (writingRuleViolations(draft.body, writingRules).length) return undefined;
   return draft;
 }
 

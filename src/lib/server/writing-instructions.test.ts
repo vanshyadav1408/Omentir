@@ -81,3 +81,12 @@ test("a worker holding the previous rules cannot claim a send after the owner sa
   expect(documents.get("campaignEnrollments/a")).not.toHaveProperty("pendingAction");
   expect(await claimEnrollmentAction({ ...claim, expectedCampaignUpdatedAt: current.updatedAt })).toBe(true);
 });
+
+test("turning rules off or back on invalidates drafts without erasing the saved directions", async () => {
+  for (const enabled of [false, true]) {
+    documents.get("campaignEnrollments/a")!.nextMessageDraft = draft;
+    await updateCampaign("ws", "c1", { writingRulesEnabled: enabled });
+    expect(documents.get("campaigns/c1")).toMatchObject({ writingRulesEnabled: enabled, writingInstructions: "Be brief." });
+    expect(documents.get("campaignEnrollments/a")).not.toHaveProperty("nextMessageDraft");
+  }
+});

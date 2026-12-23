@@ -1,8 +1,22 @@
-import type { SendWindow } from "@/lib/server/types";
+import type { Campaign, SendWindow } from "@/lib/server/types";
 
 export type AgentMessageTone = "professional" | "conversational" | "direct";
 
 export const MAX_WRITING_INSTRUCTIONS_CHARS = 3000;
+
+// Before the switch, saving any custom rules enabled them. Preserve that
+// behavior for existing campaigns and clients that send rules without a flag.
+export function writingRulesEnabledFor(
+  campaign: Pick<Campaign, "writingRulesEnabled" | "writingInstructions" | "steps" | "replyWritingRules">,
+) {
+  const reply = campaign.replyWritingRules;
+  return campaign.writingRulesEnabled ?? Boolean(
+    campaign.writingInstructions?.trim() || reply?.writingInstructions?.trim() ||
+    reply?.requireClosingQuestion || reply?.bannedPhrases?.length || reply?.exampleMessages?.length ||
+    campaign.steps.some((step) => step.type !== "wait" &&
+      (step.writingRules || (step.type === "connect" && step.requireNote))),
+  );
+}
 
 // Pre-selected when a user creates a Leads + outreach agent and leaves the
 // picker alone. Existing campaigns must not pick these up just by being opened.

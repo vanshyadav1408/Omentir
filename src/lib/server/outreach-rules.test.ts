@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  activeWritingRules,
   connectionNoteFor,
   currentMessageDraft,
   existingConnectionPatch,
@@ -139,9 +140,40 @@ test("LinkedIn rejecting a required note must never trigger a second, bare invit
 });
 
 test("a preview that finishes after a rule edit or sender change cannot be shown or sent", () => {
-  const nextMessageDraft = { body: "Hello", createdAt: "", stepIndex: 2, senderAccountId: "a", draftRevision: "v1" };
+  const nextMessageDraft = { body: "Hello", createdAt: "", stepIndex: 0, senderAccountId: "a", draftRevision: "v1" };
   const enrollment = { nextMessageDraft };
-  expect(currentMessageDraft({ draftRevision: "v2" }, enrollment, "a")).toBeUndefined();
-  expect(currentMessageDraft({ draftRevision: "v1" }, enrollment, "b")).toBeUndefined();
-  expect(currentMessageDraft({ draftRevision: "v1" }, enrollment, "a")).toEqual(nextMessageDraft);
+  const steps = [{ id: "first", type: "message" as const, messageTemplate: "" }];
+  expect(currentMessageDraft({ steps, draftRevision: "v2" }, enrollment, "a")).toBeUndefined();
+  expect(currentMessageDraft({ steps, draftRevision: "v1" }, enrollment, "b")).toBeUndefined();
+  expect(currentMessageDraft({ steps, draftRevision: "v1" }, enrollment, "a")).toEqual(nextMessageDraft);
+});
+
+test("cached AI text must pass current step checks and have been reviewed under the owner's rules", () => {
+  const step = { id: "first", type: "message" as const, messageTemplate: "" };
+  const draft = { stepIndex: 0, createdAt: "", body: "Are bookings a priority?", senderAccountId: "a" };
+  const campaign = { steps: [{ ...step, writingRules: {
+    requireClosingQuestion: true, bannedPhrases: ["Happy to connect"],
+  } }] };
+  const reviewed = { ...draft, rulesReviewed: true };
+  expect(currentMessageDraft(campaign, { nextMessageDraft: draft }, "a")).toBeUndefined();
+  expect(currentMessageDraft({ steps: [step], writingInstructions: "Ask about hotels." }, { nextMessageDraft: draft }, "a")).toBeUndefined();
+  for (const body of ["Happy to connect?", "Thanks."]) {
+    expect(currentMessageDraft(campaign, { nextMessageDraft: { ...reviewed, body } }, "a")).toBeUndefined();
+  }
+  expect(currentMessageDraft(campaign, { nextMessageDraft: reviewed }, "a")).toEqual(reviewed);
+});
+
+test("disabled instructions and step rules stay out of generation and preview validation", () => {
+  const writingRules = { bannedPhrases: ["Welcome"] };
+  const campaign = {
+    writingInstructions: "End with a question.",
+    writingRulesEnabled: false,
+    steps: [{ id: "first", type: "message" as const, messageTemplate: "", writingRules }],
+  };
+  const nextMessageDraft = { stepIndex: 0, createdAt: "", body: "Welcome." };
+  expect(activeWritingRules(campaign, writingRules)).toEqual({});
+  expect(currentMessageDraft(campaign, { nextMessageDraft }, "a")).toEqual(nextMessageDraft);
+  expect(activeWritingRules({ ...campaign, writingRulesEnabled: true }, writingRules)).toEqual({
+    writingInstructions: campaign.writingInstructions, writingRules,
+  });
 });

@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { NextRequest } from "next/server";
+import { activeWritingRules } from "./outreach-rules";
 import type { Campaign } from "./types";
 
 mock.module("server-only", () => ({}));
@@ -112,6 +113,8 @@ test("MCP and OpenAPI advertise the same limits on create and update", async () 
     const api = schemas[`Agent${operation}`].properties;
     expect(properties.steps.items.properties).toEqual(api.steps.items.properties);
     expect(properties.replyWritingRules).toEqual(api.replyWritingRules);
+    expect(properties.writingRulesEnabled.type).toBe("boolean");
+    expect(properties.writingRulesEnabled).toEqual(api.writingRulesEnabled);
     expect(properties.steps.items.properties.exampleMessages.maxItems).toBe(5);
   }
 });
@@ -120,4 +123,47 @@ test("adding reply rules alone cannot start messaging a leads-only audience", as
   const result = await call("omentir_update_agent", { agentId: "a", replyWritingRules: rules });
   expect(result.structuredContent.error.status).toBe(400);
   expect(campaigns).toHaveLength(0);
+});
+
+test("restoring saved rules via MCP after a REST pause preserves examples, notes and replies", async () => {
+  const result = await call("omentir_create_agent", create);
+  expect(result.structuredContent.outreach.writingRulesEnabled).toBe(true);
+  const off = await rest.PATCH(request({ agentId: "a", writingRulesEnabled: false }));
+  expect((await off.json()).outreach.writingRulesEnabled).toBe(false);
+  const listed = await call("omentir_list_agents", {});
+  expect(listed.structuredContent.agents[0].outreach).toMatchObject({
+    writingRulesEnabled: false, steps: create.steps, replyWritingRules: create.replyWritingRules,
+  });
+  const restored = await call("omentir_update_agent", { agentId: "a", writingRulesEnabled: true });
+  expect(restored.structuredContent.outreach).toMatchObject({
+    writingRulesEnabled: true, steps: create.steps, replyWritingRules: create.replyWritingRules,
+    writingInstructions: create.writingInstructions,
+  });
+});
+
+test("editing saved rules through MCP cannot activate rules explicitly disabled through REST", async () => {
+  const response = await rest.POST(request({ ...create, writingRulesEnabled: false }));
+  expect((await response.json()).outreach.writingRulesEnabled).toBe(false);
+  const edited = await call("omentir_update_agent", { agentId: "a", replyWritingRules: rules });
+  expect(edited.structuredContent.outreach).toMatchObject({
+    writingRulesEnabled: false, replyWritingRules: rules, steps: create.steps,
+  });
+  const campaign = campaigns[0];
+  expect(activeWritingRules(campaign, campaign.replyWritingRules)).toEqual({});
+
+  const resumed = await rest.PATCH(request({ agentId: "a", writingRulesEnabled: true }));
+  expect(resumed.status).toBe(200);
+  const listed = await call("omentir_list_agents", {});
+  expect(listed.structuredContent.agents[0].outreach.writingRulesEnabled).toBe(true);
+  expect(activeWritingRules(campaign, campaign.replyWritingRules)).toEqual({
+    writingInstructions: create.writingInstructions, writingRules: rules,
+  });
+});
+
+test("a new agent without custom rules starts off and a switch alone never starts outreach", async () => {
+  const attempt = await call("omentir_update_agent", { agentId: "a", writingRulesEnabled: true });
+  expect(attempt.structuredContent.error.status).toBe(400);
+  expect(campaigns).toHaveLength(0);
+  const response = await rest.POST(request({ groupName: "Test", mode: "outreach" }));
+  expect((await response.json()).outreach.writingRulesEnabled).toBe(false);
 });

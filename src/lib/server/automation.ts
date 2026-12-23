@@ -134,6 +134,7 @@ import {
   isInviteResendBlockedErrorType,
   INVITE_LIMIT_SIGNAL_THRESHOLD,
   shouldRetryConnectionWithoutNote,
+  activeWritingRules,
   currentMessageDraft,
   isAnonymousLinkedInProfile,
   writtenSequenceMessage,
@@ -1127,8 +1128,7 @@ async function runEnrollment(
       senderName: account.displayName,
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
-      writingInstructions: campaign.writingInstructions,
-      writingRules: campaign.replyWritingRules,
+      ...activeWritingRules(campaign, campaign.replyWritingRules),
       replyHandling: campaign.replyHandling,
       // Campaign may override; otherwise use the My Product demo booking link.
       bookingLink: resolveBookingLink(campaign.bookingLink, profile?.schedulingLink),
@@ -1443,6 +1443,7 @@ async function runEnrollment(
     }
     // Drafted only once this invite is certain to go out, so a lost claim or a
     // cooldown park never spends a model call. Only optional notes can fall back.
+    const requireNote = campaign.writingRulesEnabled !== false && step.requireNote;
     if (step.aiNote) {
       try {
         note = fitConnectionNote(
@@ -1453,12 +1454,11 @@ async function runEnrollment(
             senderName: account.displayName,
             campaignGoal: campaign.campaignGoal,
             messageTone: campaign.messageTone,
-            writingInstructions: campaign.writingInstructions,
-            writingRules: step.writingRules,
+            ...activeWritingRules(campaign, step.writingRules),
           }),
         );
       } catch (error) {
-        if (step.requireNote) {
+        if (requireNote) {
           throw new RequiredNoteMissing(
             `Required note failed. ${error instanceof Error ? error.message : "Retrying later."}`,
           );
@@ -1467,6 +1467,16 @@ async function runEnrollment(
           `[automation] AI invite note failed for ${enrollment.id}, sending a bare invite:`,
           error instanceof Error ? error.message : error,
         );
+      }
+      // Invites claim before drafting. The owner may have changed the rules
+      // while the profile and the two model calls were in flight.
+      const current = await getCampaign(enrollment.workspaceId, campaign.id).catch((error) => {
+        console.error("[automation] Failed to recheck the campaign before sending the invite.", error);
+        return null;
+      });
+      if (!current || current.updatedAt !== campaign.updatedAt) {
+        await updateCurrentEnrollment({ pendingAction: undefined, nextActionAt: addMinutes(1) });
+        return "campaign-changed";
       }
     }
     // Send first; only count quota after LinkedIn accepts. Counting before send
@@ -1477,7 +1487,7 @@ async function runEnrollment(
       providerProfileId: lead.providerProfileId,
       linkedInUrl: lead.linkedInUrl,
       note,
-      requireNote: step.requireNote,
+      requireNote,
     });
     // The account provably accepts invites, so any tallied cannot_resend_yet
     // rejections were about their recipients, not an account-wide limit.
@@ -1686,8 +1696,7 @@ async function runEnrollment(
         conversation: messages,
         campaignGoal: campaign.campaignGoal,
         messageTone: campaign.messageTone,
-        writingInstructions: campaign.writingInstructions,
-        writingRules: step.writingRules,
+        ...activeWritingRules(campaign, step.writingRules),
         inviteNote: (latestEnrollment ?? enrollment).connectionNote,
       }));
   }

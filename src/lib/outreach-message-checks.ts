@@ -142,6 +142,32 @@ export function contractOutreachMessage(message: string) {
   return CONTRACTIONS.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), message);
 }
 
+function normalizePhrase(text: string) {
+  return text.normalize("NFKC").toLowerCase()
+    .replace(/[‘’]/g, "'")
+    .replace(/[\u200b\u2060\ufeff]/g, "")
+    .replace(/[,.:;!]+(?=\s)/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+
+// A stored preview must satisfy the same explicit rules as a fresh draft.
+export function writingRuleViolations(text: string, rules?: WritingRules) {
+  const violations: string[] = [];
+  if (rules?.requireClosingQuestion && !/[\p{L}\p{N}][^.!?？؟]*[?？؟]$/u.test(text.trim())) {
+    violations.push("must end with a question");
+  }
+  if (rules?.bannedPhrases?.length) {
+    const normalized = normalizePhrase(text);
+    if (rules.bannedPhrases.some((phrase) =>
+      normalized.includes(normalizePhrase(phrase)) ||
+      normalized.includes(normalizePhrase(contractOutreachMessage(phrase))),
+    )) {
+      violations.push("contains a banned phrase");
+    }
+  }
+  return violations;
+}
+
 // Pricing detection is shared with the reply policy, so it is passed in rather
 // than duplicated here.
 export function outreachMessageViolations(
@@ -151,23 +177,12 @@ export function outreachMessageViolations(
 ): string[] {
   const text = message.trim();
   if (!text) return ["empty"];
-  const violations: string[] = [];
+  const violations = writingRuleViolations(text, context.writingRules);
   const cold = context.kind !== "reply" && !context.leadHasReplied;
   const questions = (text.match(/[?？؟]/g) || []).length;
   const rules = context.writingRules;
   const instructions = [context.writingInstructions, rules?.writingInstructions].join(" ").trim();
   const customStyle = instructions || rules?.exampleMessages?.length;
-  if (rules?.requireClosingQuestion && !/[\p{L}\p{N}][^.!?？؟]*[?？؟]$/u.test(text)) {
-    violations.push("must end with a question");
-  }
-  if (rules?.bannedPhrases?.length) {
-    const normalize = (value: string) =>
-      value.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
-    const normalized = normalize(text);
-    if (rules.bannedPhrases.some((phrase) => normalized.includes(normalize(phrase)))) {
-      violations.push("contains a banned phrase");
-    }
-  }
   // Phrase rules give way only when the owner's text uses that kind of phrase.
   const ownerUses = (pattern: RegExp) => pattern.test(instructions);
 

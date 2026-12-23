@@ -127,6 +127,8 @@ Workspace-wide calendar link: set \`schedulingLink\` with \`omentir_update_produ
 
 ## AI writing rules
 
+Set \`writingRulesEnabled\` to \`false\` to pause custom writing rules and keep the settings. Set it to \`true\` to resume them. New agents start with rules off unless you supply rules. Read the current setting in \`outreach.writingRulesEnabled\`.
+
 Set \`writingInstructions\` on the agent for shared guidance. Each AI step can override the style with its own \`writingInstructions\` and up to five \`exampleMessages\`. Set \`bannedPhrases\` and \`requireClosingQuestion\` for rules Omentir checks before sending. Put the same fields in \`replyWritingRules\` for automatic replies. Send \`{}\` to clear reply rules.
 
 Read \`outreach.steps\` with \`omentir_list_agents\` or \`GET /api/agent/v1/agents\` before editing. Passing \`steps\` replaces the whole sequence. Keep the IDs, waits and other steps you want to retain. Use \`omentir_update_agent\` or \`PATCH /api/agent/v1/agents\` with the agent ID and your changes.
