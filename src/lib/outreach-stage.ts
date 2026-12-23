@@ -44,11 +44,12 @@ export function combinedOutreachStage(enrollmentStatus?: string, outreachStatus?
   return Math.max(enrollmentStage(enrollmentStatus), leadStage(outreachStatus));
 }
 
-// Count unique people who reached the accepted stage, even when a lead has
-// more than one enrollment in the workspace.
-export function countAcceptedConnections(
+// Count unique people who reached a stage, even when a lead has more than one
+// enrollment in the workspace.
+function countLeadsAtStage(
   leads: Array<{ id: string; outreachStatus?: string }>,
   enrollments: Array<{ leadId: string; status?: string }>,
+  stage: number,
 ) {
   const stageByLead = new Map<string, number>();
   for (const lead of leads) {
@@ -63,7 +64,22 @@ export function countAcceptedConnections(
       ),
     );
   }
-  return [...stageByLead.values()].filter((stage) => stage >= STAGE_ACCEPTED).length;
+  return [...stageByLead.values()].filter((reached) => reached >= stage).length;
+}
+
+export function countAcceptedConnections(
+  leads: Array<{ id: string; outreachStatus?: string }>,
+  enrollments: Array<{ leadId: string; status?: string }>,
+) {
+  return countLeadsAtStage(leads, enrollments, STAGE_ACCEPTED);
+}
+
+// People who replied at least once. Pipeline is counted from these.
+export function countRepliedLeads(
+  leads: Array<{ id: string; outreachStatus?: string }>,
+  enrollments: Array<{ leadId: string; status?: string }>,
+) {
+  return countLeadsAtStage(leads, enrollments, STAGE_REPLIED);
 }
 
 // A finished or failed enrollment collapses to stopped/error, which scores 0.

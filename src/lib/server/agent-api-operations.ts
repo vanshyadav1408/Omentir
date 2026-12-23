@@ -130,8 +130,8 @@ import {
   productProfileIsReadyForSteal,
   targetingFromProductProfile,
 } from "@/lib/steal-customers-targeting";
-import { countAcceptedConnections } from "@/lib/outreach-stage";
-import { countSendsInRange } from "@/lib/overview-summary";
+import { countAcceptedConnections, countRepliedLeads } from "@/lib/outreach-stage";
+import { countSendsInRange, pipelineValue } from "@/lib/overview-summary";
 import { campaignSenderIds, enrollmentSenderId } from "@/lib/sender-rotation";
 import { buildAbResults } from "@/lib/ab-test-stats";
 import { buildActivityTotalsFromLive, mergeActivityTotals, toActivityDayKey } from "@/lib/activity-overview";
@@ -550,8 +550,9 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
   const totalLeads = leads.length;
   const hotOpportunities = sumAgentLeadTotals(agents, groups, leads);
   const acceptedConnections = countAcceptedConnections(leads, enrollments);
-  // Overview only windows invites and messages. Pipeline and accepted
-  // connections stay lifetime so a 7-day view does not shrink deal size.
+  const repliedLeads = countRepliedLeads(leads, enrollments);
+  // Overview only windows invites and messages. Pipeline, accepted connections
+  // and people who replied stay lifetime so a 7-day view does not shrink them.
   const { invitationsSent, messagesSent, repliesReceived } = countSendsInRange(
     leads,
     enrollments,
@@ -561,8 +562,7 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
     ? await dailyActivity(workspaceId, leads, enrollments, rangeStart)
     : undefined;
   const averageTicketSize = profile?.averageTicketSize;
-  const pipelineGenerated =
-    averageTicketSize !== undefined ? acceptedConnections * averageTicketSize : null;
+  const pipelineGenerated = pipelineValue(repliedLeads, averageTicketSize) ?? null;
 
   return {
     range: parsed.data.range,
@@ -571,6 +571,7 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
       totalLeads,
       hotOpportunities,
       acceptedConnections,
+      repliedLeads,
       invitationsSent,
       messagesSent,
       repliesReceived,

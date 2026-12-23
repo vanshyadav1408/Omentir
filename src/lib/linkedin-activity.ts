@@ -28,6 +28,7 @@ function parseRecentTimestamp(value: string | undefined, nowMs: number, windowDa
 }
 
 function signalActivitySource(signal: ActivitySignal): LinkedInActivitySource | null {
+  if (signal.signalType === "new_job" || signal.signalType === "topic_post") return "post";
   if (signal.signalType === "post_comment") return "comment";
   if (signal.signalType === "post_reaction") return "reaction";
   if (/\b(?:post author|authored post)\b/i.test(signal.signalSource)) return "post";

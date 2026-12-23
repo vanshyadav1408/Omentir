@@ -69,10 +69,12 @@ import {
   formatEngagementSignalText,
   isLocationScopedPeopleSignal,
   isNoiseEngagementComment,
+  isRecentEnough,
   isUnscopedKeywordPostEngagement,
   selectStealPosts,
   shouldKeepStealComment,
   sortPostsByRelevance,
+  STEAL_MAX_POST_AGE_MS,
 } from "../competitor-engagement";
 import { buildStealProductTerms } from "../steal-customers-targeting";
 import {
@@ -90,7 +92,10 @@ import {
   buildSignalSearches,
   INTENT_SIGNAL_LABELS,
   companyEventsForDay,
+  couldBeSameCompany,
+  isWebSignalTrigger,
   PEOPLE_PER_COMPANY,
+  SIGNAL_WINDOW_DAYS,
   type IntentSignalEvent,
   type SignalPerson,
   type SignalSearch,
@@ -1036,6 +1041,8 @@ async function collectFromIntentSignals(input: {
   candidates: Map<string, Candidate>;
   searches: SignalSearch[];
   industries: string[];
+  targetLocations: string[];
+  blockedCountries: Awaited<ReturnType<typeof getBlockedCountryKeys>>;
   titles: string[];
   matchTitles: string[];
   roleVocabulary: string[];
@@ -1067,7 +1074,8 @@ async function collectFromIntentSignals(input: {
   for (const search of input.searches) {
     if (!hasRunTime(input.deadline)) break;
     try {
-      const events = await findSignalEvents(search, input.industries, input.daySlot);
+      const events = (await findSignalEvents(search, input.industries, input.daySlot))
+        .filter((event) => isRecentEnough(event.observedAt, search.days * 86_400_000));
       for (const event of events) {
         if (event.person) add(event, event.person);
       }
@@ -1076,6 +1084,12 @@ async function collectFromIntentSignals(input: {
         const people = await findSignalCompanyPeople(event, input.titles);
         const buyers = people
           .filter((person) => matchesTargetTitle(person.title, input.matchTitles, input.roleVocabulary))
+          .filter((person) =>
+            matchesTargetLocation(person.location, input.targetLocations) &&
+            !isLocationBlocked(person.location, input.blockedCountries),
+          )
+          // Prefer known matches. A blank location can still be resolved by enrichment.
+          .sort((a, b) => Number(Boolean(b.location)) - Number(Boolean(a.location)))
           .slice(0, PEOPLE_PER_COMPANY);
         for (const person of buyers) add(event, person);
       }
@@ -1504,7 +1518,7 @@ export async function runPeopleEngineForAgent(input: {
   // People who recently engaged with the sender's own posts are warm,
   // provider-resolved, and provably active. They still pass every title,
   // location, enrichment, and fit gate below before becoming leads.
-  if (!stealOnly && hasRunTime(deadline)) {
+  if (!stealOnly && !signalAgent && hasRunTime(deadline)) {
     await collectFromConnectedAccountPosts({
       agent: input.agent,
       account: input.account,
@@ -1532,6 +1546,8 @@ export async function runPeopleEngineForAgent(input: {
         daySlot,
       }),
       industries: input.agent.filters.industries,
+      targetLocations,
+      blockedCountries,
       titles: searchTitles,
       matchTitles,
       roleVocabulary,
@@ -1705,7 +1721,24 @@ export async function runPeopleEngineForAgent(input: {
   const newRejections = new Map<string, string>();
   let knownRejected = 0;
 
-  const allCandidates = Array.from(candidates.values());
+  // Recheck saved work too. The user may have changed signals since the
+  // previous run, and collection time is never proof of a recent reaction.
+  const keepSelectedSignals = (candidate: Candidate) => {
+    if (!signalAgent) return true;
+    candidate.signals = candidate.signals.filter((signal) => {
+      const type = signal.signalType;
+      if (isWebSignalTrigger(type)) {
+        return triggers.includes(type) &&
+          isRecentEnough(signal.signalObservedAt, SIGNAL_WINDOW_DAYS[type] * 86_400_000);
+      }
+      return triggers.includes("competitor_engagement") &&
+        (type === "post_comment" || type === "post_reaction") &&
+        (signal.signalSource.startsWith("competitor ") || signal.signalSource.startsWith("employee/founder ")) &&
+        isRecentEnough(signal.activityObservedAt, STEAL_MAX_POST_AGE_MS);
+    });
+    return candidate.signals.length > 0;
+  };
+  const allCandidates = Array.from(candidates.values()).filter(keepSelectedSignals);
   titleFiltered = allCandidates.filter(
     (candidate) =>
       candidate.lead.title &&
@@ -1737,7 +1770,7 @@ export async function runPeopleEngineForAgent(input: {
   // together with this run's finds: on a day the lead filter cap stops the run
   // early, the filters it does get go to the likeliest qualifiers found so
   // far, not to whoever was left over first. Ties keep the backlog first.
-  const backlog = await takeDiscoveryBacklog<Candidate>(input.agent.id);
+  const backlog = (await takeDiscoveryBacklog<Candidate>(input.agent.id)).filter(keepSelectedSignals);
   const backlogKeys = new Set(backlog.map((candidate) => candidate.personKey));
   const freshCandidates: Candidate[] = [];
   for (const candidate of [
@@ -1791,9 +1824,6 @@ export async function runPeopleEngineForAgent(input: {
       continue;
     }
     signalsObserved += persistedSignals.length;
-
-    const firstSignal = primarySignal(candidate);
-    if (!firstSignal) continue;
 
     // Apply location before both new-lead and existing-lead paths. Otherwise a
     // known lead could be adopted into a new group without passing the same
@@ -1849,6 +1879,18 @@ export async function runPeopleEngineForAgent(input: {
     if (activity) {
       enrichedLead = applyLinkedInActivity(enrichedLead, activity, []);
     }
+
+    // A cached employer can be stale. Keep independent signals for the
+    // same person if their current profile contradicts the company event.
+    if (signalAgent && enrichedLead.company) {
+      const employer = enrichedLead.company;
+      const stillApplies = (type: LeadSignalType, company?: string) =>
+        (type !== "funding" && type !== "hiring") || couldBeSameCompany(company || "", employer);
+      candidate.signals = candidate.signals.filter((signal) => stillApplies(signal.signalType, signal.lead.company));
+      persistedSignals = persistedSignals.filter((signal) => stillApplies(signal.signalType, signal.personCompany));
+    }
+    const firstSignal = primarySignal(candidate);
+    if (!firstSignal) continue;
 
     // After live enrichment, re-check the current role against the agent titles.
     if (

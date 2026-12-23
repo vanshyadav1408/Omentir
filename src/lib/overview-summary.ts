@@ -15,6 +15,7 @@ import {
   STAGE_REPLIED,
   combinedOutreachStage,
   countAcceptedConnections,
+  countRepliedLeads,
 } from "@/lib/outreach-stage";
 import { isInStatsRange, statsRangeStartMs } from "@/lib/workspace-stats-range";
 import type { Conversation, LeadPreview } from "@/lib/server/types";
@@ -45,6 +46,8 @@ export type ReplyLead = Pick<LeadPreview, "id" | "name" | "title" | "company" | 
 export type OverviewSummary = {
   hotOpportunities: number;
   acceptedConnections: number;
+  /** People who replied at least once, all time. Pipeline is counted from them. */
+  repliedLeads: number;
   sends: Record<OverviewRange, { invitationsSent: number; messagesSent: number }>;
   hotLeads: HotLead[];
   /** Per-UTC-day totals from the live rows; the chart max-merges them with activityDays. */
@@ -80,6 +83,13 @@ export function countSendsInRange(
     }
   }
   return { invitationsSent, messagesSent, repliesReceived };
+}
+
+// Pipeline = people who replied x deal size. An accepted invite is not
+// interest yet, so accepted connections alone add nothing. The Overview card
+// and the agent API's stats both use this, so the two never disagree.
+export function pipelineValue(repliedLeads: number, dealSize: number | undefined) {
+  return dealSize === undefined ? undefined : repliedLeads * dealSize;
 }
 
 export function buildOverviewSummary(input: {
@@ -131,6 +141,7 @@ export function buildOverviewSummary(input: {
   return {
     hotOpportunities: sumAgentLeadTotals(input.agents, input.groups, input.leads),
     acceptedConnections: countAcceptedConnections(input.leads, input.enrollments),
+    repliedLeads: countRepliedLeads(input.leads, input.enrollments),
     sends,
     hotLeads,
     liveActivity,

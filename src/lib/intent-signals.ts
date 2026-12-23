@@ -141,7 +141,7 @@ export const JOB_BOARD_DOMAINS = [
 ];
 
 // How far back a signal still counts. A post about a topic goes stale fastest.
-const SIGNAL_WINDOW_DAYS: Record<WebSignalTrigger, number> = {
+export const SIGNAL_WINDOW_DAYS: Record<WebSignalTrigger, number> = {
   funding: 14,
   hiring: 14,
   new_job: 14,

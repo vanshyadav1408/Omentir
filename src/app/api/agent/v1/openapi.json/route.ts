@@ -247,6 +247,8 @@ export async function GET() {
               name: "range",
               in: "query",
               required: false,
+              description:
+                "Invites, messages and repliesReceived are windowed; acceptedConnections, repliedLeads and pipeline stay lifetime. pipelineGenerated is repliedLeads (people who replied) times averageTicketSize.",
               schema: { type: "string", enum: ["all", "7d", "30d", "3m", "month"], default: "all" },
             },
             {

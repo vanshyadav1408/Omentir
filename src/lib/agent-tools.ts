@@ -102,7 +102,7 @@ export const agentToolInputSchemas = {
         type: "string",
         enum: ["all", "7d", "30d", "3m", "month"],
         description:
-          "Overview window. all (default) is lifetime. 7d/30d/3m/month match the dashboard picker. Invites and messages are windowed; accepted connections and pipeline stay lifetime.",
+          "Overview window. all (default) is lifetime. 7d/30d/3m/month match the dashboard picker. Invites, messages and repliesReceived are windowed; acceptedConnections, repliedLeads and pipeline stay lifetime. pipelineGenerated is repliedLeads (people who replied) times averageTicketSize.",
       },
       includeDaily: {
         type: "boolean",

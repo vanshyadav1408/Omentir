@@ -4,6 +4,7 @@ import {
   buildOverviewSummary,
   countSendsInRange,
   findReplyLead,
+  pipelineValue,
 } from "./overview-summary";
 
 const NOW = Date.parse("2026-11-16T12:00:00.000Z");
@@ -93,6 +94,63 @@ describe("Overview send counts", () => {
       ],
     });
     expect(result.sends.month.invitationsSent).toBe(1);
+  });
+});
+
+// Pipeline is people who replied times the deal size. It used to count every
+// accepted invite, which put a money figure on people who never said a word.
+describe("Overview pipeline", () => {
+  test("is people who replied times the deal size", () => {
+    expect(pipelineValue(4, 5000)).toBe(20000);
+    expect(pipelineValue(0, 5000)).toBe(0);
+  });
+
+  test("has no value until a deal size is set", () => {
+    expect(pipelineValue(4, undefined)).toBeUndefined();
+  });
+
+  test("an accepted invite or a sent message adds nothing until the person replies", () => {
+    const result = summary({
+      leads: [
+        lead({ id: "accepted", outreachStatus: "connected" }),
+        lead({ id: "messaged", outreachStatus: "messaged" }),
+        lead({ id: "replied", outreachStatus: "replied" }),
+      ],
+      enrollments: [
+        { leadId: "accepted", status: "connected" },
+        { leadId: "messaged", status: "message_sent" },
+        { leadId: "replied", status: "reply_received" },
+      ],
+    });
+    expect(result.acceptedConnections).toBe(3);
+    expect(result.repliedLeads).toBe(1);
+  });
+
+  test("counts people, so someone who replied in two sequences is one reply", () => {
+    const result = summary({
+      leads: [lead({ id: "l1", outreachStatus: "replied" })],
+      enrollments: [
+        { leadId: "l1", status: "reply_received" },
+        { leadId: "l1", status: "replied" },
+      ],
+    });
+    expect(result.repliedLeads).toBe(1);
+  });
+
+  // A sequence that ends collapses to "stopped", and a later follow-up writes
+  // the lead back to "messaged". Either record alone must keep the reply.
+  test("a reply survives a finished sequence or a status written back down", () => {
+    const result = summary({
+      leads: [
+        lead({ id: "finished", outreachStatus: "replied" }),
+        lead({ id: "written-down", outreachStatus: "messaged" }),
+      ],
+      enrollments: [
+        { leadId: "finished", status: "stopped" },
+        { leadId: "written-down", status: "reply_received" },
+      ],
+    });
+    expect(result.repliedLeads).toBe(2);
   });
 });
 

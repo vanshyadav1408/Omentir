@@ -18,7 +18,7 @@ import { HotLeadSkeletonRows, ReplySkeletonRows, Skeleton } from "@/app/app-skel
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import { useHydrated } from "@/app/use-hydrated";
 import type { ActivityDay } from "@/lib/server/types";
-import type { OverviewSummary } from "@/lib/overview-summary";
+import { pipelineValue, type OverviewSummary } from "@/lib/overview-summary";
 import type { RecentReply } from "@/lib/server/inbox-leads";
 import { toActivityDayKey } from "@/lib/activity-overview";
 import { TextField } from "@/app/ui/text-field";
@@ -195,15 +195,12 @@ export default function OverviewView({
   const rangeSends = summary?.sends[activeRange.key];
   const stats = {
     hotOpportunities: summary?.hotOpportunities ?? 0,
-    acceptedConnections: summary?.acceptedConnections ?? 0,
+    repliedLeads: summary?.repliedLeads ?? 0,
     invitationsSent: rangeSends?.invitationsSent ?? 0,
     messagesSent: rangeSends?.messagesSent ?? 0,
   };
 
-  // Pipeline = accepted connections × average ticket size, not all leads
-  // ever discovered.
-  const pipelineGenerated =
-    ticketSize !== undefined ? stats.acceptedConnections * ticketSize : undefined;
+  const pipelineGenerated = pipelineValue(stats.repliedLeads, ticketSize);
 
   const hotLeads = summary?.hotLeads ?? [];
 
@@ -299,7 +296,7 @@ export default function OverviewView({
                     {currencyFormatter.format(pipelineGenerated)}
                   </p>
                   <p className="mt-1 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-                    {stats.acceptedConnections.toLocaleString()} accepted connections
+                    {stats.repliedLeads.toLocaleString()} {stats.repliedLeads === 1 ? "person" : "people"} replied
                   </p>
                 </>
               )
