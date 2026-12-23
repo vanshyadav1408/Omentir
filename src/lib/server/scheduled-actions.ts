@@ -5,9 +5,11 @@ import {
   type ActionTimelineItem,
   type TimelineMessagePreview,
 } from "./action-timeline";
+import { enrollmentSenderId } from "../sender-rotation";
 import { findNextScheduledStepIndex } from "./campaign-sequence";
 import {
   canSendCampaignMessage,
+  currentMessageDraft,
   hasInviteResendBlockedError,
   renderTemplate,
   writtenSequenceMessage,
@@ -168,10 +170,8 @@ export async function loadScheduledActionData(
     // AI messages are pre-drafted the moment the connection is accepted (see
     // draftUpcomingMessagePreview in automation.ts) so the user can read the
     // exact outgoing text here before it is sent.
-    const storedDraft =
-      enrollment.nextMessageDraft && enrollment.nextMessageDraft.stepIndex === stepIndex
-        ? enrollment.nextMessageDraft.body
-        : undefined;
+    const draft = currentMessageDraft(campaign, enrollment, enrollmentSenderId(campaign, enrollment));
+    const storedDraft = draft?.stepIndex === stepIndex ? draft.body : undefined;
     // What each unsent message step will say, in the order the send path picks:
     // the user's own text, then a cleanly rendered template, then the AI draft.
     const messagePreviews = Object.fromEntries(
@@ -186,7 +186,6 @@ export async function loadScheduledActionData(
         if (written) {
           return [[candidate.id, { message: written.text, ...(written.edited ? { edited: true } : {}) }]];
         }
-        const draft = enrollment.nextMessageDraft;
         return [[candidate.id, draft?.stepIndex === index && draft.body.trim() ? { message: draft.body } : {}]];
       }),
     );

@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { isAppTheme, type AppTheme } from "@/lib/app-theme";
 import { normalizeInviteWithdrawAfterDays } from "@/lib/linkedin-health";
-import { buildCampaignSteps } from "@/lib/server/campaign-sequence";
+import { buildCampaignSteps, replyRulesFromForm } from "@/lib/server/campaign-sequence";
 import {
   createAgent,
   createAgentApiKey,
@@ -1610,6 +1610,7 @@ async function updateAgentActionImpl(formData: FormData) {
   const messageTone = parseAgentMessageTone(String(formData.get("messageTone") || ""));
   const campaignGoal = parseCampaignGoal(formData.get("campaignGoal"));
   const writingInstructions = writingInstructionsFromForm(formData);
+  const replyWritingRules = replyRulesFromForm(formData);
   const skipExistingConnections = formData.has("skipExistingConnections")
     ? formData.get("skipExistingConnections") === "on"
     : undefined;
@@ -1652,6 +1653,7 @@ async function updateAgentActionImpl(formData: FormData) {
         bookingLink: bookingLink || "",
         ...(messageTone ? { messageTone } : {}),
         ...(campaignGoal ? { campaignGoal } : {}),
+        ...(replyWritingRules ? { replyWritingRules } : {}),
         ...(writingInstructions !== undefined ? { writingInstructions } : {}),
         ...(skipExistingConnections !== undefined ? { skipExistingConnections } : {}),
         ...(steps ? { steps } : {}),
@@ -1889,6 +1891,7 @@ async function createCampaignActionImpl(formData: FormData) {
   const messageTone = parseAgentMessageTone(String(formData.get("messageTone") || ""));
   const campaignGoal = parseCampaignGoal(formData.get("campaignGoal"));
   const writingInstructions = writingInstructionsFromForm(formData);
+  const replyWritingRules = replyRulesFromForm(formData);
   const skipExistingConnections = formData.has("skipExistingConnections")
     ? formData.get("skipExistingConnections") === "on"
     : undefined;
@@ -1908,6 +1911,7 @@ async function createCampaignActionImpl(formData: FormData) {
     ...(campaignGoal ? { campaignGoal } : {}),
     ...(messageTone ? { messageTone } : {}),
     ...(writingInstructions ? { writingInstructions } : {}),
+    ...(replyWritingRules ? { replyWritingRules } : {}),
     ...(skipExistingConnections !== undefined ? { skipExistingConnections } : {}),
   });
 

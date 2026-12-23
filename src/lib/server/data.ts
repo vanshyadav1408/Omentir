@@ -1,4 +1,5 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 
 import { createHash, randomBytes } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
@@ -2638,6 +2639,7 @@ export async function updateCampaign(
       | "messageTone"
       | "campaignGoal"
       | "writingInstructions"
+      | "replyWritingRules"
       | "skipExistingConnections"
     >
   >,
@@ -2650,8 +2652,13 @@ export async function updateCampaign(
     throw new Error("Campaign not found.");
   }
 
+  const draftChanged =
+    (patch.writingInstructions !== undefined &&
+      patch.writingInstructions !== (campaign.writingInstructions || "")) ||
+    (patch.steps && !isDeepStrictEqual(patch.steps, campaign.steps));
   const next = omitUndefined({
     ...patch,
+    ...(draftChanged ? { draftRevision: randomBytes(12).toString("hex") } : {}),
     updatedAt: nowIso(),
   });
 
@@ -2659,12 +2666,7 @@ export async function updateCampaign(
   if (patch.steps) {
     await remapCampaignEnrollments(workspaceId, campaignId, campaign.steps, patch.steps);
   }
-  if (
-    patch.writingInstructions !== undefined &&
-    patch.writingInstructions !== (campaign.writingInstructions || "")
-  ) {
-    await clearMessageDrafts(workspaceId, campaignId);
-  }
+  if (draftChanged) await clearMessageDrafts(workspaceId, campaignId);
   return { ...campaign, ...next } as Campaign;
 }
 
@@ -2719,10 +2721,12 @@ export async function setOutreachPolicyForGroup(
       | "replyHandling"
       | "bookingLink"
       | "notifyOnReply"
+      | "steps"
       | "sendWindow"
       | "messageTone"
       | "campaignGoal"
       | "writingInstructions"
+      | "replyWritingRules"
     >
   >,
 ) {
@@ -3653,6 +3657,7 @@ export async function updateEnrollment(
 }
 
 export async function claimEnrollmentAction(input: {
+  expectedCampaignUpdatedAt: string;
   workspaceId: string;
   id: string;
   expectedStatus: CampaignEnrollment["status"];
@@ -3668,6 +3673,9 @@ export async function claimEnrollmentAction(input: {
     if (enrollment.status !== input.expectedStatus) return false;
     if (enrollment.currentStepIndex !== input.expectedStepIndex) return false;
     if (enrollment.pendingAction) return false;
+    // A tick can hold an old campaign while the user edits its writing rules.
+    const campaign = (await transaction.get(collection<Campaign>("campaigns").doc(enrollment.campaignId))).data();
+    if (!campaign || campaign.updatedAt !== input.expectedCampaignUpdatedAt) return false;
 
     transaction.update(ref, {
       pendingAction: {

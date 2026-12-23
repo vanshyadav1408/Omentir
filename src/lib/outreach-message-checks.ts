@@ -1,3 +1,5 @@
+import type { WritingRules } from "./server/types";
+
 // Deterministic checks for AI-drafted LinkedIn outreach. The writer model
 // proposes several candidates, these rules drop the ones with a mechanical
 // failure, and a judge model picks between the survivors. Anything code can
@@ -31,6 +33,7 @@ export type OutreachCheckContext = {
   // The owner's own rules beat the style checks, or every draft that obeys them
   // would be thrown away. Length, links, pricing and promises stay checked.
   writingInstructions?: string;
+  writingRules?: WritingRules;
   maxChars: number;
 };
 
@@ -150,8 +153,21 @@ export function outreachMessageViolations(
   if (!text) return ["empty"];
   const violations: string[] = [];
   const cold = context.kind !== "reply" && !context.leadHasReplied;
-  const questions = (text.match(/\?/g) || []).length;
-  const instructions = context.writingInstructions?.trim() || "";
+  const questions = (text.match(/[?？؟]/g) || []).length;
+  const rules = context.writingRules;
+  const instructions = [context.writingInstructions, rules?.writingInstructions].join(" ").trim();
+  const customStyle = instructions || rules?.exampleMessages?.length;
+  if (rules?.requireClosingQuestion && !/[\p{L}\p{N}][^.!?？؟]*[?？؟]$/u.test(text)) {
+    violations.push("must end with a question");
+  }
+  if (rules?.bannedPhrases?.length) {
+    const normalize = (value: string) =>
+      value.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+    const normalized = normalize(text);
+    if (rules.bannedPhrases.some((phrase) => normalized.includes(normalize(phrase)))) {
+      violations.push("contains a banned phrase");
+    }
+  }
   // Phrase rules give way only when the owner's text uses that kind of phrase.
   const ownerUses = (pattern: RegExp) => pattern.test(instructions);
 
@@ -160,12 +176,12 @@ export function outreachMessageViolations(
   // Addressing a stranger by first name reads as mail merge. Word-bounded so a
   // short name never matches inside an ordinary word ("Al" in "already").
   const name = context.leadFirstName.trim();
-  if (!instructions && name.length > 1 && new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(text)) {
+  if (!customStyle && name.length > 1 && new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(text)) {
     violations.push("addresses the lead by name");
   }
 
   // How to open and what to ask is the owner's call once they've written rules.
-  if (!instructions) {
+  if (!customStyle) {
     if (context.kind === "first") {
       if (!text.startsWith("Hi,")) violations.push("first message must open with \"Hi,\"");
       if (questions !== 1) violations.push("first message needs exactly one question");
@@ -208,7 +224,7 @@ export function outreachMessageViolations(
   if (cold) {
     // Nobody has answered yet: pressure and hype are what get a stranger ignored.
     if (text.includes("!") && !instructions.includes("!")) violations.push("exclamation mark in a cold message");
-    if (!instructions && questions > 1) violations.push("more than one question");
+    if (!customStyle && questions > 1) violations.push("more than one question");
     if (PAIN_PROBE.test(text) && !ownerUses(PAIN_PROBE)) violations.push("probes for pain");
     const callAskAllowed =
       context.allowCallAsk && context.kind !== "first" && context.kind !== "note";

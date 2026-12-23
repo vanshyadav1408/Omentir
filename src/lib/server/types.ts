@@ -401,6 +401,13 @@ export type ExclusionEntry = {
   createdAt: string;
 };
 
+export type WritingRules = {
+  writingInstructions?: string;
+  exampleMessages?: string[];
+  bannedPhrases?: string[];
+  requireClosingQuestion?: boolean;
+};
+
 export type CampaignStep =
   | {
       id: string;
@@ -410,6 +417,8 @@ export type CampaignStep =
       // AI outreach: the model writes a note for each lead at send time instead
       // of rendering noteTemplate. Unset means a bare invite on AI steps.
       aiNote?: boolean;
+      requireNote?: boolean;
+      writingRules?: WritingRules;
     }
   | {
       id: string;
@@ -420,6 +429,7 @@ export type CampaignStep =
       id: string;
       type: "message";
       messageTemplate: string;
+      writingRules?: WritingRules;
       // A/B test: half the leads (picked by abVariantFor) get this text
       // instead of messageTemplate. Empty or unset means no test on this step.
       variantTemplate?: string;
@@ -475,6 +485,9 @@ export type Campaign = {
   messageTone?: string;
   // The owner's rules for AI-written text. Beat tone and style, not hard limits.
   writingInstructions?: string;
+  replyWritingRules?: WritingRules;
+  // A preview still being generated during an edit can finish after the old drafts were cleared.
+  draftRevision?: string;
   // Unset means existing connections are messaged without an invite.
   skipExistingConnections?: boolean;
   createdAt: string;
@@ -522,6 +535,8 @@ export type CampaignEnrollment = {
   // the Actions page can show exactly what will be sent; the send path reuses
   // it when stepIndex still matches, then clears it.
   nextMessageDraft?: {
+    draftRevision?: string;
+    senderAccountId?: string;
     stepIndex: number;
     body: string;
     createdAt: string;

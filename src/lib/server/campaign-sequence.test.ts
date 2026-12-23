@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildCampaignSteps,
+  buildDefaultAiOutreachSteps,
+  campaignActionsFromSteps,
+  replyRulesFromForm,
   campaignStepsFromActions,
   sequenceHasManualCopy,
 } from "./campaign-sequence";
@@ -98,4 +101,26 @@ describe("buildCampaignSteps AI outreach", () => {
     const [connect] = buildCampaignSteps(aiForm({ connectionNote: "Hi {{firstName}}" }), 60);
     expect(connect).toMatchObject({ type: "connect", includeNote: false, noteTemplate: "" });
   });
+});
+
+test("an editor save preserves the default waits and only overrides the chosen message and replies", () => {
+  const steps = buildDefaultAiOutreachSteps({ aiNote: true, afterApprovalMinutes: 5 });
+  const actions = campaignActionsFromSteps(steps);
+  const rules = { requireClosingQuestion: true, bannedPhrases: ["Happy to connect"] };
+  actions[2] = { ...actions[2], ...rules };
+  const form = new FormData();
+  form.set("aiDefaultOutreach", "on");
+  form.set("sequence", JSON.stringify(actions));
+  form.set("replyWritingRules", JSON.stringify({ writingInstructions: "Answer briefly." }));
+  expect(buildCampaignSteps(form, 60)).toEqual(steps.map((step, index) =>
+    index === 4 ? { ...step, writingRules: rules } : step,
+  ));
+  expect(replyRulesFromForm(form)).toEqual({ writingInstructions: "Answer briefly." });
+});
+
+test("a malformed editor submission cannot fall back to unrestricted AI outreach", () => {
+  const form = new FormData();
+  form.set("aiDefaultOutreach", "on");
+  form.set("sequence", JSON.stringify([{ kind: "message", mode: "ai", bannedPhrases: [" "] }]));
+  expect(() => buildCampaignSteps(form, 60)).toThrow("writing rules");
 });

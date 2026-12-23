@@ -1,5 +1,16 @@
 import type { Campaign, CampaignEnrollment, Lead } from "./types";
 
+export function currentMessageDraft(
+  campaign: Pick<Campaign, "draftRevision">,
+  enrollment: Pick<CampaignEnrollment, "nextMessageDraft">,
+  senderAccountId: string | undefined,
+) {
+  const draft = enrollment.nextMessageDraft;
+  if (!draft || draft.draftRevision !== campaign.draftRevision) return undefined;
+  if (draft.senderAccountId && draft.senderAccountId !== senderAccountId) return undefined;
+  return draft;
+}
+
 // Renders a message template against a lead. `natural: false` means the text
 // is not fit to send as-is - a token had no value (e.g. empty company), or it
 // used {{leadReason}}/{{signalSource}}, which hold internal provenance tags
@@ -188,8 +199,9 @@ export function isInviteRateLimitedErrorType(
 export function shouldRetryConnectionWithoutNote(
   note: string | undefined,
   errorType: string | undefined,
+  requireNote = false,
 ) {
-  if (!note) return false;
+  if (!note || requireNote) return false;
   return errorType === "errors/too_many_characters" || isInviteResendBlockedErrorType(errorType);
 }
 

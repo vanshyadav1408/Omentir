@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { NEW_AGENT_SEND_WINDOW } from "@/lib/agent-setup-defaults";
-import { writingInstructions } from "@/lib/agent-tools";
+import { aiStepProperties, replyWritingRules, writingInstructions } from "@/lib/agent-tools";
 import { getAppBaseUrl } from "@/lib/server/runtime-config";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +50,7 @@ const agentMode = {
 const outreachSteps = {
   type: "array",
   description:
-    "Custom outreach sequence using the same connect/message/follow actions as the agent wizard.",
+    "Replaces the whole sequence. Read outreach.steps first to preserve IDs and waits. Set mode to ai for writing rules and includeNote to true for AI notes.",
   items: {
     type: "object",
     properties: {
@@ -65,6 +65,7 @@ const outreachSteps = {
       },
       waitValue: { type: "number" },
       waitUnit: { enum: ["minutes", "hours", "days"] },
+      ...aiStepProperties,
       includeNote: {
         type: "boolean",
         description:
@@ -108,6 +109,7 @@ const agentOutreachProperties = {
   messageTone: { enum: ["professional", "conversational", "direct"] },
   campaignGoal: { enum: ["warm", "demo"] },
   writingInstructions,
+  replyWritingRules,
 } as const;
 
 export async function GET() {

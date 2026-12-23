@@ -228,3 +228,23 @@ describe("outreachMessageViolations with the owner's writing instructions", () =
     expect(check("Hi, Priya, are you hiring?", { writingInstructions: "  " })).toContain("addresses the lead by name");
   });
 });
+
+describe("mandatory step rules", () => {
+  const writingRules = {
+    requireClosingQuestion: true,
+    bannedPhrases: ["Happy to connect", "Let's chat"],
+  };
+  const writingInstructions = "Use my own style.";
+  for (const kind of ["note", "first", "follow_up", "final", "reply"] as const) {
+    test(`${kind} rejects generic endings even when the owner overrides default style`, () => {
+      const context = { kind, writingRules, writingInstructions };
+      expect(check("Hi, HAPPY   to\nconnect.", context)).toEqual([
+        "must end with a question", "contains a banned phrase",
+      ]);
+      expect(check("Interested? Let’s chat.", context)).toContain("contains a banned phrase");
+      expect(check("Interested? Thanks.", context)).toContain("must end with a question");
+      expect(check("Thanks. ?", context)).toContain("must end with a question");
+      expect(check("Are corporate bookings a priority?", context)).toEqual([]);
+    });
+  }
+});

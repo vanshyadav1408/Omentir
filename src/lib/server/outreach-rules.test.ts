@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   connectionNoteFor,
+  currentMessageDraft,
   existingConnectionPatch,
   inviteNotesFor,
   isInviteRateLimitedErrorType,
   renderTemplate,
+  shouldRetryConnectionWithoutNote,
   writtenSequenceMessage,
 } from "./outreach-rules";
 
@@ -128,4 +130,18 @@ describe("existingConnectionPatch", () => {
       });
     }
   });
+});
+
+test("LinkedIn rejecting a required note must never trigger a second, bare invite", () => {
+  expect(shouldRetryConnectionWithoutNote("Hi", "errors/too_many_characters")).toBe(true);
+  expect(shouldRetryConnectionWithoutNote("Hi", "errors/too_many_characters", true)).toBe(false);
+  expect(shouldRetryConnectionWithoutNote("Hi", "errors/cannot_resend_yet", true)).toBe(false);
+});
+
+test("a preview that finishes after a rule edit or sender change cannot be shown or sent", () => {
+  const nextMessageDraft = { body: "Hello", createdAt: "", stepIndex: 2, senderAccountId: "a", draftRevision: "v1" };
+  const enrollment = { nextMessageDraft };
+  expect(currentMessageDraft({ draftRevision: "v2" }, enrollment, "a")).toBeUndefined();
+  expect(currentMessageDraft({ draftRevision: "v1" }, enrollment, "b")).toBeUndefined();
+  expect(currentMessageDraft({ draftRevision: "v1" }, enrollment, "a")).toEqual(nextMessageDraft);
 });

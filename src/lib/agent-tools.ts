@@ -8,6 +8,37 @@ export const writingInstructions = {
     "Plain-language rules and example messages for AI-written notes, messages and replies. Beats messageTone. Cannot add links or prices. Empty string clears it.",
 } as const;
 
+const stepWritingProperties = {
+  writingInstructions: {
+    ...writingInstructions,
+    description: "Instructions for this step take priority over the agent's writing style.",
+  },
+  exampleMessages: {
+    type: "array", maxItems: 5, items: { type: "string", minLength: 1, maxLength: 1000 },
+    description: "Examples of voice and structure. Use real lead and sender details when drafting.",
+  },
+  bannedPhrases: {
+    type: "array", maxItems: 30, items: { type: "string", minLength: 1, maxLength: 120 },
+    description: "Reject drafts containing these phrases, ignoring case.",
+  },
+  requireClosingQuestion: { type: "boolean", description: "Require the draft to end with a question." },
+} as const;
+
+export const replyWritingRules = {
+  type: "object",
+  description: "Writing rules for automatic replies. Send an empty object to clear them.",
+  properties: stepWritingProperties,
+  additionalProperties: false,
+} as const;
+
+export const aiStepProperties = {
+  ...stepWritingProperties,
+  requireNote: {
+    type: "boolean",
+    description: "For AI connect steps with includeNote enabled. Hold the invite if it cannot carry a note.",
+  },
+} as const;
+
 export const agentToolInputSchemas = {
   omentir_get_context: {
     type: "object",
@@ -112,7 +143,7 @@ export const agentToolInputSchemas = {
       steps: {
         type: "array",
         description:
-          "Custom outreach sequence (same actions as the agent wizard). When omitted and outreach is requested, the default AI sequence is attached. Steal Customers rejects manual copy.",
+          "Custom outreach sequence. Set mode to ai for step writing rules and includeNote to true for AI notes. When omitted and outreach is requested, the default AI sequence is attached. Steal Customers rejects manual copy.",
         items: {
           type: "object",
           properties: {
@@ -127,6 +158,7 @@ export const agentToolInputSchemas = {
             },
             waitValue: { type: "number" },
             waitUnit: { enum: ["minutes", "hours", "days"] },
+            ...aiStepProperties,
             includeNote: {
               type: "boolean",
               description:
@@ -144,6 +176,7 @@ export const agentToolInputSchemas = {
         description: "warm = conversations; demo = book meetings. Fed into AI message prompts.",
       },
       writingInstructions,
+      replyWritingRules,
       prompt: {
         type: "string",
         description:
@@ -234,7 +267,7 @@ export const agentToolInputSchemas = {
       steps: {
         type: "array",
         description:
-          "Replace the outreach sequence. Steal Customers rejects manual templates.",
+          "Replace the outreach sequence. Read outreach.steps first to preserve IDs and waits. Set mode to ai for writing rules and includeNote to true for AI notes. Steal Customers rejects manual templates.",
         items: {
           type: "object",
           properties: {
@@ -249,6 +282,7 @@ export const agentToolInputSchemas = {
             },
             waitValue: { type: "number" },
             waitUnit: { enum: ["minutes", "hours", "days"] },
+            ...aiStepProperties,
             includeNote: {
               type: "boolean",
               description:
@@ -260,6 +294,7 @@ export const agentToolInputSchemas = {
       messageTone: { enum: ["professional", "conversational", "direct"] },
       campaignGoal: { enum: ["warm", "demo"] },
       writingInstructions,
+      replyWritingRules,
       prompt: {
         type: "string",
         description:

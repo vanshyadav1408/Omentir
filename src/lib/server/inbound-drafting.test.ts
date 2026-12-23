@@ -46,10 +46,11 @@ mock.module("./email", () => ({
   sendReplyNotification: async () => ({}),
 }));
 mock.module("./linkedin", () => ({
-  getLinkedInPostCreatedAt: () => undefined,
-  getLinkedInPostText: () => "",
+  getLinkedInPostCreatedAtRaw: () => "",
+  retrieveLinkedInCompanyEvidence: async () => ({ text: "LinkedIn industry: Hotels" }),
+  getLinkedInPostText: () => "Our new property opened.",
   isFirstDegreeConnection: async () => null,
-  listLinkedInPostsForProfile: async () => [],
+  listLinkedInPostsForProfile: async () => [{}],
   retrieveLinkedInProfile,
 }));
 mock.module("./lead-avatar-cache", () => ({ leadAvatarBytes: async () => null }));
@@ -78,4 +79,11 @@ test("an accepted lead still gets their profile read for the first message after
   const refreshed = await refreshLeadProfileForDrafting(lead, account);
   expect(refreshed.title).toBe("Head of Operations");
   expect(updateLead).toHaveBeenCalledTimes(1);
+});
+
+test("invite notes can use posts and company details without bypassing the profile view limit", async () => {
+  const refreshed = await refreshLeadProfileForDrafting({ ...lead, company: "Acme" }, account, "note");
+  expect(retrieveLinkedInProfile).toHaveBeenLastCalledWith(expect.objectContaining({ ignoreViewBudget: false }));
+  expect(refreshed.profileContext?.recentPosts).toEqual(["Our new property opened."]);
+  expect(refreshed.profileContext?.experience).toContain("LinkedIn industry: Hotels");
 });

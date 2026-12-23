@@ -53,7 +53,8 @@ import {
   sendReplyNotification,
 } from "./email";
 import {
-  getLinkedInPostCreatedAt,
+  getLinkedInPostCreatedAtRaw,
+  retrieveLinkedInCompanyEvidence,
   getLinkedInPostText,
   isFirstDegreeConnection,
   listLinkedInPostsForProfile,
@@ -70,13 +71,14 @@ import type {
 export async function refreshLeadProfileForDrafting(
   lead: Lead,
   account: LinkedInAccount,
+  stage: "note" | "first" = "first",
 ) {
   const identifier = lead.providerProfileId || lead.linkedInUrl;
   if (!identifier) return lead;
 
   try {
     const [profile, posts] = await Promise.all([
-      retrieveLinkedInProfile({
+      stage === "note" && (lead.profileContext || lead.summary) ? null : retrieveLinkedInProfile({
         accountId: account.accountId,
         identifier,
         // The first message to an accepted connection must not lose to the
@@ -85,15 +87,15 @@ export async function refreshLeadProfileForDrafting(
         // for the rest of it, day after day (2026-11: 131 accepted leads never
         // got their first message). Only first messages read here, so views
         // stay bounded by acceptances and the daily message quota.
-        ignoreViewBudget: true,
+        ignoreViewBudget: stage === "first",
       }),
-      listLinkedInPostsForProfile({
+      stage === "note" && lead.profileContext?.recentPosts?.length ? [] : listLinkedInPostsForProfile({
         accountId: account.accountId,
         identifier,
         limit: 3,
       }).catch(() => []),
     ]);
-    if (!profile) {
+    if (!profile && stage === "first") {
       if (lead.profileContext) return lead;
       throw new Error("Full LinkedIn profile context is not available yet.");
     }
@@ -102,36 +104,43 @@ export async function refreshLeadProfileForDrafting(
       .map((post) => {
         const text = getLinkedInPostText(post).replace(/\s+/g, " ").trim().slice(0, 600);
         if (!text) return "";
-        const createdAt = getLinkedInPostCreatedAt(post);
-        return `${createdAt.slice(0, 10)} | ${text}`;
+        const createdAt = getLinkedInPostCreatedAtRaw(post);
+        return createdAt ? `${createdAt.slice(0, 10)} | ${text}` : text;
       })
       .filter(Boolean);
-    const existingContext = profile.profileContext || lead.profileContext;
+    const existingContext = profile?.profileContext || lead.profileContext;
+    const company = profile?.company || lead.company;
+    const companyEvidence = company && !existingContext?.experience?.some((item) => item.startsWith(`Current company: ${company};`))
+      ? await retrieveLinkedInCompanyEvidence({ accountId: account.accountId, companyName: company })
+      : null;
     const profileContext =
-      existingContext || recentPosts.length
+      existingContext || recentPosts.length || companyEvidence
         ? {
             about: existingContext?.about || "",
-            experience: existingContext?.experience || [],
+            experience: companyEvidence
+              ? [companyEvidence.text, ...(existingContext?.experience || [])]
+              : existingContext?.experience || [],
             education: existingContext?.education || [],
             skills: existingContext?.skills || [],
             certifications: existingContext?.certifications || [],
             projects: existingContext?.projects || [],
             volunteering: existingContext?.volunteering || [],
             languages: existingContext?.languages || [],
-            recentPosts,
+            recentPosts: recentPosts.length ? recentPosts : lead.profileContext?.recentPosts || [],
             capturedAt: new Date().toISOString(),
           }
         : undefined;
     const enrichedLead: Lead = {
       ...lead,
       ...Object.fromEntries(
-        Object.entries(profile).filter(
+        Object.entries(profile ?? {}).filter(
           ([, value]) => value !== undefined && value !== "",
         ),
       ),
       ...(profileContext ? { profileContext } : {}),
     };
 
+    if (stage === "note") return enrichedLead;
     await updateLead(lead.workspaceId, lead.id, {
       providerProfileId: enrichedLead.providerProfileId,
       linkedInUrl: enrichedLead.linkedInUrl,
@@ -146,7 +155,7 @@ export async function refreshLeadProfileForDrafting(
     return enrichedLead;
   } catch (error) {
     console.error(`[automation] failed to refresh profile context for lead ${lead.id}:`, error);
-    if (lead.profileContext) return lead;
+    if (stage === "note" || lead.profileContext) return lead;
     throw error;
   }
 }
@@ -199,10 +208,17 @@ export async function draftUpcomingMessagePreview(input: {
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
       writingInstructions: campaign.writingInstructions,
+      writingRules: messageStep.writingRules,
       inviteNote: input.inviteNote,
     });
     if (!body.trim()) return undefined;
-    return { stepIndex: messageStepIndex, body, createdAt: new Date().toISOString() };
+    return {
+      stepIndex: messageStepIndex,
+      body,
+      senderAccountId: account.id,
+      ...(campaign.draftRevision ? { draftRevision: campaign.draftRevision } : {}),
+      createdAt: new Date().toISOString(),
+    };
   } catch (error) {
     console.error(
       `[automation] failed to pre-draft message preview for lead ${lead.id}:`,

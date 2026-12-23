@@ -30,6 +30,10 @@ mock.module("./firebase", () => ({
   ...firebase,
   getDb: () => ({
     collection: (name: string) => ({ ...query(name), doc: (id: string) => reference(`${name}/${id}`) }),
+    runTransaction: async (run: (transaction: unknown) => Promise<boolean>) => run({
+      get: (ref: ReturnType<typeof reference>) => ref.get(),
+      update: (ref: ReturnType<typeof reference>, patch: Doc) => update(ref.key, patch),
+    }),
     batch: () => ({
       update: (ref: { key: string }, patch: Doc) => update(ref.key, patch),
       commit: async () => undefined,
@@ -37,7 +41,7 @@ mock.module("./firebase", () => ({
   }),
 }));
 
-const { updateCampaign } = await import("./data");
+const { updateCampaign, claimEnrollmentAction } = await import("./data");
 const draft = { stepIndex: 2, body: "Hi, old style.", createdAt: "" };
 
 beforeEach(() => {
@@ -56,4 +60,24 @@ test("new instructions reach leads already waiting, but not another agent's lead
 test("saving the agent without touching the instructions keeps the drafts the owner has already read", async () => {
   await updateCampaign("ws", "c1", { writingInstructions: "Be brief.", name: "Renamed" });
   expect(documents.get("campaignEnrollments/a")).toHaveProperty("nextMessageDraft");
+});
+
+test("a step rule change invalidates a preview even when the agent-wide instructions stay the same", async () => {
+  const step = { id: "first", type: "message" as const, messageTemplate: "" };
+  documents.get("campaigns/c1")!.steps = [step];
+  await updateCampaign("ws", "c1", { steps: [{ ...step, writingRules: { requireClosingQuestion: true } }] });
+  expect(documents.get("campaignEnrollments/a")).not.toHaveProperty("nextMessageDraft");
+  expect(documents.get("campaignEnrollments/b")).toHaveProperty("nextMessageDraft");
+});
+
+test("a worker holding the previous rules cannot claim a send after the owner saves an edit", async () => {
+  Object.assign(documents.get("campaignEnrollments/a")!, { currentStepIndex: 2, status: "queued" });
+  const current = await updateCampaign("ws", "c1", { writingInstructions: "Ask about bookings." });
+  const claim = {
+    workspaceId: "ws", id: "a", expectedStepIndex: 2,
+    expectedStatus: "queued", kind: "message",
+  } as const;
+  expect(await claimEnrollmentAction({ ...claim, expectedCampaignUpdatedAt: "old" })).toBe(false);
+  expect(documents.get("campaignEnrollments/a")).not.toHaveProperty("pendingAction");
+  expect(await claimEnrollmentAction({ ...claim, expectedCampaignUpdatedAt: current.updatedAt })).toBe(true);
 });

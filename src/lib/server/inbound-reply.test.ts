@@ -66,7 +66,8 @@ mock.module("./email", () => ({
   sendReplyNotification: async () => ({}),
 }));
 mock.module("./linkedin", () => ({
-  getLinkedInPostCreatedAt: () => undefined,
+  getLinkedInPostCreatedAtRaw: () => "",
+  retrieveLinkedInCompanyEvidence: async () => ({ text: "LinkedIn industry: Hotels" }),
   getLinkedInPostText: () => "",
   isFirstDegreeConnection: async () => null,
   listLinkedInPostsForProfile: async () => [],

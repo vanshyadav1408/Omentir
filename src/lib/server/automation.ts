@@ -134,6 +134,7 @@ import {
   isInviteResendBlockedErrorType,
   INVITE_LIMIT_SIGNAL_THRESHOLD,
   shouldRetryConnectionWithoutNote,
+  currentMessageDraft,
   isAnonymousLinkedInProfile,
   writtenSequenceMessage,
   abVariantFor,
@@ -271,11 +272,14 @@ const MISSING_ACCOUNT_RETRY_MINUTES = 60;
 const UNCONFIRMED_PROVIDER_SEND_PREFIX = "Unconfirmed provider send";
 
 class UnconfirmedProviderSendError extends Error {}
+class RequiredNoteMissing extends Error {}
 
 // The send provably never reached LinkedIn: the client got a rejection back,
 // or the recipient id could not be resolved before any request was made.
 function isRejectedBeforeDelivery(error: unknown) {
-  return error instanceof LinkedInResponseError || error instanceof LinkedInRecipientUnresolved;
+  return error instanceof LinkedInResponseError ||
+    error instanceof LinkedInRecipientUnresolved ||
+    error instanceof RequiredNoteMissing;
 }
 
 // Before LinkedInRecipientUnresolved existed, this pre-send failure was
@@ -371,7 +375,11 @@ async function sendConnectionRequestWithNoteFallback(input: {
   providerProfileId?: string;
   linkedInUrl: string;
   note?: string;
+  requireNote?: boolean;
 }) {
+  if (input.requireNote && !input.note?.trim()) {
+    throw new RequiredNoteMissing("Could not draft the required note. The invite will retry later.");
+  }
   try {
     return { ...(await sendProviderAction(() => sendConnectionRequest(input))), noteSent: input.note };
   } catch (error) {
@@ -382,6 +390,7 @@ async function sendConnectionRequestWithNoteFallback(input: {
       !shouldRetryConnectionWithoutNote(
         input.note,
         error instanceof LinkedInResponseError ? error.errorType : undefined,
+        input.requireNote,
       )
     ) {
       throw error;
@@ -1119,6 +1128,7 @@ async function runEnrollment(
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
       writingInstructions: campaign.writingInstructions,
+      writingRules: campaign.replyWritingRules,
       replyHandling: campaign.replyHandling,
       // Campaign may override; otherwise use the My Product demo booking link.
       bookingLink: resolveBookingLink(campaign.bookingLink, profile?.schedulingLink),
@@ -1126,6 +1136,7 @@ async function runEnrollment(
     });
 
     const claimed = await claimEnrollmentAction({
+      expectedCampaignUpdatedAt: campaign.updatedAt,
       workspaceId: enrollment.workspaceId,
       id: enrollment.id,
       expectedStatus: enrollment.status,
@@ -1403,6 +1414,7 @@ async function runEnrollment(
     let note = step.aiNote ? undefined : connectionNoteFor(step, lead);
 
     const claimed = await claimEnrollmentAction({
+      expectedCampaignUpdatedAt: campaign.updatedAt,
       workspaceId: enrollment.workspaceId,
       id: enrollment.id,
       expectedStatus: enrollment.status,
@@ -1430,22 +1442,27 @@ async function runEnrollment(
       }
     }
     // Drafted only once this invite is certain to go out, so a lost claim or a
-    // cooldown park never spends a model call. A failed draft (thin profile,
-    // every candidate rejected) sends a bare invite instead of holding the lead.
+    // cooldown park never spends a model call. Only optional notes can fall back.
     if (step.aiNote) {
       try {
         note = fitConnectionNote(
           await draftConnectionNote({
-            lead,
+            lead: await refreshLeadProfileForDrafting(lead, account, "note"),
             productProfile: await getProductProfile(enrollment.workspaceId),
             campaignName: campaign.name,
             senderName: account.displayName,
             campaignGoal: campaign.campaignGoal,
             messageTone: campaign.messageTone,
             writingInstructions: campaign.writingInstructions,
+            writingRules: step.writingRules,
           }),
         );
       } catch (error) {
+        if (step.requireNote) {
+          throw new RequiredNoteMissing(
+            `Required note failed. ${error instanceof Error ? error.message : "Retrying later."}`,
+          );
+        }
         console.warn(
           `[automation] AI invite note failed for ${enrollment.id}, sending a bare invite:`,
           error instanceof Error ? error.message : error,
@@ -1460,6 +1477,7 @@ async function runEnrollment(
       providerProfileId: lead.providerProfileId,
       linkedInUrl: lead.linkedInUrl,
       note,
+      requireNote: step.requireNote,
     });
     // The account provably accepts invites, so any tallied cannot_resend_yet
     // rejections were about their recipients, not an account-wide limit.
@@ -1647,7 +1665,7 @@ async function runEnrollment(
     // Reuse the pre-drafted preview the user saw on the Actions page, so what
     // was shown is exactly what goes out. Only when no draft matches this step
     // (older enrollments, preview drafting failed) is the message drafted here.
-    const draft = enrollment.nextMessageDraft;
+    const draft = currentMessageDraft(campaign, latestEnrollment ?? enrollment, account.id);
     const storedDraft =
       draft && draft.stepIndex === enrollment.currentStepIndex && draft.body.trim()
         ? draft.body
@@ -1669,10 +1687,12 @@ async function runEnrollment(
         campaignGoal: campaign.campaignGoal,
         messageTone: campaign.messageTone,
         writingInstructions: campaign.writingInstructions,
+        writingRules: step.writingRules,
         inviteNote: (latestEnrollment ?? enrollment).connectionNote,
       }));
   }
   const claimed = await claimEnrollmentAction({
+    expectedCampaignUpdatedAt: campaign.updatedAt,
     workspaceId: enrollment.workspaceId,
     id: enrollment.id,
     expectedStatus: enrollment.status,

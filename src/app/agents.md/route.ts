@@ -125,6 +125,14 @@ By default a classic lead finder discovers and scores leads only. To also start 
 
 Workspace-wide calendar link: set \`schedulingLink\` with \`omentir_update_product_profile\` (any https meeting URL). Per-agent overrides use \`bookingLink\` on create/update agent.
 
+## AI writing rules
+
+Set \`writingInstructions\` on the agent for shared guidance. Each AI step can override the style with its own \`writingInstructions\` and up to five \`exampleMessages\`. Set \`bannedPhrases\` and \`requireClosingQuestion\` for rules Omentir checks before sending. Put the same fields in \`replyWritingRules\` for automatic replies. Send \`{}\` to clear reply rules.
+
+Read \`outreach.steps\` with \`omentir_list_agents\` or \`GET /api/agent/v1/agents\` before editing. Passing \`steps\` replaces the whole sequence. Keep the IDs, waits and other steps you want to retain. Use \`omentir_update_agent\` or \`PATCH /api/agent/v1/agents\` with the agent ID and your changes.
+
+For an AI invitation, set \`mode\` to \`"ai"\` and \`includeNote\` to \`true\`. Set \`requireNote\` to \`true\` to hold the invite if drafting fails or LinkedIn refuses the note. Otherwise the invite can go out without a note. AI notes allow 200 characters and messages allow 250.
+
 ## Creating a Steal Customers Agent
 
 Use this when the user wants to reach people who are already talking about a similar product under competitor LinkedIn posts (high intent: same problem, actively shopping).

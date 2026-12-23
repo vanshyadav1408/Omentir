@@ -32,7 +32,13 @@ import {
   MAX_WRITING_INSTRUCTIONS_CHARS,
   type AgentMessageTone,
 } from "@/lib/agent-setup-defaults";
-import type { Agent, CampaignReplyHandling, CampaignStep, SendWindow } from "@/lib/server/types";
+import type { Agent, CampaignReplyHandling, CampaignStep, SendWindow, WritingRules } from "@/lib/server/types";
+import {
+  buildDefaultAiOutreachSteps,
+  campaignActionsFromSteps,
+  type CampaignSequenceAction,
+} from "@/lib/server/campaign-sequence";
+import { StepWritingFields } from "./step-writing-fields";
 import CompetitorPicker from "./competitor-picker";
 import {
   INDUSTRY_SUGGESTIONS,
@@ -95,6 +101,7 @@ type AgentSetupProps = {
   initialMessageTone?: string;
   initialCampaignGoal?: "warm" | "demo";
   initialWritingInstructions?: string;
+  initialReplyWritingRules?: WritingRules;
   initialSkipExistingConnections?: boolean;
   // True only when a campaign already exists. Resume-at-plan-limit reuses an
   // agent row with no campaign; that is first-time outreach and must not use
@@ -780,6 +787,7 @@ export default function AgentSetup({
   initialMessageTone,
   initialCampaignGoal,
   initialWritingInstructions,
+  initialReplyWritingRules,
   initialSkipExistingConnections,
   hasExistingCampaign = false,
   initialSteps,
@@ -861,10 +869,13 @@ export default function AgentSetup({
     () => linkedInAccountOptions(linkedInAccounts),
     [linkedInAccounts],
   );
+  const hasAiSteps = initialSteps?.some((item) =>
+    item.type === "connect" ? item.aiNote : item.type === "message" && !item.messageTemplate.trim(),
+  );
   // Steal customers always uses AI outreach: messages need post+comment context
   // the user cannot paste into a static template.
   const [outreachMode, setOutreachMode] = useState<"automatic" | "manual">(() =>
-    !stealCustomers && seqActionsFromSteps(initialSteps) ? "manual" : "automatic",
+    !stealCustomers && !hasAiSteps && seqActionsFromSteps(initialSteps) ? "manual" : "automatic",
   );
   const outreachDefaults = agentFormOutreachDefaults({
     storedSendWindow: initialSendWindow,
@@ -910,6 +921,8 @@ export default function AgentSetup({
   // when messageTone is missing.
   const [messageTone, setMessageTone] = useState<AgentMessageTone>(outreachDefaults.messageTone);
   const [writingInstructions, setWritingInstructions] = useState(initialWritingInstructions || "");
+  const [replyRules, setReplyRules] = useState<WritingRules>(initialReplyWritingRules ?? {});
+  const [editedRules, setEditedRules] = useState<Record<number, WritingRules & { requireNote?: boolean }>>({});
   const [skipExistingConnections, setSkipExistingConnections] = useState(
     // An imported list is hand-picked, so it starts off there.
     initialSkipExistingConnections ?? (!hasExistingCampaign && !outreachOnly),
@@ -1170,6 +1183,15 @@ export default function AgentSetup({
           setDiscovering(false);
         }
         return;
+      }
+      if (step === "campaign" && outreachMode === "automatic") {
+        const invalidPhrases = [...sequence, cleanRules(replyRules)].some(({ bannedPhrases }) =>
+          bannedPhrases && (bannedPhrases.length > 30 || bannedPhrases.some((phrase) => phrase.trim().length > 120)),
+        );
+        if (invalidPhrases) {
+          setSetupStepError("Use up to 30 banned phrases per step, each 120 characters or fewer.");
+          return;
+        }
       }
       if (step === "campaign" && !groupName.trim()) {
         setStep("leads");
@@ -1983,34 +2005,38 @@ export default function AgentSetup({
         </div>
 
         {/* Invitation note - AI writes one per lead when turned on */}
-        <div className="rounded-md border border-zinc-200 bg-white p-5">
-          <div
-            style={{ fontFamily: "var(--font-varta)" }}
-            className="text-[12px] font-bold uppercase tracking-wider text-zinc-900"
-          >
-            Invitation note
-          </div>
-          <div className="mt-4 flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">
-                Add an AI-written note to each invite
-              </div>
-              <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
-                Free LinkedIn accounts get a few notes a month. After that, invites go out without one.
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={aiConnectionNote}
-              aria-label="Add an AI-written note to each invite"
-              onClick={() => setAiConnectionNote((value) => !value)}
-              className={"relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors " + (aiConnectionNote ? "bg-[#e85e6b]" : "bg-zinc-300")}
+        {aiActions.some((item) => item.kind === "connect" && item.mode === "ai") ? (
+          <div className="rounded-md border border-zinc-200 bg-white p-5">
+            <div
+              style={{ fontFamily: "var(--font-varta)" }}
+              className="text-[12px] font-bold uppercase tracking-wider text-zinc-900"
             >
-              <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all " + (aiConnectionNote ? "left-4.5" : "left-0.5")} />
-            </button>
+              Invitation note
+            </div>
+            <div className="mt-4 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">
+                  Add an AI-written note to each invite
+                </div>
+                <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
+                  {aiActions.some((item) => item.requireNote) && aiConnectionNote
+                    ? "Invites wait when you run out of LinkedIn notes."
+                    : "When you run out of LinkedIn notes, invites go out without one."}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={aiConnectionNote}
+                aria-label="Add an AI-written note to each invite"
+                onClick={() => setAiConnectionNote((value) => !value)}
+                className={"relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors " + (aiConnectionNote ? "bg-[#e85e6b]" : "bg-zinc-300")}
+              >
+                <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all " + (aiConnectionNote ? "left-4.5" : "left-0.5")} />
+              </button>
+            </div>
           </div>
-        </div>
+        ) : null}
 
         {/* Conversation handling - who takes over once a lead replies */}
         <div className="rounded-md border border-zinc-200 bg-white p-5">
@@ -2145,13 +2171,40 @@ export default function AgentSetup({
 
         <div className="rounded-md border border-zinc-200 bg-white p-5">
           <TextAreaField
-            label="Writing instructions"
+            label="Writing instructions for all steps"
             value={writingInstructions}
             onChange={(event) => setWritingInstructions(event.target.value)}
             maxLength={MAX_WRITING_INSTRUCTIONS_CHARS}
             rows={4}
-            placeholder={'Never say "happy to connect". End with a question.'}
+            placeholder="Keep it conversational. Use the sender’s first name."
           />
+          {setupStepError ? <p role="alert" className="mt-2 text-xs text-red-600">{setupStepError}</p> : null}
+          <div className="mt-5">
+            {aiActions.map((item, index) => {
+              const note = item.kind === "connect";
+              if (item.mode !== "ai" || (note && !aiConnectionNote)) return null;
+              const position = aiActions.slice(0, index).filter((action) => action.kind !== "connect").length;
+              const title = note ? "Connection note" : position ? `Follow-up ${position}` : "First message";
+              return (
+                <StepWritingFields
+                  key={index}
+                  title={title}
+                  note={note}
+                  value={item}
+                  onChange={(patch) => setEditedRules((previous) => ({
+                    ...previous, [index]: { ...previous[index], ...patch },
+                  }))}
+                />
+              );
+            })}
+            {replyHandling !== "handoff" ? (
+              <StepWritingFields
+                title="AI replies"
+                value={replyRules}
+                onChange={(patch) => setReplyRules((previous) => ({ ...previous, ...patch }))}
+              />
+            ) : null}
+          </div>
         </div>
           </>
         )}
@@ -2684,6 +2737,29 @@ export default function AgentSetup({
     return action.waitValue;
   };
 
+  // Retain custom step IDs and waits when editing a sequence set via API or MCP.
+  const aiActions = campaignActionsFromSteps(
+    initialSteps?.length && (hasAiSteps || !initialSteps.some((item) => item.type === "message"))
+      ? initialSteps
+      : buildDefaultAiOutreachSteps({
+          afterApprovalMinutes: waitAsMinutes(firstMessageAction, 15),
+          secondWaitMinutes: waitAsHours(secondMessageAction, 18) * 60,
+          thirdWaitMinutes: waitAsHours(thirdMessageAction, 30) * 60,
+        }),
+  ).map((item, index) => ({ ...item, ...editedRules[index] }));
+  const cleanRules = <T extends WritingRules>(item: T) => ({
+    ...item,
+    exampleMessages: item.exampleMessages?.filter((value) => value.trim()),
+    bannedPhrases: item.bannedPhrases?.filter((value) => value.trim()),
+  });
+  const sequence: CampaignSequenceAction[] = aiActions.map((item) => {
+    if (item.mode !== "ai") return item;
+    if (item.kind !== "connect") return cleanRules(item);
+    if (aiConnectionNote) return { ...cleanRules(item), includeNote: true };
+    const { id, kind, mode, waitValue, waitUnit } = item;
+    return { id, kind, mode, waitValue, waitUnit, includeNote: false };
+  });
+
   const mobileContinueLabel = discovering
     ? leadsOnly
       ? "Launching..."
@@ -2778,6 +2854,8 @@ export default function AgentSetup({
           {/* The outreach step is unmounted when Review submits. */}
           <input type="hidden" name="campaignGoal" value={campaignGoal} />
           <input type="hidden" name="messageTone" value={messageTone} />
+          <input type="hidden" name="sequence" value={JSON.stringify(sequence)} />
+          <input type="hidden" name="replyWritingRules" value={JSON.stringify(cleanRules(replyRules))} />
           <textarea hidden name="writingInstructions" value={writingInstructions} readOnly />
         </>
       ) : (

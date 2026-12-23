@@ -1,5 +1,23 @@
 import { z } from "zod";
-import type { CampaignStep } from "./types";
+import { MAX_WRITING_INSTRUCTIONS_CHARS } from "../agent-setup-defaults";
+import type { CampaignStep, WritingRules } from "./types";
+
+export const writingRulesSchema = z.object({
+  writingInstructions: z.string().trim().max(MAX_WRITING_INSTRUCTIONS_CHARS).optional(),
+  exampleMessages: z.array(z.string().trim().min(1).max(1000)).max(5).optional(),
+  bannedPhrases: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
+  requireClosingQuestion: z.boolean().optional(),
+}).strict();
+
+export function replyRulesFromForm(formData: FormData) {
+  const raw = formData.get("replyWritingRules");
+  if (typeof raw !== "string") return undefined;
+  try {
+    return writingRulesSchema.parse(JSON.parse(raw));
+  } catch {
+    throw new Error("Check your AI reply instructions and examples.");
+  }
+}
 
 // nextActionAt can point at a wait step that established the delay. The
 // schedule should name the outreach after that wait without inventing a new time.
@@ -13,18 +31,7 @@ export function findNextScheduledStepIndex(steps: CampaignStep[], currentStepInd
   return steps.findIndex((step, index) => index >= currentStepIndex && step.type !== "wait");
 }
 
-type CampaignSequenceAction = {
-  id?: string;
-  kind?: "connect" | "message" | "follow";
-  enabled?: boolean;
-  mode?: "ai" | "manual";
-  manualMessage?: string;
-  // A/B test text for a manual message step. Ignored on connect and AI steps.
-  variantMessage?: string;
-  waitValue?: number;
-  waitUnit?: "minutes" | "hours" | "days";
-  includeNote?: boolean;
-};
+export type CampaignSequenceAction = z.infer<typeof campaignSequenceActionSchema>;
 
 const campaignSequenceActionSchema = z.object({
   id: z.string().optional(),
@@ -36,7 +43,53 @@ const campaignSequenceActionSchema = z.object({
   waitValue: z.coerce.number().finite().min(1).max(10_080).optional(),
   waitUnit: z.enum(["minutes", "hours", "days"]).optional(),
   includeNote: z.boolean().optional(),
-});
+  requireNote: z.boolean().optional(),
+  ...writingRulesSchema.shape,
+}).refine((action) => {
+  const hasRules = Object.keys(writingRulesSchema.shape).some((key) => key in action);
+  const note = action.kind === "connect" && action.includeNote && action.mode === "ai";
+  if (action.requireNote && !note) return false;
+  return !hasRules || (action.mode === "ai" && (action.kind !== "connect" || note));
+}, "Use writing rules on AI messages or enabled AI notes. Only AI notes can be required.");
+
+function stepRules(action: CampaignSequenceAction) {
+  const rules: WritingRules = {};
+  if (action.writingInstructions) rules.writingInstructions = action.writingInstructions;
+  if (action.exampleMessages?.length) rules.exampleMessages = action.exampleMessages;
+  if (action.bannedPhrases?.length) rules.bannedPhrases = action.bannedPhrases;
+  if (action.requireClosingQuestion) rules.requireClosingQuestion = true;
+  return Object.keys(rules).length ? { writingRules: rules } : {};
+}
+
+// Return editable actions so API clients can change one rule without losing
+// the other steps, their IDs, or the waits between them.
+export function campaignActionsFromSteps(steps: CampaignStep[]) {
+  const actions: CampaignSequenceAction[] = [];
+  let messages = 0;
+  for (const [index, step] of steps.entries()) {
+    if (step.type === "wait") continue;
+    const before = steps[index - 1];
+    const common = {
+      id: step.id,
+      ...(before?.type === "wait" ? { waitValue: before.delayMinutes, waitUnit: "minutes" as const } : {}),
+      ...step.writingRules,
+    };
+    if (step.type === "connect") {
+      actions.push({
+        ...common, kind: "connect", includeNote: step.includeNote,
+        ...(step.noteTemplate ? { mode: "manual", manualMessage: step.noteTemplate } : { mode: "ai" }),
+        ...(step.requireNote ? { requireNote: true } : {}),
+      });
+    } else {
+      actions.push({
+        ...common, kind: messages++ ? "follow" : "message",
+        ...(step.messageTemplate ? { mode: "manual", manualMessage: step.messageTemplate } : { mode: "ai" }),
+        ...(step.variantTemplate ? { variantMessage: step.variantTemplate } : {}),
+      });
+    }
+  }
+  return actions;
+}
 
 function waitMinutesFromAction(action: CampaignSequenceAction) {
   const value = Math.max(1, Number(action.waitValue || 1));
@@ -58,7 +111,7 @@ export function campaignStepsFromActions(actions: unknown): CampaignStep[] | nul
       const id = String(action.id || `${action.kind || "step"}-${index}`).trim();
       if (index > 0) {
         steps.push({
-          id: `wait-${id}`,
+          id: id === "first-message" && steps[0]?.id === "connect" && index === 1 ? "wait-after-approval" : `wait-${id}`,
           type: "wait",
           delayMinutes: waitMinutesFromAction(action),
         });
@@ -75,7 +128,8 @@ export function campaignStepsFromActions(actions: unknown): CampaignStep[] | nul
             type: "connect",
             includeNote: aiNote,
             noteTemplate: "",
-            ...(aiNote ? { aiNote: true } : {}),
+            ...(aiNote ? { aiNote: true, ...stepRules(action) } : {}),
+            ...(action.requireNote ? { requireNote: true } : {}),
           });
           return;
         }
@@ -97,6 +151,7 @@ export function campaignStepsFromActions(actions: unknown): CampaignStep[] | nul
         type: "message",
         messageTemplate:
           action.mode === "ai" ? "" : String(action.manualMessage || "").trim(),
+        ...stepRules(action),
         ...(variantTemplate ? { variantTemplate } : {}),
       });
     });
@@ -236,6 +291,9 @@ export function buildCampaignSteps(formData: FormData, fallbackFirstMessageDelay
   };
 
   const sequenceSteps = parseCampaignSequence(formData.get("sequence"));
+  if (formData.has("sequence") && !sequenceSteps) {
+    throw new Error("Check your outreach steps and writing rules.");
+  }
   const steps: CampaignStep[] =
     sequenceSteps ||
     (useAiDefaultOutreach
