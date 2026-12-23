@@ -1,6 +1,12 @@
 import "server-only";
 
 import { z } from "zod";
+import {
+  INTENT_SIGNAL_TRIGGERS,
+  intentSignalSetupError,
+  classicAgentSignalSources,
+  leadHasSignal,
+} from "@/lib/intent-signals";
 export { agentMcpTools, agentToolInputSchemas } from "@/lib/agent-tools";
 import {
   allowOutreachOnAgent,
@@ -162,7 +168,28 @@ const agentSignalSourcesSchema = z.object({
   competitorUrls: z.array(z.string().trim().min(1)).default([]),
   founderUrls: z.array(z.string().trim().min(1)).default([]),
   keywords: z.array(z.string().trim().min(1)).default([]),
+  // Intent signals for a classic (ICP) agent. With any of these set the agent
+  // saves only people who carry one, instead of searching by title.
+  triggers: z.array(z.enum(INTENT_SIGNAL_TRIGGERS)).max(INTENT_SIGNAL_TRIGGERS.length).optional(),
+  hiringRoles: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
 });
+
+// The same check the setup form runs: a ticked signal with nothing to look for.
+function intentSignalIssue(
+  mode: string,
+  signalSources: Parameters<typeof classicAgentSignalSources>[0] | undefined,
+) {
+  if (mode === "steal_customers" || mode === "outreach") return "";
+  const sources = classicAgentSignalSources(signalSources || {});
+  if (!sources.triggers?.length) return "";
+  return intentSignalSetupError({
+    triggers: sources.triggers,
+    hiringRoles: sources.hiringRoles || [],
+    keywords: sources.keywords,
+    competitorUrls: sources.competitorUrls,
+    founderUrls: sources.founderUrls,
+  });
+}
 
 const sendWindowSchema = z.enum(["always", "business", "extended"]);
 
@@ -247,6 +274,10 @@ export const createAgentPayloadSchema = z
         });
       }
       return;
+    }
+    const signalIssue = intentSignalIssue(value.mode, value.signalSources);
+    if (signalIssue) {
+      ctx.addIssue({ code: "custom", path: ["signalSources"], message: signalIssue });
     }
     if (!value.prompt?.trim()) {
       ctx.addIssue({
@@ -337,6 +368,8 @@ export const listLeadsPayloadSchema = z.object({
   query: z.string().trim().max(200).optional(),
   minFitScore: z.number().min(0).max(100).optional(),
   outreachStatus: z.enum(["new", "invited", "connected", "messaged", "replied", "declined", "stopped"]).optional(),
+  // Same choices as the Signal filter on the Leads screen.
+  signal: z.enum(["funding", "hiring", "new_job", "topic_post", "engagement"]).optional(),
   sortBy: z.enum(["fit_score_desc", "fit_score_asc", "newest", "oldest"]).default("fit_score_desc"),
   limit: z.number().int().min(1).max(200).default(100),
   offset: z.number().int().min(0).default(0),
@@ -871,11 +904,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
           founderUrls,
           keywords: [],
         }
-      : {
-          competitorUrls: [],
-          founderUrls: [],
-          keywords: input.signalSources?.keywords || [],
-        },
+      : classicAgentSignalSources(input.signalSources || {}),
     linkedInAccountId: account.id,
     targetGroupName: input.groupName,
     leadsOnly: wantsOutreach ? undefined : true,
@@ -1127,11 +1156,11 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
             founderUrls: nextSignalSources?.founderUrls || [],
             keywords: [] as string[],
           }
-        : {
-            competitorUrls: [] as string[],
-            founderUrls: [] as string[],
-            keywords: nextSignalSources?.keywords || [],
-          };
+        : // Kept from the stored agent when the caller sent no signalSources,
+          // so renaming a signals agent does not strip its signals.
+          classicAgentSignalSources(nextSignalSources || {});
+    const signalIssue = intentSignalIssue(nextMode, cleanedSignalSources);
+    if (signalIssue) throw new AgentApiOperationError(signalIssue, 400);
 
     let prompt = input.prompt ?? agent.prompt;
     let filters = input.filters ?? agent.filters;
@@ -1407,7 +1436,7 @@ export async function listLeadResources(context: AgentApiContext, payload: unkno
     throw new AgentApiOperationError("Invalid leads payload.", 400, parsed.error.flatten());
   }
 
-  const { groupId, query, minFitScore, outreachStatus, sortBy, limit, offset } = parsed.data;
+  const { groupId, query, minFitScore, outreachStatus, signal, sortBy, limit, offset } = parsed.data;
   // No 500 cap: the Leads page loads every row, and agents need the same set.
   let leads = await listLeads(context.workspace.id, groupId);
   const normalizedQuery = query?.toLocaleLowerCase();
@@ -1420,6 +1449,7 @@ export async function listLeadResources(context: AgentApiContext, payload: unkno
   }
   if (minFitScore !== undefined) leads = leads.filter((lead) => lead.fitScore >= minFitScore);
   if (outreachStatus) leads = leads.filter((lead) => lead.outreachStatus === outreachStatus);
+  if (signal) leads = leads.filter((lead) => leadHasSignal(lead.signalType, signal));
 
   leads.sort((a, b) => {
     if (sortBy === "fit_score_asc") return a.fitScore - b.fitScore;

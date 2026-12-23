@@ -109,13 +109,39 @@ describe("Leads page query strings", () => {
 
   test("round-trips every field and rejects page sizes the UI does not offer", () => {
     const query = leadPageQueryString({ groupId: "g2", search: "cto", page: 3, perPage: 50 });
-    expect(parseLeadPageQuery(query)).toEqual({ groupId: "g2", search: "cto", page: 3, perPage: 50 });
+    expect(parseLeadPageQuery(query)).toEqual({ groupId: "g2", search: "cto", signal: "", page: 3, perPage: 50 });
     expect(parseLeadPageQuery("per=5000&page=-2")).toEqual({
       groupId: "all",
       search: "",
+      signal: "",
       page: 1,
       perPage: 100,
     });
+  });
+
+  // Someone working funding leads must not have to scroll past search hits.
+  test("a signal filter keeps only leads found by that signal", () => {
+    const leads = [
+      lead({ id: "funded", signalType: "funding" }),
+      lead({ id: "hiring", signalType: "hiring" }),
+      lead({ id: "commenter", signalType: "post_comment" }),
+      lead({ id: "liker", signalType: "post_reaction" }),
+      lead({ id: "search-hit" }),
+    ];
+    expect(pageLeads(leads, groups, { signal: "funding" }).leads.map((item) => item.id)).toEqual(["funded"]);
+    // Comments and likes are one choice on screen: "Engaged with a post".
+    expect(pageLeads(leads, groups, { signal: "engagement" }).leads.map((item) => item.id)).toEqual([
+      "commenter",
+      "liker",
+    ]);
+    expect(pageLeads(leads, groups, {}).total).toBe(5);
+  });
+
+  test("the signal filter survives the query string, and an unknown one shows every lead", () => {
+    const query = leadPageQueryString({ signal: "hiring" });
+    expect(query).toBe("signal=hiring");
+    expect(parseLeadPageQuery(query).signal).toBe("hiring");
+    expect(parseLeadPageQuery("signal=made-up").signal).toBe("");
   });
 
   test("the page echoes its query key so the view can tell a stale page from the one it asked for", () => {

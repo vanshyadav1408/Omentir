@@ -26,13 +26,28 @@ const NOISE = /mutual connection|followers?|connect|message|follow|visit my|view
 function rehydrationText(html: string) {
   const script = html.match(/<script[^>]*id=["']rehydrate-data["'][^>]*>([\s\S]*?)<\/script>/i)?.[1] || "";
   const arrayLiteral = script.match(/window\.__como_rehydration__\s*=\s*(\[[\s\S]*\])\s*;?\s*$/)?.[1];
-  if (!arrayLiteral) return "";
-  try {
-    const chunks = JSON.parse(arrayLiteral) as unknown[];
-    return chunks.filter((chunk): chunk is string => typeof chunk === "string").join("\n");
-  } catch {
-    return "";
+  if (arrayLiteral) {
+    try {
+      const chunks = JSON.parse(arrayLiteral) as unknown[];
+      return chunks.filter((chunk): chunk is string => typeof chunk === "string").join("\n");
+    } catch {
+      return "";
+    }
   }
+  // Since December 2026 the page starts with an empty list and pushes each
+  // chunk from its own script, as a single-quoted string. A chunk can end in
+  // the middle of a word, so they are joined with nothing between them.
+  return [...html.matchAll(/window\.__como_rehydration__\.push\('((?:[^'\\]|\\[\s\S])*)'\)/g)]
+    .map((match) =>
+      match[1].replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\s\S])/g, (_, escape: string) =>
+        escape === "n"
+          ? "\n"
+          : /^[xu][0-9a-fA-F]+$/.test(escape)
+            ? String.fromCharCode(parseInt(escape.slice(1), 16))
+            : escape,
+      ),
+    )
+    .join("");
 }
 
 function flightMemberIdBySlug(flight: string) {
@@ -218,12 +233,24 @@ export function parsePostResults(html: string) {
   // Post results: check Flight rehydration mapping first (current SDUI pages),
   // then fall back to inline activityId + postSlugUrl pairs.
   const activityByKey = new Map<string, string>();
-  for (const match of flight.matchAll(/commentsSectionAnchor-urn:li:activity:(\d+)"\}\],"collectionId":"[^"]*?-commentList([A-Za-z0-9_-]+)FeedType_/g)) {
-    activityByKey.set(match[2], match[1]);
-  }
   const shareUrnByActivity = new Map<string, string>();
   for (const match of flight.matchAll(/"activityId":"(\d+)"\}\}\},"rootUrn":"(urn:li:(?:ugcPost|share):\d+)"/g)) {
     shareUrnByActivity.set(match[1], match[2]);
+  }
+  // Some cards are keyed by their share, not their activity. The activity id
+  // callers hold is on the record that carries the post's public address,
+  // which ends in the share id.
+  const activityByShare = new Map<string, string>();
+  for (const match of flight.matchAll(/"activityId":"(\d+)"\}\}\}[^{}]{0,120}"postSlugUrl":"[^"]*-(ugcPost|share)-(\d+)-/g)) {
+    activityByShare.set(`urn:li:${match[2]}:${match[3]}`, match[1]);
+  }
+  for (const match of flight.matchAll(/commentsSectionAnchor-(urn:li:(?:activity|ugcPost|share):(\d+))"\}\],"collectionId":"[^"]*?-commentList([A-Za-z0-9_-]+)FeedType_/g)) {
+    const activityId = match[1].includes(":activity:") ? match[2] : activityByShare.get(match[1]);
+    if (!activityId) continue;
+    activityByKey.set(match[3], activityId);
+    if (!match[1].includes(":activity:") && !shareUrnByActivity.has(activityId)) {
+      shareUrnByActivity.set(activityId, match[1]);
+    }
   }
   if (activityByKey.size) {
     const results: Array<Record<string, unknown>> = [];

@@ -9,6 +9,7 @@ const STEPS: Record<string, string[]> = {
   outreach: ["CSV", "Outreach", "Review"],
   steal: ["Competitors", "Leads", "Outreach", "Review"],
   leads: ["ICP", "Leads"],
+  signals: ["ICP", "Signals", "Leads", "Outreach", "Review"],
 };
 const DEFAULT_STEPS = ["ICP", "Leads", "Outreach", "Review"];
 

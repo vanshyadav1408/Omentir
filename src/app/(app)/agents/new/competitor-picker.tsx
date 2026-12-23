@@ -16,6 +16,7 @@ export default function CompetitorPicker({
   loading,
   lookupError,
   stepError,
+  showHint = true,
   onToggle,
   onAdd,
   onSearch,
@@ -23,6 +24,9 @@ export default function CompetitorPicker({
   competitors: CompetitorPage[];
   selected: string[];
   loading: boolean;
+  // Steal Customers opens on this step, so it says what the agent does. An
+  // Intent Signals agent already ticked the signal by name one step earlier.
+  showHint?: boolean;
   lookupError: string;
   stepError: string;
   onToggle: (url: string) => void;
@@ -56,9 +60,11 @@ export default function CompetitorPicker({
           >
             Pick your competitors
           </h2>
-          <p className="mt-1 text-[14px] font-medium text-zinc-700">
-            Omentir messages likely buyers who comment on their LinkedIn posts.
-          </p>
+          {showHint ? (
+            <p className="mt-1 text-[14px] font-medium text-zinc-700">
+              Omentir messages likely buyers who comment on their LinkedIn posts.
+            </p>
+          ) : null}
           {stepError ? (
             <p role="alert" className="mt-2 text-[12px] font-light text-red-600">{stepError}</p>
           ) : null}

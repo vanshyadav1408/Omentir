@@ -28,6 +28,7 @@ const record = (name: string) => (...args: unknown[]) => {
 let workspaces: { id: string; ownerId: string; name: string }[];
 let campaigns: Campaign[];
 let agent: Record<string, unknown>;
+let savedSignalSources: unknown;
 const accounts = [
   { id: "acc-1", accountId: "li-1", status: "connected" },
   { id: "acc-2", accountId: "li-2", status: "connected" },
@@ -51,8 +52,9 @@ mock.module("./data", () => ({
   getProductProfile: async () => ({ description: "Hotels" }),
   getAgent: async () => agent,
   createAgent: async () => agent,
-  updateAgent: async () => {
+  updateAgent: async (_ws: string, _id: string, patch: { signalSources?: unknown }) => {
     record("updateAgent")();
+    savedSignalSources = patch.signalSources;
     return agent;
   },
   listAgents: async () => [agent],
@@ -201,6 +203,30 @@ test("leads only stays leads only on Steal Customers, which otherwise attaches o
   expect(result.isError).toBe(false);
   expect(calls).toEqual([["leadsOnly", true]]);
   expect(campaigns).toEqual([]);
+});
+
+// A signals agent that lost its signals would go back to a cold title search
+// and message people who never showed one. The user would not see it happen.
+test("renaming a Intent Signals agent keeps its signals", async () => {
+  const signalSources = {
+    competitorUrls: [],
+    founderUrls: [],
+    keywords: ["cold outreach"],
+    triggers: ["funding", "topic_post"],
+    hiringRoles: [],
+  };
+  agent = { ...agent, prompt: "Sales leaders", filters: {}, signalSources };
+  const result = await call("omentir_update_agent", { agentId: "a", name: "Funded sales leaders" });
+  expect(result.isError).toBe(false);
+  expect(savedSignalSources).toEqual(signalSources);
+});
+
+test("a signal with nothing to look for is refused, like on the setup screen", async () => {
+  const hiring = { agentId: "a", signalSources: { triggers: ["hiring"] } };
+  expect(statusOf(await call("omentir_update_agent", hiring))).toBe(400);
+  const watching = { agentId: "a", signalSources: { triggers: ["competitor_engagement"] } };
+  expect(statusOf(await call("omentir_update_agent", watching))).toBe(400);
+  expect(calls).toEqual([]);
 });
 
 test("leads only cannot be mixed with outreach options, which would contradict it", async () => {

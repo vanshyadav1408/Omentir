@@ -236,7 +236,7 @@ export const agentToolInputSchemas = {
       signalSources: {
         type: "object",
         description:
-          "Steal Customers: pass competitorUrls (company pages) and optional founderUrls (founder/employee profiles). At least one URL required. Workspace drives buyer fit.",
+          "Steal Customers: pass competitorUrls (company pages) and optional founderUrls (founder/employee profiles). At least one URL required. Workspace drives buyer fit. Classic agents: pass triggers to find people by intent signals (funding, hiring, a new job, a post on a topic, competitor engagement).",
         properties: {
           competitorUrls: {
             type: "array",
@@ -253,7 +253,23 @@ export const agentToolInputSchemas = {
           keywords: {
             type: "array",
             items: { type: "string" },
-            description: "Ignored for steal_customers.",
+            description:
+              "Ignored for steal_customers. For classic agents: words in people's posts, and the topics for the topic_post signal.",
+          },
+          triggers: {
+            type: "array",
+            items: {
+              type: "string",
+              enum: ["funding", "hiring", "new_job", "topic_post", "competitor_engagement"],
+            },
+            description:
+              "Intent signals for a classic agent (mode signals, with prompt and filters). With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on or liked a competitor's post, needs competitorUrls). Omit for a normal title search.",
+          },
+          hiringRoles: {
+            type: "array",
+            items: { type: "string" },
+            description:
+              "Roles the company is hiring for, such as Sales Development Representative. Required with the hiring signal.",
           },
         },
       },
@@ -357,7 +373,7 @@ export const agentToolInputSchemas = {
       signalSources: {
         type: "object",
         description:
-          "For Steal Customers (steal_customers): competitorUrls and/or founderUrls (company pages, founders, or employees who post). Required when mode is steal_customers.",
+          "For Steal Customers (steal_customers): competitorUrls and/or founderUrls (company pages, founders, or employees who post). Required when mode is steal_customers. For classic agents: triggers turns intent signals on or off (an empty list goes back to a normal title search). Send the whole object: it replaces the stored one.",
         properties: {
           competitorUrls: {
             type: "array",
@@ -374,7 +390,23 @@ export const agentToolInputSchemas = {
           keywords: {
             type: "array",
             items: { type: "string" },
-            description: "Ignored for steal_customers; used only by classic discovery modes.",
+            description:
+              "Ignored for steal_customers. For classic agents: words in people's posts, and the topics for the topic_post signal.",
+          },
+          triggers: {
+            type: "array",
+            items: {
+              type: "string",
+              enum: ["funding", "hiring", "new_job", "topic_post", "competitor_engagement"],
+            },
+            description:
+              "Intent signals for a classic agent (mode signals, with prompt and filters). With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on or liked a competitor's post, needs competitorUrls). Omit for a normal title search.",
+          },
+          hiringRoles: {
+            type: "array",
+            items: { type: "string" },
+            description:
+              "Roles the company is hiring for, such as Sales Development Representative. Required with the hiring signal.",
           },
         },
       },
@@ -478,6 +510,12 @@ export const agentToolInputSchemas = {
       outreachStatus: {
         type: "string",
         enum: ["new", "invited", "connected", "messaged", "replied", "declined", "stopped"],
+      },
+      signal: {
+        type: "string",
+        enum: ["funding", "hiring", "new_job", "topic_post", "engagement"],
+        description:
+          "Only leads found by this intent signal. engagement means they commented on or liked a watched post.",
       },
       sortBy: {
         type: "string",
@@ -864,7 +902,7 @@ const agentMcpToolDefinitions = [
   {
     name: "omentir_create_agent",
     description:
-      "Create an agent. Classic: prompt + filters; optional setupOutreach, custom steps, tone, campaignGoal. Steal Customers: groupName + competitor/founder URLs; AI outreach automatic. Outreach-only: mode=outreach plus optional csvContents and steps. Returns agent + leadGroup.",
+      "Create an agent. Classic: prompt + filters; optional setupOutreach, custom steps, tone, campaignGoal. Intent Signals: a classic agent plus signalSources.triggers (funding, hiring, new_job, topic_post, competitor_engagement), which saves only people who carry one. Steal Customers: groupName + competitor/founder URLs; AI outreach automatic. Outreach-only: mode=outreach plus optional csvContents and steps. Returns agent + leadGroup.",
     inputSchema: agentToolInputSchemas.omentir_create_agent,
   },
   {
@@ -882,7 +920,7 @@ const agentMcpToolDefinitions = [
   {
     name: "omentir_list_leads",
     description:
-      "Search, filter, sort, and list discovered leads, optionally within one lead group. Steal Customers leads include signalText, leadReason, and engagementContext (post text, post URL, comment text, comment URL) for outreach context.",
+      "Search, filter, sort, and list discovered leads, optionally within one lead group or by intent signal. Intent-signal leads include signalType, leadReason, signalUrl, and signalObservedAt. Steal Customers leads include signalText, leadReason, and engagementContext (post text, post URL, comment text, comment URL) for outreach context.",
     inputSchema: agentToolInputSchemas.omentir_list_leads,
   },
   {

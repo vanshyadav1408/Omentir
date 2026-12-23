@@ -50,6 +50,7 @@ import {
 } from "./enrollment-sync";
 import { getExclusionKeys } from "./blacklist";
 import { isLeadExcluded } from "@/lib/exclusions";
+import { intentSignalSetupError, cleanIntentSignalTriggers } from "@/lib/intent-signals";
 import {
   assignSenders,
   campaignSenderIds,
@@ -207,11 +208,15 @@ function removeLegacyProductProfileFields(profile: LegacyProductProfile): Produc
   return next as ProductProfile;
 }
 
-function withDefaultSignalSources(signalSources?: Partial<AgentSignalSources>) {
+function withDefaultSignalSources(signalSources?: Partial<AgentSignalSources>): AgentSignalSources {
+  const triggers = cleanIntentSignalTriggers(signalSources?.triggers);
   return {
     competitorUrls: signalSources?.competitorUrls || [],
     founderUrls: signalSources?.founderUrls || [],
     keywords: signalSources?.keywords || [],
+    // Left off entirely for agents without signals, so older agents and their
+    // stored documents stay exactly as they were.
+    ...(triggers.length ? { triggers, hiringRoles: signalSources?.hiringRoles || [] } : {}),
   };
 }
 
@@ -1383,6 +1388,19 @@ function assertAgentSetupComplete(input: CreateAgentInput) {
       `Agent setup is incomplete. Fill in: ${missing.join(", ")}. Every field is required before an agent can start.`,
     );
   }
+
+  // A ticked signal with nothing to look for would run every day and find nobody.
+  const triggers = cleanIntentSignalTriggers(input.signalSources?.triggers);
+  if (triggers.length) {
+    const problem = intentSignalSetupError({
+      triggers,
+      hiringRoles: input.signalSources?.hiringRoles || [],
+      keywords: input.signalSources?.keywords || [],
+      competitorUrls: input.signalSources?.competitorUrls || [],
+      founderUrls: input.signalSources?.founderUrls || [],
+    });
+    if (problem) throw new Error(problem);
+  }
 }
 
 function coerceAgentMode(input: CreateAgentInput): Agent["mode"] {
@@ -2055,8 +2073,10 @@ export async function listLeadPreviews(
     // summary and scoreReasons stay off the list: they were ~40% of its bytes
     // and only the CSV export reads them (exportLeadGroupCsvAction).
     "fitScore",
+    "signalType",
     "signalText",
     "signalUrl",
+    "signalObservedAt",
     "leadReason",
     "engagementContext",
     "sourceAgentId",
@@ -2440,6 +2460,30 @@ export async function takeDiscoveryBacklog<T>(agentId: string): Promise<T[]> {
   } catch {
     return [];
   }
+}
+
+// Answers to intent signal web searches (src/lib/server/intent-signals.ts).
+// They are public facts keyed by the question asked and hold no workspace
+// data, so every agent asking the same question reuses one paid answer.
+// expiresAt lets a Firestore TTL policy on this collection clear old answers.
+export async function readSignalCache<T>(key: string, maxAgeMs: number): Promise<T | null> {
+  const snap = await collection<{ json?: string; savedAt?: string }>("signalCache").doc(hashId(key)).get();
+  const data = snap.data();
+  if (!data?.json || !data.savedAt || Date.now() - Date.parse(data.savedAt) > maxAgeMs) return null;
+  try {
+    return JSON.parse(data.json) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeSignalCache(key: string, value: unknown, maxAgeMs: number) {
+  await collection("signalCache").doc(hashId(key)).set({
+    key: key.slice(0, 300),
+    json: JSON.stringify(value),
+    savedAt: nowIso(),
+    expiresAt: new Date(Date.now() + maxAgeMs),
+  });
 }
 
 // People Jev rejected, one doc per agent mapping a hashed person identity to

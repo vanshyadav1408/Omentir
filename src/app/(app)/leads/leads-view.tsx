@@ -31,6 +31,14 @@ import {
 } from "@/app/toast";
 import MobileHeaderPortal from "@/app/mobile-header-portal";
 import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
+import {
+  isWebSignalTrigger,
+  LEAD_SIGNAL_FILTERS,
+  leadSignalFilter,
+  leadSignalLabel,
+  type LeadSignalFilter,
+} from "@/lib/intent-signals";
+import { formatZonedDate } from "@/lib/time-zone";
 import type { LeadOutreachSummary, ScheduledAction } from "@/lib/server/scheduled-actions";
 import {
   ActionDetails,
@@ -75,7 +83,46 @@ function outreachEmptyCopy(status: LeadPreview["outreachStatus"]) {
   return "No outreach is scheduled yet.";
 }
 
-function LeadContact({ lead }: { lead: LeadPreview }) {
+// "Raised funding · Dec 16" for a lead found by an intent signal. The date is
+// shown only for those: for a plain search hit it is just when we searched.
+function leadSignalLine(lead: LeadPreview, timeZone: string) {
+  const label = leadSignalLabel(lead.signalType);
+  if (!label) return "";
+  const date =
+    isWebSignalTrigger(lead.signalType) && lead.signalObservedAt
+      ? formatZonedDate(lead.signalObservedAt, timeZone, { month: "short", day: "numeric" })
+      : "";
+  return date ? `${label} · ${date}` : label;
+}
+
+function SignalFilterSelect({
+  value,
+  onChange,
+  className,
+}: {
+  value: LeadSignalFilter | "";
+  onChange: (value: LeadSignalFilter | "") => void;
+  className: string;
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(event) => onChange(leadSignalFilter(event.target.value))}
+      aria-label="Signal"
+      className={`cursor-pointer rounded-md border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container)] font-semibold text-[var(--md-sys-color-on-surface)] outline-none focus:border-[var(--md-sys-color-primary)] ${className}`}
+    >
+      <option value="">All signals</option>
+      {LEAD_SIGNAL_FILTERS.map((filter) => (
+        <option key={filter.id} value={filter.id}>
+          {filter.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function LeadContact({ lead, timeZone }: { lead: LeadPreview; timeZone: string }) {
+  const signal = leadSignalLine(lead, timeZone);
   return (
     <div className="flex min-w-0 items-center gap-3">
       <LeadAvatar
@@ -103,6 +150,9 @@ function LeadContact({ lead }: { lead: LeadPreview }) {
           {lead.linkedInUrl ? <LinkedInProfileLink href={lead.linkedInUrl} /> : null}
         </div>
         <div className="mt-1 truncate text-xs text-[var(--site-text-2)]">{lead.title || "-"}</div>
+        {signal ? (
+          <div className="mt-1 truncate text-[11px] font-semibold text-[var(--md-sys-color-primary)]">{signal}</div>
+        ) : null}
       </div>
     </div>
   );
@@ -111,17 +161,33 @@ function LeadContact({ lead }: { lead: LeadPreview }) {
 function LeadSignal({
   lead,
   groupName,
+  timeZone,
 }: {
   lead: LeadPreview;
   groupName?: string;
+  timeZone: string;
 }) {
-  const signalKeyword = lead.signalText || (groupName ? `"${groupName.toLowerCase()}"` : "");
+  const webSignal = isWebSignalTrigger(lead.signalType);
+  const signalKeyword = webSignal
+    ? ""
+    : lead.signalText || (groupName ? `"${groupName.toLowerCase()}"` : "");
   const postUrl = lead.signalUrl || lead.engagementContext?.postUrl;
-  const quote = lead.engagementContext?.commentText || lead.engagementContext?.postText;
+  // A post signal keeps the person's own words in signalText. A company signal
+  // repeats the reason there, which is already on the line above.
+  const quote =
+    lead.engagementContext?.commentText ||
+    lead.engagementContext?.postText ||
+    (webSignal && lead.signalText !== lead.leadReason ? lead.signalText : "");
+  const fromNews = lead.signalType === "funding" || lead.signalType === "hiring";
+  const signalDate =
+    webSignal && lead.signalObservedAt
+      ? formatZonedDate(lead.signalObservedAt, timeZone, { month: "short", day: "numeric" })
+      : "";
   return (
     <OutreachSection title="Why they're a lead" first>
       <p className="text-[13px] leading-5 text-zinc-700">
         {lead.leadReason || "Engaged with a LinkedIn post"}
+        {signalDate ? ` · ${signalDate}` : ""}
         {postUrl ? (
           <>
             {" · "}
@@ -132,7 +198,7 @@ function LeadSignal({
               onClick={(event) => event.stopPropagation()}
               className="text-[#0a66c2] hover:underline"
             >
-              View post
+              {fromNews ? "View source" : "View post"}
             </a>
           </>
         ) : null}
@@ -180,11 +246,17 @@ export default function LeadsView({ groups }: LeadsViewProps) {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [perPage, setPerPage] = useState<number>(DEFAULT_LEAD_PAGE_SIZE);
   const [page, setPage] = useState(1);
+  const [signal, setSignal] = useState<LeadSignalFilter | "">("");
+  function changeSignal(next: LeadSignalFilter | "") {
+    setSignal(next);
+    setPage(1);
+  }
   // The server pages, filters and searches; the default view's key is plain
   // LEADS_RESOURCE so the early fetch, warmer and IndexedDB share it.
   const pageQuery = leadPageQueryString({
     groupId: selectedGroupId,
     search: debouncedSearch,
+    signal,
     page,
     perPage,
   });
@@ -430,7 +502,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
           onStop={() => stopOutreach(openAction)}
           onMessageSaved={() => loadLeadOutreach(openLead.id, { quiet: true })}
           onClose={onClose}
-          intro={<LeadSignal lead={openLead} groupName={group?.name} />}
+          intro={<LeadSignal lead={openLead} groupName={group?.name} timeZone={timeZone} />}
           stage={Math.max(summary?.stage ?? 0, openAction.isReply ? 4 : 0)}
         />
       );
@@ -463,7 +535,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                 : outreachErrors[openLead.id]}
           </p>
           <div className="mt-5">
-            <LeadSignal lead={openLead} groupName={group?.name} />
+            <LeadSignal lead={openLead} groupName={group?.name} timeZone={timeZone} />
           </div>
           {summary ? (
             <OutreachProgressSection
@@ -565,6 +637,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
           </h1>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <SignalFilterSelect value={signal} onChange={changeSignal} className="h-8 px-2 text-xs" />
           <NewAgentButton className="m3-btn m3-btn-filled h-8 shrink-0 cursor-pointer gap-1 px-2.5 text-xs">
             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -737,6 +810,8 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                   <div className="grid h-full place-items-center p-6 text-center text-[12px] font-medium text-zinc-700 md:p-10">
                     {leadPage.search ? (
                       "No leads match your search."
+                    ) : leadPage.signal ? (
+                      "No leads with this signal yet."
                     ) : (
                       <div>
                         <span className="material-symbols-outlined text-3xl text-zinc-400">person_search</span>
@@ -768,7 +843,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                           />
                         </span>
                         <div className="min-w-0 py-2">
-                          <LeadContact lead={lead} />
+                          <LeadContact lead={lead} timeZone={timeZone} />
                         </div>
                       </div>
                     );
@@ -781,6 +856,12 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                   {total === 0 ? "0 results" : `${start + 1}–${end} of ${total}`}
                 </span>
                 <div className="flex shrink-0 items-center gap-2">
+                  {/* Phones have no page header row, so the filter sits here. */}
+                  <SignalFilterSelect
+                    value={signal}
+                    onChange={changeSignal}
+                    className="h-7 max-w-[7rem] px-1.5 text-[11px] md:hidden"
+                  />
                   <label className="flex items-center gap-1.5 font-medium text-[var(--md-sys-color-on-surface-variant)]">
                     <span className="hidden sm:inline">Rows</span>
                     <select

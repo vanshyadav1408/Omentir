@@ -550,6 +550,7 @@ export function LeadsPageSkeleton() {
   return (
     <div className={`${PAGE_FRAME_CLASS} skeleton-static`}>
       <PageHeaderSkeleton title="Leads">
+        <Skeleton className="h-8 w-28" />
         <span className={HEADER_BUTTON_CLASS}>
           <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -833,7 +834,11 @@ export function AgentSetupPageSkeleton({
               )}
             </div>
             {index < stepLabels.length - 1 ? (
-              <span className="relative hidden h-[3px] w-4 shrink-0 overflow-hidden rounded-full bg-zinc-200 sm:block lg:w-16" />
+              <span
+                className={`relative hidden h-[3px] w-4 shrink-0 overflow-hidden rounded-full bg-zinc-200 sm:block ${
+                  stepLabels.length > 4 ? "lg:w-6" : "lg:w-16"
+                }`}
+              />
             ) : null}
           </div>
         ))}

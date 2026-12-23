@@ -99,6 +99,7 @@ Authorization: Bearer <omentir_agent_token>
 4. Call \`omentir_list_agents\` before creating anything so retries do not create duplicate agents (includes classic lead finders and Steal Customers / \`steal_customers\`).
 5. Call \`omentir_create_agent\`:
    - **Classic lead finder:** complete \`prompt\` plus at least one title, industry, location, and keyword. Pass \`setupOutreach: true\` and \`replyHandling\` to start messaging immediately.
+   - **Intent Signals:** a classic lead finder plus \`signalSources.triggers\`. The agent then saves only people who carry a signal: \`funding\` (their company raised money), \`hiring\` (their company posted a job, needs \`signalSources.hiringRoles\`), \`new_job\` (they started one of your target titles), \`topic_post\` (they posted about one of \`signalSources.keywords\`), \`competitor_engagement\` (they commented on or liked a competitor's post, needs \`signalSources.competitorUrls\`). Each lead comes back with \`signalType\`, \`leadReason\`, \`signalUrl\`, and \`signalObservedAt\`.
    - **Steal Customers:** \`mode: "steal_customers"\` plus \`signalSources.competitorUrls\` and/or \`founderUrls\` (company pages, founders, or employees who post). No ICP. Workspace must already be set. AI outreach is attached automatically.
 6. Use the returned \`leadGroup.id\` with \`omentir_list_leads\` (and \`omentir_get_lead\` for full post + comment context on Steal Customers leads). Discovery is scheduled, so an empty first response can mean the first run is still pending.
 7. Use \`omentir_list_activity\` and the agent's \`status\`, \`lastRunAt\`, and \`nextRunAt\` to explain progress without inventing results.
@@ -290,7 +291,7 @@ Available tools:
 - \`GET /api/agent/v1/linkedin-accounts/health\`
 - \`GET|POST|PATCH|DELETE /api/agent/v1/agents\`
 - \`GET|DELETE /api/agent/v1/groups\`
-- \`GET /api/agent/v1/leads?groupId=<id>&query=<text>&minFitScore=80&outreachStatus=new&sortBy=fit_score_desc&limit=100&offset=0\`
+- \`GET /api/agent/v1/leads?groupId=<id>&query=<text>&minFitScore=80&outreachStatus=new&signal=funding&sortBy=fit_score_desc&limit=100&offset=0\` (\`signal\`: \`funding\`, \`hiring\`, \`new_job\`, \`topic_post\`, or \`engagement\`)
 - \`GET /api/agent/v1/leads/<leadId>\`
 - \`POST /api/agent/v1/leads/linkedin-search\`
 - \`POST /api/agent/v1/leads/import\`

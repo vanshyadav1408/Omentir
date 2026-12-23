@@ -71,6 +71,30 @@ export default function NewAgentButton({
 
               <div className="mt-5 grid gap-2 md:gap-3">
                 <Link
+                  href="/agents/new?mode=signals"
+                  onClick={() => setOpen(false)}
+                  className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:py-3.5"
+                >
+                  <span
+                    className="material-symbols-outlined shrink-0 ms-size-20 leading-none text-[#ba3871]"
+                    aria-hidden="true"
+                  >
+                    bolt
+                  </span>
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                      Intent Signals
+                      <span className="inline-flex h-4 items-center rounded-[3px] border border-[#ba3871] bg-[rgba(186,56,113,0.08)] px-1.5 text-[9px] font-bold uppercase leading-none tracking-wide text-[#ba3871]">
+                        Alpha
+                      </span>
+                    </span>
+                    <span className="mt-0.5 hidden text-xs leading-5 text-[var(--md-sys-color-on-surface-variant)] md:block">
+                      Messages people whose company just raised money or is hiring.
+                    </span>
+                  </span>
+                </Link>
+
+                <Link
                   href="/agents/new?mode=steal"
                   onClick={() => setOpen(false)}
                   className="group flex items-center gap-3 rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-3 transition hover:border-[#ba3871] hover:bg-[rgba(186,56,113,0.05)] md:py-3.5"

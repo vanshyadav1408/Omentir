@@ -29,6 +29,8 @@ import {
 import { NEW_AGENT_MESSAGE_TONE } from "@/lib/agent-setup-defaults";
 import { fetchWebsitePages, WebsiteUnreachableError } from "./website";
 import { isTransientAIError } from "@/lib/ai-retry";
+import type { ExtractedSignal, SignalSearchResult, WebSignalTrigger } from "@/lib/intent-signals";
+import { intentSignalForDrafting, isWebSignalTrigger } from "@/lib/intent-signals";
 import type {
   Agent,
   CampaignReplyHandling,
@@ -1273,6 +1275,96 @@ ${JSON.stringify({
     .slice(0, 8);
 }
 
+const SIGNAL_READING: Record<WebSignalTrigger, (subject: string) => string> = {
+  funding: () =>
+    `Each item is a news article. Keep an article only when it reports that one named company has just raised money from investors (a seed or venture round, a growth round, venture debt). Skip roundups of several companies, investment firms raising their own fund, acquisitions, IPOs, grants, awards and opinion pieces.
+For each kept article give: company (the company that raised, as it writes its own name), website (only when the article states it, else ""), description (one plain sentence on what the company does), amount (as written, for example "$3.5M", else ""), round (for example "Seed" or "Series A", else "").`,
+  hiring: (subject) =>
+    `Each item is a job post. Keep it only when it is an open job at a named company for this role or a clearly equivalent one: ${subject}. Skip staffing agencies and recruiters hiring for an unnamed client, lists of several jobs, and posts for a different role.
+For each kept post give: company (the employer), website (only when the post states it, else ""), description (one plain sentence on what the company does), role (the job title as posted).`,
+  new_job: () =>
+    `Each item is a LinkedIn post. Keep it only when the author announces their OWN new job, new role or promotion. Skip posts about someone else's new role, work anniversaries, people looking for work, and company announcements.
+For each kept post give: role (the new job title), company (the new employer).`,
+  topic_post: (subject) =>
+    `Each item is a LinkedIn post. Topic: ${subject}. Keep it only when the post is really about that topic and the author speaks from their own work. Skip posts that mention it in passing, job ads and reposted news.
+For each kept post give nothing more than its index.`,
+};
+
+/**
+ * Reads intent signals out of web search results. The model only reads and
+ * judges: is this a raise, whose is it, does the company fit. The search, the
+ * dates, the links and the wording shown to users are code
+ * (src/lib/intent-signals.ts).
+ */
+export async function readIntentSignals(input: {
+  trigger: WebSignalTrigger;
+  subject: string;
+  industries: string[];
+  results: SignalSearchResult[];
+}): Promise<ExtractedSignal[]> {
+  // generateJson would answer "nothing found", which reads as a quiet day.
+  if (!getAIConfig()) throw new Error("AI is not configured. Set CLAUDE_MODEL and ANTHROPIC_API_KEY.");
+  if (!input.results.length) return [];
+  const industries = normalizeStringList(input.industries);
+  const forCompanies = input.trigger === "funding" || input.trigger === "hiring";
+  const parsed = await generateJson<{ kept?: Array<Record<string, unknown>> }>(
+    `${SIGNAL_READING[input.trigger](input.subject)}
+${forCompanies && industries.length ? `Skip a company that clearly does not belong to any of these industries: ${industries.join(", ")}. Keep it when you cannot tell.\n` : ""}
+Return only JSON: {"kept": [{"index": 0, ...}]}. index is the item's number. Use only what the item says. Leave out any item you are not sure about.
+
+Items:
+${JSON.stringify(
+  input.results.map((result, index) => ({
+    index,
+    title: result.title.slice(0, 200),
+    author: result.author,
+    text: result.text.slice(0, 900),
+  })),
+)}`,
+    {},
+    { deadlineAt: Date.now() + 45_000 },
+  );
+  const text = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 300) : "");
+  return (Array.isArray(parsed.kept) ? parsed.kept : [])
+    .filter((item) => Number.isInteger(item?.index) && input.results[item.index as number])
+    .map((item) => ({
+      index: item.index as number,
+      company: text(item.company),
+      website: text(item.website),
+      description: text(item.description),
+      amount: text(item.amount),
+      round: text(item.round),
+      role: text(item.role),
+    }));
+}
+
+/**
+ * Which of the companies found by name is the one a signal is about. Names
+ * collide (five different companies are called "Formal"), so a matching name
+ * is not proof. Answers the index of the match, or -1 when none clearly is.
+ */
+export async function pickSignalCompany(input: {
+  name: string;
+  description: string;
+  candidates: Array<{ name: string; website: string; description: string }>;
+}) {
+  if (!getAIConfig()) throw new Error("AI is not configured. Set CLAUDE_MODEL and ANTHROPIC_API_KEY.");
+  const parsed = await generateJson<{ match?: unknown }>(
+    `A news article or job post is about this company:
+${JSON.stringify({ name: input.name, whatItDoes: input.description })}
+
+Which of these company records is that same company? Judge by what each one does, not by the name alone: a different company with the same name is wrong.
+
+${JSON.stringify(input.candidates.map((candidate, index) => ({ index, ...candidate, description: candidate.description.slice(0, 400) })))}
+
+Return only JSON: {"match": <index>}. Use -1 when no record is clearly the same company.`,
+    { match: -1 },
+    { deadlineAt: Date.now() + 30_000 },
+  );
+  const match = Number(parsed.match);
+  return Number.isInteger(match) && input.candidates[match] ? match : -1;
+}
+
 export async function draftAgentSetup(profile: ProductProfile | null) {
   const fallback: AgentSetupDraft = {
     agentName: profile?.companyName ? `${profile.companyName} Growth Agent` : "New Agent",
@@ -1469,6 +1561,8 @@ function nameExemptionsForChecks(lead: Lead, profile: ProductProfile | null) {
     ...(lead.profileContext?.experience ?? []),
     ...(lead.profileContext?.projects ?? []),
     lead.engagementContext?.sourceLabel,
+    // A funding or hiring signal names the lead's company as the news wrote it.
+    isWebSignalTrigger(lead.signalType) ? lead.leadReason : undefined,
     profile?.companyName,
   ]);
 }
@@ -1476,6 +1570,7 @@ function nameExemptionsForChecks(lead: Lead, profile: ProductProfile | null) {
 function leadContextForDrafting(lead: Lead) {
   const profile = lead.profileContext;
   const engagement = lead.engagementContext;
+  const intentSignal = intentSignalForDrafting(lead, Date.now());
   const engagementLines = engagement
     ? [
         engagement.kind === "comment"
@@ -1486,11 +1581,13 @@ function leadContextForDrafting(lead: Lead) {
         engagement.commentText ? `What they commented: ${engagement.commentText}` : "",
         engagement.commentUrl ? `Comment URL: ${engagement.commentUrl}` : "",
       ]
-    : lead.signalText
-      ? [
-          `Buying signal${lead.signalSource ? ` (via ${lead.signalSource})` : ""}: ${lead.signalText}`,
-        ]
-      : [];
+    : intentSignal
+      ? [intentSignal]
+      : lead.signalText
+        ? [
+            `Buying signal${lead.signalSource ? ` (via ${lead.signalSource})` : ""}: ${lead.signalText}`,
+          ]
+        : [];
   const lines = [
     `Name: ${lead.name}`,
     lead.title ? `Role: ${lead.title}` : "",
@@ -1516,7 +1613,7 @@ function leadContextForDrafting(lead: Lead) {
       ? `Volunteering: ${profile.volunteering.join("; ")}`
       : "",
     profile?.languages?.length ? `Languages: ${profile.languages.join("; ")}` : "",
-    lead.leadReason ? `Why they were surfaced: ${lead.leadReason}` : "",
+    lead.leadReason && !intentSignal ? `Why they were surfaced: ${lead.leadReason}` : "",
     ...engagementLines,
     lead.scoreReasons?.length ? `Fit notes: ${lead.scoreReasons.join("; ")}` : "",
   ];
@@ -1781,13 +1878,16 @@ export async function draftCampaignMessage(input: {
     MAX_AI_SEQUENCE_MESSAGES,
   );
   const isFirstMessage = stage <= 1;
+  const hasIntentSignal = Boolean(intentSignalForDrafting(input.lead, Date.now()));
   const hasPersonalContext = Boolean(
     input.lead.profileContext?.about ||
       input.lead.summary ||
       input.lead.profileContext?.recentPosts?.length ||
       input.lead.profileContext?.experience?.length ||
       input.lead.profileContext?.projects?.length ||
-      input.lead.profileContext?.education?.length,
+      input.lead.profileContext?.education?.length ||
+      // A funding round or a job post is a real reason to write on its own.
+      hasIntentSignal,
   );
   if (isFirstMessage && !hasPersonalContext) {
     throw new Error("Not enough personal profile context to draft a genuine first message.");
@@ -1827,6 +1927,7 @@ It needs three things, in whatever order reads most naturally:
 3. One easy question that checks whether this matters to them right now. A yes or no must be a complete answer.
 
 Start with "Hi," and no name. Aim for 120 to 220 characters.`;
+    if (hasIntentSignal) situation += intentSignalWritingRule(Boolean(input.inviteNote));
   } else if (leadHasReplied) {
     kind = "reply";
     situation = latestUnansweredInbound
@@ -1877,6 +1978,15 @@ Campaign: ${input.campaignName}${templateHintForDrafting(input.templateHint)}`;
   });
 }
 
+// Added to the first message and the invite note of a lead found by an intent
+// signal. Without it the writer picks any profile detail and the one fact
+// that made this person worth writing to this week goes unused.
+function intentSignalWritingRule(noteAlreadySent: boolean) {
+  return `
+
+The prospect facts hold a buying signal. It is why you're writing to them now, so make it the specific detail${noteAlreadySent ? ", unless your connection note already used it" : ""}. Mention it in plain words, like something you read, and tie it to the problem the sender works on. State only what the signal says. No congratulations. If it was more than a month ago, don't present it as news.`;
+}
+
 // The note attached to an AI outreach connection request. Its only job is to
 // get the invite accepted: one detail from their profile and why the sender
 // wants to connect, with no pitch and no ask. 200 characters is LinkedIn's
@@ -1895,13 +2005,15 @@ export async function draftConnectionNote(input: {
 }) {
   const firstName = input.lead.name.split(" ")[0] || "there";
   const companyName = input.productProfile?.companyName || "our company";
+  const hasIntentSignal = Boolean(intentSignalForDrafting(input.lead, Date.now()));
   const hasPersonalContext = Boolean(
     input.lead.profileContext?.about ||
       input.lead.summary ||
       input.lead.profileContext?.recentPosts?.length ||
       input.lead.profileContext?.experience?.length ||
       input.lead.profileContext?.projects?.length ||
-      input.lead.engagementContext,
+      input.lead.engagementContext ||
+      hasIntentSignal,
   );
   if (!hasPersonalContext) {
     throw new Error("Not enough profile context to write a genuine invite note.");
@@ -1915,7 +2027,7 @@ It needs two things:
 1. One specific detail from their own profile or posts, or the post they commented on if that's what surfaced them.
 2. Why you want to connect, in one plain clause tied to that detail and to what the sender works on. You may name the product or company once.
 
-No features, results, pricing, links, or meeting ask. A question is optional, and never more than one. Start with "Hi," and no name. Keep it under ${AI_CONNECTION_NOTE_LIMIT} characters, ideally 100 to 180.`;
+No features, results, pricing, links, or meeting ask. A question is optional, and never more than one. Start with "Hi," and no name. Keep it under ${AI_CONNECTION_NOTE_LIMIT} characters, ideally 100 to 180.${hasIntentSignal ? intentSignalWritingRule(false) : ""}`;
   const facts = `${campaignIntentForDrafting(input)}
 
 Prospect facts:

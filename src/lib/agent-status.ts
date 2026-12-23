@@ -9,6 +9,7 @@
 
 import { formatZonedDate, zonedDayKey } from "@/lib/time-zone";
 import type { Agent } from "@/lib/server/types";
+import { agentSignalTriggers } from "@/lib/intent-signals";
 
 export type AgentSendKind = "invite" | "message" | "reply";
 
@@ -202,9 +203,11 @@ export function formatStatusTime(iso: string, timeZone: string | undefined, nowM
   return `${dayLabel} at ${time}`;
 }
 
-export function agentModeLabel(agent: Pick<Agent, "mode" | "leadsOnly">) {
+export function agentModeLabel(agent: Pick<Agent, "mode" | "leadsOnly" | "signalSources">) {
   if (agent.mode === "steal_customers") return "Steal Customers";
   if (agent.mode === "outreach") return "Outreach Only";
+  // Stored as "signals" too: the ticked signals are what set it apart.
+  if (agentSignalTriggers(agent).length) return "Intent Signals";
   // Leads-only agents are stored as "signals" like full agents, so without this
   // there is no way to see which ones are barred from outreach.
   if (agent.leadsOnly) return "Leads Only";

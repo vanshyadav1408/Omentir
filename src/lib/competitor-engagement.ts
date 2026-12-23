@@ -6,6 +6,8 @@
  * competitor posts. Stale engagement is low intent and wastes outreach quota.
  */
 
+import { isWebSignalTrigger } from "./intent-signals";
+
 export type EngagementKind = "comment" | "reaction";
 
 export type EngagementContext = {
@@ -487,6 +489,8 @@ export function discoverySignalPriority(signal: {
   signalSource: string;
 }) {
   if (signal.signalSource.startsWith("LinkedIn companies with ")) return 50;
+  // A dated intent signal (funding, hiring, a new job, a post on the topic).
+  if (isWebSignalTrigger(signal.signalType)) return 40;
   if (signal.signalType === "profile_search") return 20;
   if (isLocationScopedPeopleSignal(signal)) return 18;
   if (signal.signalSource.endsWith("authored post")) return 2;

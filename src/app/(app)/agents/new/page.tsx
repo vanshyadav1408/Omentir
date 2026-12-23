@@ -125,7 +125,8 @@ export default async function NewAgentPage({
       if (
         params.mode !== "leads" &&
         params.mode !== "outreach" &&
-        params.mode !== "steal"
+        params.mode !== "steal" &&
+        params.mode !== "signals"
       ) {
         const [campaigns, groups] = await Promise.all([
           listCampaigns(workspace.id),
@@ -186,6 +187,7 @@ export default async function NewAgentPage({
       stealCustomers={
         agent?.mode === "steal_customers" || (!agent && params.mode === "steal")
       }
+      intentSignals={!agent && params.mode === "signals"}
       draftSetup={draftAgentSetupAction}
       suggestCompetitors={suggestCompetitorPagesAction}
       saveProductProfile={saveProductProfileAction}
@@ -202,7 +204,6 @@ export default async function NewAgentPage({
       initialSenderAccountIds={existingCampaign?.senderAccountIds}
       initialReplyHandling={existingCampaign?.replyHandling}
       initialBookingLink={existingCampaign?.bookingLink}
-      timezone={workspace.timezone}
       linkedInAccounts={linkedInAccounts.map((account) => ({
         id: account.id,
         displayName: account.displayName,

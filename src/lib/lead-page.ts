@@ -5,9 +5,11 @@
 //   leads; this also hides legacy orphans with empty groupIds),
 // - an optional group tab,
 // - a case-insensitive substring search on name, company and title,
+// - an optional intent signal (raised funding, hiring, a new job and so on),
 // - highest fit score first, ties keep the list's own order.
 
 import type { Group, LeadPreview } from "@/lib/server/types";
+import { leadHasSignal, leadSignalFilter, type LeadSignalFilter } from "@/lib/intent-signals";
 
 export const ALL_LEADS_GROUP = "all";
 export const LEAD_PAGE_SIZES = [25, 50, 100] as const;
@@ -16,6 +18,8 @@ export const DEFAULT_LEAD_PAGE_SIZE = 100;
 export type LeadPageQuery = {
   groupId: string;
   search: string;
+  /** "" shows every lead, whatever found it. */
+  signal: LeadSignalFilter | "";
   page: number;
   perPage: number;
 };
@@ -29,6 +33,7 @@ export type LeadPage = {
   perPage: number;
   groupId: string;
   search: string;
+  signal: LeadSignalFilter | "";
   /** leadPageQueryString of the request, so a view can tell which query it is showing. */
   key: string;
 };
@@ -36,6 +41,7 @@ export type LeadPage = {
 export const DEFAULT_LEAD_PAGE_QUERY: LeadPageQuery = {
   groupId: ALL_LEADS_GROUP,
   search: "",
+  signal: "",
   page: 1,
   perPage: DEFAULT_LEAD_PAGE_SIZE,
 };
@@ -47,6 +53,7 @@ export const EMPTY_LEAD_PAGE: LeadPage = {
   perPage: DEFAULT_LEAD_PAGE_SIZE,
   groupId: ALL_LEADS_GROUP,
   search: "",
+  signal: "",
   key: "",
 };
 
@@ -60,6 +67,7 @@ function normalizeLeadPageQuery(query: Partial<LeadPageQuery>): LeadPageQuery {
   return {
     groupId: query.groupId?.trim() || ALL_LEADS_GROUP,
     search: query.search?.trim() || "",
+    signal: leadSignalFilter(query.signal),
     page,
     perPage,
   };
@@ -75,6 +83,7 @@ export function leadPageQueryString(query: Partial<LeadPageQuery>) {
   const params = new URLSearchParams();
   if (normalized.groupId !== ALL_LEADS_GROUP) params.set("group", normalized.groupId);
   if (normalized.search) params.set("q", normalized.search);
+  if (normalized.signal) params.set("signal", normalized.signal);
   if (normalized.page !== 1) params.set("page", String(normalized.page));
   if (normalized.perPage !== DEFAULT_LEAD_PAGE_SIZE) params.set("per", String(normalized.perPage));
   return params.toString();
@@ -85,6 +94,7 @@ export function parseLeadPageQuery(queryString: string): LeadPageQuery {
   return normalizeLeadPageQuery({
     groupId: params.get("group") || undefined,
     search: params.get("q") || undefined,
+    signal: leadSignalFilter(params.get("signal")),
     page: Number(params.get("page") || 1),
     perPage: Number(params.get("per") || DEFAULT_LEAD_PAGE_SIZE),
   });
@@ -104,6 +114,7 @@ export function pageLeads(
     if (normalized.groupId !== ALL_LEADS_GROUP && !groupIds.includes(normalized.groupId)) {
       return false;
     }
+    if (!leadHasSignal(lead.signalType, normalized.signal)) return false;
     if (!q) return true;
     return (
       (lead.name || "").toLowerCase().includes(q) ||
@@ -125,6 +136,7 @@ export function pageLeads(
     perPage: normalized.perPage,
     groupId: normalized.groupId,
     search: normalized.search,
+    signal: normalized.signal,
     key: leadPageQueryString(normalized),
   };
 }

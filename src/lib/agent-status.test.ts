@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { describeAgentStatus, type AgentStatusFacts } from "./agent-status";
+import { agentModeLabel, describeAgentStatus, type AgentStatusFacts } from "./agent-status";
 
 const NOW = Date.parse("2026-09-25T10:00:00.000Z");
 const formatAt = (iso: string) => `<${iso}>`;
@@ -140,5 +140,30 @@ describe("describeAgentStatus", () => {
     );
     expect(line.label).toBe("Idle");
     expect(line.text).not.toContain("lead search");
+  });
+});
+
+// An Intent Signals agent is stored with the same mode as a normal lead
+// finder. Without its own label the Agents list cannot show which agents only
+// message people who showed a signal.
+describe("agentModeLabel", () => {
+  test("an agent with ticked signals is an Intent Signals agent", () => {
+    expect(agentModeLabel({ mode: "signals", signalSources: { triggers: ["funding"] } as never })).toBe(
+      "Intent Signals",
+    );
+  });
+
+  test("an agent without signals keeps the label it always had", () => {
+    expect(agentModeLabel({ mode: "signals" })).toBe("Leads + outreach");
+    expect(agentModeLabel({ mode: "signals", signalSources: { triggers: [] } as never })).toBe("Leads + outreach");
+    expect(agentModeLabel({ mode: "signals", leadsOnly: true })).toBe("Leads Only");
+  });
+
+  // Steal Customers also carries competitor pages. Stray signal names on it
+  // must not rename it.
+  test("Steal Customers stays Steal Customers", () => {
+    expect(
+      agentModeLabel({ mode: "steal_customers", signalSources: { triggers: ["funding"] } as never }),
+    ).toBe("Steal Customers");
   });
 });

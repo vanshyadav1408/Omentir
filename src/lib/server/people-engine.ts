@@ -51,6 +51,7 @@ import {
 } from "./linkedin";
 import type {
   Agent,
+  AgentSignalSources,
   Lead,
   LeadEngagementContext,
   LeadSignal,
@@ -84,6 +85,17 @@ import {
   selectDailyTargetLocation,
 } from "../people-engine-rotation";
 import { titleMatchPriority } from "../people-engine-ranking";
+import {
+  agentSignalTriggers,
+  buildSignalSearches,
+  INTENT_SIGNAL_LABELS,
+  companyEventsForDay,
+  PEOPLE_PER_COMPANY,
+  type IntentSignalEvent,
+  type SignalPerson,
+  type SignalSearch,
+} from "../intent-signals";
+import { findSignalCompanyPeople, findSignalEvents } from "./intent-signals";
 
 // 65 matches scoreLeadForProduct's "clear functional buyer" band so people
 // whose job needs the product are not discarded for imperfect title wording.
@@ -1006,6 +1018,78 @@ async function collectFromCompanyFilteredSearch(input: {
   }
 }
 
+const SIGNAL_SOURCE: Record<IntentSignalEvent["trigger"], string> = {
+  funding: "funding news",
+  hiring: "job post",
+  new_job: "LinkedIn post",
+  topic_post: "LinkedIn post",
+};
+
+/**
+ * Intent signals from the web: people who posted (new job, a topic) and the
+ * buyers at companies in the news (funding, hiring). They are only candidates
+ * here. Each still has to pass the title, location, enrichment and fit gates
+ * like anyone else, so a signal alone never makes a lead.
+ */
+async function collectFromIntentSignals(input: {
+  agent: Agent;
+  candidates: Map<string, Candidate>;
+  searches: SignalSearch[];
+  industries: string[];
+  titles: string[];
+  matchTitles: string[];
+  roleVocabulary: string[];
+  daySlot: number;
+  deadline: number;
+}) {
+  let added = 0;
+  const add = (event: IntentSignalEvent, person: SignalPerson) => {
+    addObservedSignal(input.candidates, {
+      lead: {
+        name: person.name,
+        title: person.title,
+        linkedInUrl: person.linkedInUrl,
+        company: person.company,
+        location: person.location,
+      },
+      signalType: event.trigger,
+      signalSource: SIGNAL_SOURCE[event.trigger],
+      signalText: event.quote || event.text,
+      signalUrl: event.url,
+      signalObservedAt: event.observedAt,
+      // Only a post is the person's own activity. News about their company is not.
+      activityObservedAt: event.person ? event.observedAt : undefined,
+      leadReason: event.text,
+    });
+    added += 1;
+  };
+
+  for (const search of input.searches) {
+    if (!hasRunTime(input.deadline)) break;
+    try {
+      const events = await findSignalEvents(search, input.industries, input.daySlot);
+      for (const event of events) {
+        if (event.person) add(event, event.person);
+      }
+      for (const event of companyEventsForDay(events, input.daySlot)) {
+        if (!hasRunTime(input.deadline)) break;
+        const people = await findSignalCompanyPeople(event, input.titles);
+        const buyers = people
+          .filter((person) => matchesTargetTitle(person.title, input.matchTitles, input.roleVocabulary))
+          .slice(0, PEOPLE_PER_COMPANY);
+        for (const person of buyers) add(event, person);
+      }
+    } catch (error) {
+      await logSourceError(
+        input.agent,
+        `Signal "${INTENT_SIGNAL_LABELS[search.trigger]}" (${search.subject})`,
+        error,
+      );
+    }
+  }
+  return added;
+}
+
 export async function enrichLinkedInLead(account: LinkedInAccount, lead: Partial<Lead>) {
   // Public identifiers are stable across connected accounts. Provider ids can
   // come from a different workspace-owned account when people-search fallback
@@ -1119,6 +1203,12 @@ function primarySignal(candidate: Candidate) {
   // Prefer competitor/founder comments over cold search hits so the lead stores
   // post+comment context for outreach instead of only a keyword query string.
   const typeStrength: Record<LeadSignalType, number> = {
+    // A dated public event is a stronger reason to write than a like (6), and
+    // weaker than the person's own comment on a competitor's post (12).
+    funding: 10,
+    hiring: 10,
+    new_job: 10,
+    topic_post: 8,
     keyword_search: 4,
     profile_search: 3,
     post_comment: 2,
@@ -1251,6 +1341,10 @@ export async function runPeopleEngineForAgent(input: {
   // Steal-customers agents only harvest commenters under competitor/founder
   // posts. Other discovery agents use title/keyword search and never steal.
   const stealOnly = isStealCustomersAgent(input.agent);
+  // A signals agent saves only people who carry an intent signal the user
+  // ticked. It keeps its ICP but runs no cold title or keyword search.
+  const triggers = stealOnly ? [] : agentSignalTriggers(input.agent);
+  const signalAgent = triggers.length > 0;
   // Steal has no geo ICP form. Comment actors often ship blank location, and
   // falling back to My Product preferredLocations would hard-drop the whole
   // pool before product-fit scoring. Classic agents keep agent filters first,
@@ -1261,7 +1355,7 @@ export async function runPeopleEngineForAgent(input: {
   // Countries blocked in Settings apply to every agent, steal-customers too.
   const blockedCountries = await getBlockedCountryKeys(input.agent.workspaceId);
   const candidates = new Map<string, Candidate>();
-  const sources = input.agent.signalSources || {
+  const sources: AgentSignalSources = input.agent.signalSources || {
     competitorUrls: [],
     founderUrls: [],
     keywords: [],
@@ -1368,11 +1462,13 @@ export async function runPeopleEngineForAgent(input: {
         sourceKey,
       })
     : buildPeopleEngineSourceQueue({
-        // Competitor comment stealing is a dedicated agent type now.
-        competitorUrls: [],
-        founderUrls: [],
-        titles: searchTitles,
-        keywords: sourceKeywords,
+        // Competitor comment stealing is a dedicated agent type now. A signals
+        // agent reads competitor posts only when that signal is ticked, and
+        // its engagers still have to match the agent's titles and locations.
+        competitorUrls: triggers.includes("competitor_engagement") ? sources.competitorUrls : [],
+        founderUrls: triggers.includes("competitor_engagement") ? sources.founderUrls : [],
+        titles: signalAgent ? [] : searchTitles,
+        keywords: signalAgent ? [] : sourceKeywords,
         titleLimit: searchTitles.length,
         keywordLimit: sourceKeywords.length,
         sourceKey,
@@ -1418,11 +1514,37 @@ export async function runPeopleEngineForAgent(input: {
     });
   }
 
+  // Web signals come before any LinkedIn reading: they are quick, bounded,
+  // and spend none of the account's search allowance.
+  let signalHits = 0;
+  if (signalAgent && hasRunTime(deadline)) {
+    const daySlot = Math.floor(runStartedAt / 86_400_000);
+    signalHits = await collectFromIntentSignals({
+      agent: input.agent,
+      candidates,
+      searches: buildSignalSearches({
+        triggers,
+        titles: input.agent.filters.titles,
+        industries: input.agent.filters.industries,
+        locations: targetLocations,
+        keywords: sources.keywords,
+        hiringRoles: sources.hiringRoles || [],
+        daySlot,
+      }),
+      industries: input.agent.filters.industries,
+      titles: searchTitles,
+      matchTitles,
+      roleVocabulary,
+      daySlot,
+      deadline,
+    });
+  }
+
   // When company size is binding, source inside companies that LinkedIn has
   // already filtered to that exact headcount band. These candidates are added
   // first so the limited profile-view budget is spent on the strongest pool.
-  // Steal-customers agents skip this: their only pool is post engagers.
-  if (!stealOnly && companySize && hasRunTime(deadline)) {
+  // Steal-customers and signals agents skip this: it is a cold search.
+  if (!stealOnly && !signalAgent && companySize && hasRunTime(deadline)) {
     await collectFromCompanyFilteredSearch({
       agent: input.agent,
       account: input.account,
@@ -1489,7 +1611,7 @@ export async function runPeopleEngineForAgent(input: {
 
   // Fail loud when classic people search contributed nothing. That is the
   // primary geo-targeted path; silent empty runs previously hid behind post noise.
-  if (!stealOnly && !peopleSearchHits) {
+  if (!stealOnly && !signalAgent && !peopleSearchHits) {
     await logAutomationRun({
       workspaceId: input.agent.workspaceId,
       kind: "people_engine",
@@ -1902,6 +2024,7 @@ export async function runPeopleEngineForAgent(input: {
       `(${lowScoreCandidates} new leads rejected, ${knownRejected} skipped as already processed, ` +
       `${outOfRegionCandidates} out of region, ${enrichments} profile views spent` +
       `, people search hits: ${peopleSearchHits}` +
+      `${signalAgent ? `, intent signal hits: ${signalHits}` : ""}` +
       `, skipped post noise: ${skippedPostNoise}` +
       `, title filtered: ${titleFiltered}` +
       `, anonymous/unresolved: ${anonymousDropped}` +

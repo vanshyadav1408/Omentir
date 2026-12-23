@@ -1,0 +1,526 @@
+/**
+ * Intent signals: a recent public event that gives a reason to write to
+ * someone now (their company raised money, it is hiring, they started a new
+ * job, they posted about a topic, they engaged with a competitor).
+ *
+ * A signals agent keeps its ideal customer profile. It saves only people who
+ * match that profile AND carry one of the events the user ticked, so the event
+ * can be shown on the lead and used as the reason for the first message.
+ */
+
+export const INTENT_SIGNAL_TRIGGERS = [
+  "funding",
+  "hiring",
+  "new_job",
+  "topic_post",
+  "competitor_engagement",
+] as const;
+export type IntentSignalTrigger = (typeof INTENT_SIGNAL_TRIGGERS)[number];
+
+/**
+ * The triggers found by searching the open web. Competitor engagement is read
+ * from LinkedIn posts through the user's own account instead.
+ */
+export const WEB_SIGNAL_TRIGGERS = ["funding", "hiring", "new_job", "topic_post"] as const;
+export type WebSignalTrigger = (typeof WEB_SIGNAL_TRIGGERS)[number];
+
+export const INTENT_SIGNAL_LABELS: Record<IntentSignalTrigger, string> = {
+  funding: "Raised funding",
+  hiring: "Hiring",
+  new_job: "Started a new job",
+  topic_post: "Posted about a topic",
+  competitor_engagement: "Engaged with a competitor",
+};
+
+export function isWebSignalTrigger(value: unknown): value is WebSignalTrigger {
+  return (WEB_SIGNAL_TRIGGERS as readonly unknown[]).includes(value);
+}
+
+/** Known triggers only, once each, in the order the product lists them. */
+export function cleanIntentSignalTriggers(value: unknown): IntentSignalTrigger[] {
+  const given = new Set(Array.isArray(value) ? value.map((item) => String(item).trim()) : []);
+  return INTENT_SIGNAL_TRIGGERS.filter((trigger) => given.has(trigger));
+}
+
+/**
+ * The signals an agent looks for. Empty for every agent that is not a signals
+ * agent, which is what keeps older agents searching exactly as before.
+ */
+export function agentSignalTriggers(agent: {
+  mode?: string;
+  signalSources?: { triggers?: unknown } | null;
+}) {
+  if (agent.mode === "steal_customers" || agent.mode === "outreach") return [];
+  return cleanIntentSignalTriggers(agent.signalSources?.triggers);
+}
+
+/**
+ * What a classic (ICP) agent stores about signals, whoever sent it: the setup
+ * form, REST or MCP. Without ticked signals it is the keyword list every
+ * classic agent has always saved. Competitor pages are kept only while the
+ * "engaged with a competitor" signal is ticked, so a classic agent never turns
+ * into Steal Customers by carrying stray URLs.
+ */
+export function classicAgentSignalSources(input: {
+  competitorUrls?: string[];
+  founderUrls?: string[];
+  keywords?: string[];
+  triggers?: unknown;
+  hiringRoles?: string[];
+}): {
+  competitorUrls: string[];
+  founderUrls: string[];
+  keywords: string[];
+  triggers?: IntentSignalTrigger[];
+  hiringRoles?: string[];
+} {
+  const keywords = input.keywords || [];
+  const triggers = cleanIntentSignalTriggers(input.triggers);
+  if (!triggers.length) return { competitorUrls: [], founderUrls: [], keywords };
+  const watchesCompetitors = triggers.includes("competitor_engagement");
+  return {
+    competitorUrls: watchesCompetitors ? input.competitorUrls || [] : [],
+    founderUrls: watchesCompetitors ? input.founderUrls || [] : [],
+    keywords,
+    triggers,
+    hiringRoles: input.hiringRoles || [],
+  };
+}
+
+/**
+ * What a set of ticked signals still needs before an agent can run. Empty when
+ * complete. Each of these would otherwise be a signal that silently finds
+ * nobody: hiring with no roles, a topic with no words, competitors with no page.
+ */
+export function intentSignalSetupError(input: {
+  triggers: IntentSignalTrigger[];
+  hiringRoles: string[];
+  keywords: string[];
+  competitorUrls: string[];
+  founderUrls: string[];
+}) {
+  const has = (values: string[]) => values.some((value) => value.trim());
+  if (!input.triggers.length) return "Choose at least one signal.";
+  if (input.triggers.includes("hiring") && !has(input.hiringRoles)) {
+    return "Add at least one role the company is hiring for.";
+  }
+  if (input.triggers.includes("topic_post") && !has(input.keywords)) {
+    return "Add at least one topic people post about.";
+  }
+  if (
+    input.triggers.includes("competitor_engagement") &&
+    !has(input.competitorUrls) &&
+    !has(input.founderUrls)
+  ) {
+    return "Add at least one competitor page.";
+  }
+  return "";
+}
+
+export type SignalSearch = {
+  trigger: WebSignalTrigger;
+  query: string;
+  /** How far back a result may be published. */
+  days: number;
+  /** The value this search was built from (a role, a title, a topic). */
+  subject: string;
+  category?: "news";
+  includeDomains?: string[];
+};
+
+// Job boards whose posts are public pages written by the hiring company.
+export const JOB_BOARD_DOMAINS = [
+  "greenhouse.io",
+  "lever.co",
+  "ashbyhq.com",
+  "workable.com",
+  "personio.com",
+  "personio.de",
+  "recruitee.com",
+  "teamtailor.com",
+];
+
+// How far back a signal still counts. A post about a topic goes stale fastest.
+const SIGNAL_WINDOW_DAYS: Record<WebSignalTrigger, number> = {
+  funding: 14,
+  hiring: 14,
+  new_job: 14,
+  topic_post: 7,
+};
+
+// Web searches per signal per day. Funding and hiring get one because every
+// company they find costs two more searches (which company, who works there).
+const SEARCHES_PER_DAY: Record<WebSignalTrigger, number> = {
+  funding: 1,
+  hiring: 1,
+  new_job: 2,
+  topic_post: 2,
+};
+
+/** Companies followed up per funding or hiring search per day. */
+export const COMPANIES_PER_SEARCH = 4;
+/** People kept per company, so one company is not flooded with messages. */
+export const PEOPLE_PER_COMPANY = 3;
+
+function clean(values: string[] | undefined) {
+  return Array.from(new Set((values || []).map((value) => value.trim()).filter(Boolean)));
+}
+
+/** `count` values starting at `slot`, wrapping, so a long list is covered over several days. */
+function rotated<T>(values: T[], slot: number, count: number) {
+  if (!values.length) return [];
+  const start = ((slot % values.length) + values.length) % values.length;
+  return Array.from(
+    { length: Math.min(count, values.length) },
+    (_, index) => values[(start + index) % values.length],
+  );
+}
+
+/**
+ * The web searches one agent runs for a day. `daySlot` moves through long
+ * lists (titles, roles, topics) one step a day, so the same day always asks the
+ * same questions and a repeat run can reuse the stored answers.
+ */
+export function buildSignalSearches(input: {
+  triggers: IntentSignalTrigger[];
+  titles: string[];
+  industries: string[];
+  locations: string[];
+  keywords: string[];
+  hiringRoles: string[];
+  daySlot: number;
+}): SignalSearch[] {
+  const industries = clean(input.industries);
+  const where = clean(input.locations).slice(0, 3).join(", ");
+  const searches: SignalSearch[] = [];
+
+  for (const trigger of input.triggers) {
+    if (trigger === "funding") {
+      for (const industry of rotated(industries.length ? industries : ["B2B"], input.daySlot, SEARCHES_PER_DAY[trigger])) {
+        searches.push({
+          trigger,
+          query: `${industry} company raises funding round${where ? `, ${where}` : ""}`,
+          days: SIGNAL_WINDOW_DAYS.funding,
+          subject: industry,
+          category: "news",
+        });
+      }
+    }
+    if (trigger === "hiring") {
+      const industry = rotated(industries, input.daySlot, 1)[0];
+      for (const role of rotated(clean(input.hiringRoles), input.daySlot, SEARCHES_PER_DAY[trigger])) {
+        searches.push({
+          trigger,
+          query: `Hiring ${role}${industry ? ` at a ${industry} company` : ""}${where ? ` in ${where}` : ""}`,
+          days: SIGNAL_WINDOW_DAYS.hiring,
+          subject: role,
+          includeDomains: JOB_BOARD_DOMAINS,
+        });
+      }
+    }
+    if (trigger === "new_job") {
+      for (const title of rotated(clean(input.titles), input.daySlot, SEARCHES_PER_DAY[trigger])) {
+        searches.push({
+          trigger,
+          query: `I'm happy to share that I'm starting a new position as ${title}`,
+          days: SIGNAL_WINDOW_DAYS.new_job,
+          subject: title,
+          includeDomains: ["linkedin.com"],
+        });
+      }
+    }
+    if (trigger === "topic_post") {
+      for (const keyword of rotated(clean(input.keywords), input.daySlot, SEARCHES_PER_DAY[trigger])) {
+        searches.push({
+          trigger,
+          query: keyword,
+          days: SIGNAL_WINDOW_DAYS.topic_post,
+          subject: keyword,
+          includeDomains: ["linkedin.com"],
+        });
+      }
+    }
+  }
+  return searches;
+}
+
+export type SignalSearchResult = {
+  url: string;
+  title: string;
+  author: string;
+  publishedDate: string;
+  text: string;
+};
+
+/**
+ * The person who wrote a LinkedIn post result. Null for a company page's post
+ * and for anything that is not a post, because a message to "the author" of
+ * those would go to nobody or to the wrong person.
+ *
+ * Post results read: `**Name**: headline.` then `---` then the post. A company
+ * page's post has the bold name with no headline after it.
+ */
+export function linkedInPostAuthor(result: Pick<SignalSearchResult, "url" | "author" | "text">) {
+  let slug = "";
+  try {
+    const url = new URL(result.url);
+    if (!/(?:^|\.)linkedin\.com$/i.test(url.hostname)) return null;
+    slug = decodeURIComponent(url.pathname.match(/^\/posts\/([^/_]+)_/)?.[1] || "");
+  } catch {
+    return null;
+  }
+  if (!slug) return null;
+  const header = result.text.split(/\n?---\s/)[0] || "";
+  const byline = header.match(/\*\*([^*\n]+)\*\*:\s*([^\n]+)/);
+  const headline = (byline?.[2] || "").trim().replace(/\.$/, "");
+  const name = (byline?.[1] || "").trim();
+  if (!name || !headline) return null;
+  return { name, headline, linkedInUrl: `https://www.linkedin.com/in/${slug}/` };
+}
+
+/** The post itself, without the title and byline the search result puts in front. */
+export function linkedInPostBody(text: string) {
+  const parts = text.split(/\n?---\s/);
+  return (parts.length > 1 ? parts.slice(1).join(" ") : text).replace(/\s+/g, " ").trim();
+}
+
+function excerpt(text: string, max: number) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 40)).trim()}...`;
+}
+
+/** One signal found on the web, about a person or about a company. */
+export type IntentSignalEvent = {
+  trigger: WebSignalTrigger;
+  /** The fact in one line, as shown on the lead. */
+  text: string;
+  /** The person's own words, for a signal that is a post. */
+  quote: string;
+  /** Where the fact was published. */
+  url: string;
+  observedAt: string;
+  person?: SignalPerson;
+  company?: { name: string; website: string; description: string };
+};
+
+export type SignalPerson = {
+  name: string;
+  title: string;
+  linkedInUrl: string;
+  company?: string;
+  location?: string;
+};
+
+/** What the model read out of one search result. Everything else is code. */
+export type ExtractedSignal = {
+  index: number;
+  company?: string;
+  website?: string;
+  description?: string;
+  amount?: string;
+  round?: string;
+  role?: string;
+};
+
+function observedAt(result: SignalSearchResult) {
+  const time = Date.parse(result.publishedDate);
+  return Number.isFinite(time) ? new Date(time).toISOString() : "";
+}
+
+/**
+ * Turns the model's reading of the search results into events, newest first.
+ * A result is dropped when the part an event cannot do without is missing:
+ * the company for funding and hiring, a named person for posts, and the date
+ * for all of them (an undated "raised funding" may be years old).
+ */
+export function buildSignalEvents(
+  search: Pick<SignalSearch, "trigger" | "subject">,
+  results: SignalSearchResult[],
+  extracted: ExtractedSignal[],
+): IntentSignalEvent[] {
+  const events: IntentSignalEvent[] = [];
+  const seen = new Set<string>();
+  for (const item of extracted) {
+    const result = results[item.index];
+    if (!result?.url) continue;
+    const when = observedAt(result);
+    if (!when) continue;
+    const company = (item.company || "").trim();
+    const role = (item.role || "").trim();
+
+    if (search.trigger === "funding" || search.trigger === "hiring") {
+      if (!company) continue;
+      if (search.trigger === "hiring" && !role) continue;
+      const key = companyNameKey(company);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const amount = (item.amount || "").trim();
+      const round = (item.round || "").trim();
+      const raised = amount
+        ? `raised ${amount}${round ? ` in a ${round} round` : ""}`
+        : round
+          ? `raised a ${round} round`
+          : "raised new funding";
+      events.push({
+        trigger: search.trigger,
+        text: search.trigger === "funding" ? `${company} ${raised}` : `${company} is hiring: ${role}`,
+        quote: "",
+        url: result.url,
+        observedAt: when,
+        company: {
+          name: company,
+          website: (item.website || "").trim(),
+          description: (item.description || "").trim(),
+        },
+      });
+      continue;
+    }
+
+    const author = linkedInPostAuthor(result);
+    if (!author) continue;
+    if (seen.has(author.linkedInUrl)) continue;
+    seen.add(author.linkedInUrl);
+    events.push({
+      trigger: search.trigger,
+      text:
+        search.trigger === "new_job"
+          ? `Started a new role${role ? `: ${role}` : ""}${company ? ` at ${company}` : ""}`
+          : `Posted about ${search.subject}`,
+      quote: excerpt(linkedInPostBody(result.text), 280),
+      url: result.url,
+      observedAt: when,
+      person: { name: author.name, title: author.headline, linkedInUrl: author.linkedInUrl },
+    });
+  }
+  return events.sort((left, right) => right.observedAt.localeCompare(left.observedAt));
+}
+
+/**
+ * The companies to follow up today out of one search's events. Each one costs
+ * two more web searches, so a day takes COMPANIES_PER_SEARCH of them and the
+ * next day takes the next ones. The same day always picks the same companies,
+ * so repeat runs that day reuse the stored answers and cost nothing.
+ */
+export function companyEventsForDay(events: IntentSignalEvent[], daySlot: number) {
+  return rotated(
+    events.filter((event) => event.company),
+    daySlot * COMPANIES_PER_SEARCH,
+    COMPANIES_PER_SEARCH,
+  );
+}
+
+/** A company name reduced to what two spellings of it share. */
+export function companyNameKey(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/\(.*?\)/g, " ")
+    .replace(/\b(?:inc|llc|ltd|limited|gmbh|corp|corporation|co)\b\.?/g, " ")
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/**
+ * Whether two names could be one company ("Perk" and "Perk (formerly
+ * TravelPerk)"). Only a first filter: different companies share names, so the
+ * caller still has to prove which one it is.
+ */
+export function couldBeSameCompany(a: string, b: string) {
+  const left = companyNameKey(a);
+  const right = companyNameKey(b);
+  if (!left || !right) return false;
+  return left === right || left.startsWith(right) || right.startsWith(left);
+}
+
+/** `linkedin.com/in/<slug>` in the one form leads are stored in, or "". */
+export function linkedInProfileUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (!/(?:^|\.)linkedin\.com$/i.test(url.hostname)) return "";
+    const slug = url.pathname.match(/^\/in\/([^/]+)/)?.[1];
+    return slug ? `https://www.linkedin.com/in/${slug}/` : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Which saved-lead signal types count as which signal, for the Leads filter.
+ * Comments and likes are one choice: both mean "engaged with a post".
+ */
+export const LEAD_SIGNAL_FILTERS = [
+  { id: "funding", label: "Raised funding", types: ["funding"] },
+  { id: "hiring", label: "Hiring", types: ["hiring"] },
+  { id: "new_job", label: "New job", types: ["new_job"] },
+  { id: "topic_post", label: "Posted about a topic", types: ["topic_post"] },
+  { id: "engagement", label: "Engaged with a post", types: ["post_comment", "post_reaction"] },
+] as const;
+export type LeadSignalFilter = (typeof LEAD_SIGNAL_FILTERS)[number]["id"];
+
+export function leadSignalFilter(value: unknown): LeadSignalFilter | "" {
+  return LEAD_SIGNAL_FILTERS.find((filter) => filter.id === value)?.id || "";
+}
+
+/** One rule for the Leads screen, REST and MCP: does this lead carry the chosen signal? */
+export function leadHasSignal(signalType: string | undefined, filter: LeadSignalFilter | "") {
+  if (!filter) return true;
+  const types: readonly string[] = LEAD_SIGNAL_FILTERS.find((item) => item.id === filter)?.types || [];
+  return types.includes(signalType || "");
+}
+
+/** Short name of the signal a saved lead carries, or "" for a plain search hit. */
+export function leadSignalLabel(signalType: string | undefined) {
+  return LEAD_SIGNAL_FILTERS.find((filter) => (filter.types as readonly string[]).includes(signalType || ""))?.label || "";
+}
+
+const SIGNAL_FOR_DRAFTING: Record<WebSignalTrigger, string> = {
+  funding: "their company raised funding",
+  hiring: "their company is hiring",
+  new_job: "they started a new role",
+  topic_post: "they wrote a LinkedIn post on a topic the sender works on",
+};
+
+/**
+ * How long ago a signal happened, for the message writer. The first message
+ * goes out after the invite is accepted, which can be weeks after the signal
+ * was found, so the age is worked out when the message is written.
+ */
+export function signalAge(observedAt: string | undefined, now: number) {
+  const at = observedAt ? Date.parse(observedAt) : NaN;
+  if (!Number.isFinite(at)) return "";
+  // Rounded, so a post from 43 hours ago is "2 days ago", not "yesterday".
+  const days = Math.max(0, Math.round((now - at) / 86_400_000));
+  if (days === 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 14) return `${days} days ago`;
+  if (days < 60) return `about ${Math.round(days / 7)} weeks ago`;
+  return `about ${Math.round(days / 30)} months ago`;
+}
+
+/**
+ * The intent signal as the message writer sees it: what happened, when, and
+ * the person's own words when the signal was their post. Empty for leads that
+ * were not found by a web signal.
+ */
+export function intentSignalForDrafting(
+  lead: {
+    signalType?: string | null;
+    signalText?: string | null;
+    leadReason?: string | null;
+    signalObservedAt?: string | null;
+  },
+  now: number,
+) {
+  if (!isWebSignalTrigger(lead.signalType)) return "";
+  const happened = (lead.leadReason || lead.signalText || "").trim();
+  if (!happened) return "";
+  const words = (lead.signalText || "").trim();
+  const age = signalAge(lead.signalObservedAt || undefined, now);
+  return [
+    `Buying signal, the reason to write to them now: ${SIGNAL_FOR_DRAFTING[lead.signalType]}.`,
+    `What happened: ${happened}`,
+    age ? `When: ${age}` : "",
+    words && words !== happened ? `Their own words in that post: ${words}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}

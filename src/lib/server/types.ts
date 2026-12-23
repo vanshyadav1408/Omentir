@@ -1,4 +1,5 @@
 import type { AppTheme } from "@/lib/app-theme";
+import type { IntentSignalTrigger, WebSignalTrigger } from "@/lib/intent-signals";
 
 export type WorkspaceSettings = {
   dailyInviteLimit: number;
@@ -190,6 +191,11 @@ export type AgentSignalSources = {
   competitorUrls: string[];
   founderUrls: string[];
   keywords: string[];
+  // Intent signals this agent looks for. Set only on agents created as signal
+  // agents: with none, an agent searches by title and keyword as before.
+  triggers?: IntentSignalTrigger[];
+  // Roles a company must be hiring for, for the hiring signal.
+  hiringRoles?: string[];
 };
 
 export type PeopleEngineCursor = {
@@ -349,8 +355,10 @@ export type LeadPreview = Pick<
   | "company"
   | "location"
   | "fitScore"
+  | "signalType"
   | "signalText"
   | "signalUrl"
+  | "signalObservedAt"
   | "leadReason"
   | "engagementContext"
   | "sourceAgentId"
@@ -363,7 +371,9 @@ export type LeadSignalType =
   | "post_comment"
   | "post_reaction"
   | "keyword_search"
-  | "profile_search";
+  | "profile_search"
+  // Intent signals found on the web (src/lib/intent-signals.ts).
+  | WebSignalTrigger;
 
 export type LeadSignal = {
   id: string;

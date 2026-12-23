@@ -1,0 +1,169 @@
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { IntentSignalEvent } from "@/lib/intent-signals";
+
+mock.module("server-only", () => ({}));
+let picked = -1;
+let pickCalls = 0;
+let kept: Array<Record<string, unknown>> = [];
+mock.module("./ai", () => ({
+  pickSignalCompany: async () => {
+    pickCalls += 1;
+    return picked;
+  },
+  readIntentSignals: async () => kept,
+}));
+const stored = new Map<string, unknown>();
+mock.module("./data", () => ({
+  readSignalCache: async (key: string) => (stored.has(key) ? stored.get(key) : null),
+  writeSignalCache: async (key: string, value: unknown) => {
+    stored.set(key, value);
+  },
+}));
+
+const { findSignalCompanyPeople, findSignalEvents } = await import("./intent-signals");
+
+const realFetch = globalThis.fetch;
+const realKey = process.env.EXA_API_KEY;
+let answers: unknown[] = [];
+let requests: Array<Record<string, unknown>> = [];
+
+beforeEach(() => {
+  process.env.EXA_API_KEY = "test";
+  stored.clear();
+  answers = [];
+  requests = [];
+  picked = -1;
+  pickCalls = 0;
+  kept = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return Response.json({ results: answers.shift() ?? [] });
+  }) as unknown as typeof fetch;
+});
+
+afterAll(() => {
+  globalThis.fetch = realFetch;
+  if (realKey === undefined) delete process.env.EXA_API_KEY;
+  else process.env.EXA_API_KEY = realKey;
+});
+
+const ORG = "https://exa.ai/library/organization/right";
+const NAMESAKE = "https://exa.ai/library/organization/namesake";
+
+function company(id: string, name: string, url: string, description = "") {
+  return { url, title: name, entities: [{ id, type: "company", properties: { name, description } }] };
+}
+
+function person(slug: string, roles: Array<{ title: string; companyId: string; to?: string | null }>, location = "Boston") {
+  return {
+    url: `https://linkedin.com/in/${slug}`,
+    entities: [{
+      type: "person",
+      properties: {
+        name: slug,
+        location,
+        workHistory: roles.map((role) => ({
+          title: role.title,
+          dates: { to: role.to ?? null },
+          company: { id: role.companyId, name: "Aleph" },
+        })),
+      },
+    }],
+  };
+}
+
+const event: IntentSignalEvent = {
+  trigger: "hiring",
+  text: "Aleph is hiring: Sales Development Representative",
+  quote: "",
+  url: "https://jobs.example.com/aleph/1",
+  observedAt: "2026-12-10T00:00:00.000Z",
+  company: { name: "Aleph", website: "", description: "FP&A software for finance teams" },
+};
+
+describe("findSignalCompanyPeople", () => {
+  test("keeps only people working at the proven company right now", async () => {
+    // "Aleph" is also an ad company. A message about this job post to its
+    // people, or to someone who left, would be about the wrong company.
+    answers = [
+      [company(NAMESAKE, "Aleph", "https://alephholding.com", "Digital ads"), company(ORG, "Aleph", "https://getaleph.com", "FP&A platform")],
+      [
+        person("current", [{ title: "Head of Sales", companyId: ORG }]),
+        person("namesake", [{ title: "Head of Sales", companyId: NAMESAKE }]),
+        person("left", [{ title: "VP Sales", companyId: ORG, to: "2026-01-01" }]),
+        person("second-job", [{ title: "Advisor", companyId: NAMESAKE }, { title: "Founder", companyId: ORG }]),
+      ],
+    ];
+    picked = 1;
+    const people = await findSignalCompanyPeople(event, ["Head of Sales", "Founder"]);
+    expect(people).toEqual([
+      { name: "current", title: "Head of Sales", linkedInUrl: "https://www.linkedin.com/in/current/", company: "Aleph", location: "Boston" },
+      { name: "second-job", title: "Founder", linkedInUrl: "https://www.linkedin.com/in/second-job/", company: "Aleph", location: "Boston" },
+    ]);
+    expect(requests[1]).toMatchObject({ category: "people" });
+  });
+
+  test("the company's own website proves the match without asking the model", async () => {
+    answers = [[company(ORG, "Aleph", "https://www.getaleph.com/")], [person("current", [{ title: "Founder", companyId: ORG }])]];
+    const people = await findSignalCompanyPeople(
+      { ...event, company: { ...event.company!, website: "getaleph.com" } },
+      ["Founder"],
+    );
+    expect(people).toHaveLength(1);
+    expect(pickCalls).toBe(0);
+  });
+
+  test("a company that cannot be proven gets nobody, and no people search is paid for", async () => {
+    answers = [[company(NAMESAKE, "Aleph", "https://alephholding.com", "Digital ads")]];
+    picked = -1;
+    expect(await findSignalCompanyPeople(event, ["Founder"])).toEqual([]);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("a record under another name is never offered as the company", async () => {
+    answers = [[company(NAMESAKE, "Novaplan", "https://getnovaplan.com", "FP&A")]];
+    picked = 0;
+    expect(await findSignalCompanyPeople(event, ["Founder"])).toEqual([]);
+    expect(pickCalls).toBe(0);
+  });
+
+  test("a second agent asking about the same company reuses the answers", async () => {
+    answers = [[company(ORG, "Aleph", "https://getaleph.com", "FP&A")], [person("current", [{ title: "Founder", companyId: ORG }])]];
+    picked = 0;
+    await findSignalCompanyPeople(event, ["Founder"]);
+    const again = await findSignalCompanyPeople(event, ["Founder"]);
+    expect(again).toHaveLength(1);
+    expect(requests).toHaveLength(2);
+  });
+});
+
+describe("findSignalEvents", () => {
+  const search = {
+    trigger: "funding" as const,
+    query: "B2B company raises funding round",
+    days: 14,
+    subject: "B2B",
+    category: "news" as const,
+  };
+
+  test("a day's search is paid for once, however many runs ask it", async () => {
+    answers = [[{ url: "https://news.example.com/a", title: "Acme raises", publishedDate: "2026-12-15T00:00:00.000Z", text: "" }]];
+    kept = [{ index: 0, company: "Acme", amount: "$2M" }];
+    const first = await findSignalEvents(search, [], 20_000);
+    const second = await findSignalEvents(search, [], 20_000);
+    expect(first.map((item) => item.text)).toEqual(["Acme raised $2M"]);
+    expect(second).toEqual(first);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ category: "news", numResults: 10 });
+  });
+
+  test("a failed search is an error, not an empty day", async () => {
+    globalThis.fetch = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
+    await expect(findSignalEvents(search, [], 20_000)).rejects.toThrow("status 500");
+  });
+
+  test("without a search key it says so instead of finding nothing", async () => {
+    delete process.env.EXA_API_KEY;
+    await expect(findSignalEvents(search, [], 20_000)).rejects.toThrow("EXA_API_KEY");
+  });
+});

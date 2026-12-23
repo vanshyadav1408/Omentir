@@ -60,6 +60,34 @@ test("post results pair activity ids with their card text in order", () => {
   expect(items[0].text).toContain("chatbots");
 });
 
+test("post results are read from pushed page chunks, including a card keyed by its share", () => {
+  // December 2026: LinkedIn stopped shipping the page data as one list and
+  // pushes it chunk by chunk. Reading only the old list made every post search
+  // answer with nothing and no error, which emptied Steal Customers' search
+  // for competitor discussions.
+  const card = "u_cardcardcard";
+  const flight =
+    `"id":"commentsSectionAnchor-urn:li:ugcPost:7111111111111111111"}],"collectionId":"x-commentList${card}FeedType_FLAGSHIP_SEARCH"` +
+    `{"activityUrn":{"activityId":"7222222222222222222"}}},"prioritizedProfileId":null,"postSlugUrl":"https://www.linkedin.com/posts/john_it\'s-ai-ugcPost-7111111111111111111-AbCd"`;
+  // A chunk may end in the middle of a word.
+  const cut = flight.indexOf("FeedType_") + 4;
+  const push = (chunk: string) =>
+    `<script>window.__como_rehydration__.push('${chunk.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}');</script>`;
+  const html = `<div data-sdui-screen="com.linkedin.sdui.flagshipnav.search.SearchResultsContent">
+<div role="listitem" componentkey="update-card-focus${card}FeedType_FLAGSHIP_SEARCH"><a href="https://www.linkedin.com/in/john/" aria-label="John Lester 3rd+">John</a><span data-testid="expandable-text-box">AI SDRs are booking meetings.</span></div></div>
+<script id="rehydrate-data-init">window.__como_rehydration__ = [];</script>${push(flight.slice(0, cut))}${push(flight.slice(cut))}`;
+  const items = parsePostResults(html);
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({
+    id: "7222222222222222222",
+    social_id: "urn:li:activity:7222222222222222222",
+    // Likes are filed under the share, so it has to survive too.
+    thread_urn: "urn:li:ugcPost:7111111111111111111",
+    text: "AI SDRs are booking meetings.",
+    author: { name: "John Lester", profile_url: "https://www.linkedin.com/in/john/" },
+  });
+});
+
 test("copied LinkedIn URLs parse into the search they describe", () => {
   expect(parseLinkedInSearchUrl("https://www.linkedin.com/search/results/people/?keywords=founder&geoUrn=%5B%22101282230%22%5D&currentCompany=%5B%22853178%22%5D")).toEqual({
     kind: "search",

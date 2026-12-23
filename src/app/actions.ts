@@ -92,7 +92,8 @@ import { billingRenewsOnWhop } from "@/lib/account-deletion";
 import { cancelOwnPlan } from "@/lib/server/plan-cancellation";
 import { addExclusions, listExclusions, removeExclusion } from "@/lib/server/blacklist";
 import { BLOCKABLE_COUNTRIES, parseCountryExclusion, parseExclusionInput } from "@/lib/exclusions";
-import type { CampaignReplyHandling, CampaignStep, SendWindow } from "@/lib/server/types";
+import type { AgentSignalSources, CampaignReplyHandling, CampaignStep, SendWindow } from "@/lib/server/types";
+import { classicAgentSignalSources, cleanIntentSignalTriggers } from "@/lib/intent-signals";
 import { isLocalMode } from "@/lib/runtime-mode";
 import {
   productProfileIsReadyForSteal,
@@ -1187,10 +1188,31 @@ function resolveAgentModeFromForm(formData: FormData) {
   const founderUrls = listFromForm(formData, "founderUrls", []);
   const parsed = parseAgentMode(String(formData.get("mode") || ""));
   if (parsed === "outreach") return { mode: parsed, competitorUrls, founderUrls };
-  if (competitorUrls.length || founderUrls.length || parsed === "steal_customers") {
+  // A signals agent also submits competitor pages, for its "engaged with a
+  // competitor" signal. It has an ICP, so it is not Steal Customers.
+  const hasSignals = signalTriggersFromForm(formData).length > 0;
+  if (
+    parsed === "steal_customers" ||
+    (!hasSignals && (competitorUrls.length || founderUrls.length))
+  ) {
     return { mode: "steal_customers" as const, competitorUrls, founderUrls };
   }
   return { mode: parsed, competitorUrls, founderUrls };
+}
+
+function signalTriggersFromForm(formData: FormData) {
+  return cleanIntentSignalTriggers(formData.getAll("signalTriggers").map(String));
+}
+
+// What a classic (ICP) agent form says about signals.
+function signalSourcesFromForm(formData: FormData): AgentSignalSources {
+  return classicAgentSignalSources({
+    competitorUrls: listFromForm(formData, "competitorUrls", []),
+    founderUrls: listFromForm(formData, "founderUrls", []),
+    keywords: listFromForm(formData, "signalKeywords", []),
+    triggers: signalTriggersFromForm(formData),
+    hiringRoles: listFromForm(formData, "hiringRoles", []),
+  });
 }
 
 async function createAgentFromForm(
@@ -1240,11 +1262,7 @@ async function createAgentFromForm(
       locations: listFromForm(formData, "locations", []),
       keywords: listFromForm(formData, "keywords", []),
     },
-    signalSources: {
-      competitorUrls: [],
-      founderUrls: [],
-      keywords: listFromForm(formData, "signalKeywords", []),
-    },
+    signalSources: signalSourcesFromForm(formData),
     linkedInAccountId: account.id,
     targetGroupName: groupName,
   });
@@ -1362,11 +1380,7 @@ async function updateAgentFromForm(
       locations: listFromForm(formData, "locations", []),
       keywords: listFromForm(formData, "keywords", []),
     },
-    signalSources: {
-      competitorUrls: [],
-      founderUrls: [],
-      keywords: listFromForm(formData, "signalKeywords", []),
-    },
+    signalSources: signalSourcesFromForm(formData),
     linkedInAccountId: account.id,
     targetGroupName: groupName,
   });
@@ -1520,11 +1534,7 @@ async function createAgentAndDiscoverLeadsActionImpl(formData: FormData) {
       locations: listFromForm(formData, "locations", []),
       keywords: listFromForm(formData, "keywords", []),
     },
-    signalSources: {
-      competitorUrls: [] as string[],
-      founderUrls: [] as string[],
-      keywords: listFromForm(formData, "signalKeywords", []),
-    },
+    signalSources: signalSourcesFromForm(formData),
     linkedInAccountId: account.id,
     targetGroupName: groupName,
     // This action is only reached from the leads-only branch of the setup form

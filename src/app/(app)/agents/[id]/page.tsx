@@ -31,6 +31,7 @@ import {
   leadStage,
 } from "@/lib/outreach-stage";
 import { formatZonedDate } from "@/lib/time-zone";
+import { agentSignalTriggers, INTENT_SIGNAL_LABELS } from "@/lib/intent-signals";
 import { buildAbResults, type AbResults } from "@/lib/ab-test-stats";
 import { nextQueuedAction, sendKind } from "@/lib/agent-next-send";
 import { stepHasVariant } from "@/lib/server/outreach-rules";
@@ -382,6 +383,11 @@ function LeadFinding({ agent, timezone }: { agent: Agent; timezone?: string }) {
     { label: "Industries", items: filters?.industries ?? [] },
     { label: "Locations", items: filters?.locations ?? [] },
     { label: "Keywords", items: filters?.keywords ?? [] },
+    {
+      label: "Intent signals",
+      items: agentSignalTriggers(agent).map((trigger) => INTENT_SIGNAL_LABELS[trigger]),
+    },
+    { label: "Hiring for", items: signalSources?.hiringRoles ?? [] },
     { label: "Words in their posts", items: signalSources?.keywords ?? [] },
     { label: "Competitor pages", items: (signalSources?.competitorUrls ?? []).map(shortUrl) },
     { label: "Founder pages", items: (signalSources?.founderUrls ?? []).map(shortUrl) },

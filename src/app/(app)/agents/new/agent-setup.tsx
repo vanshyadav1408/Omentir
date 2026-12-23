@@ -10,9 +10,14 @@ import LogoMark from "@/app/logo-mark";
 import AiLoadingOverlay from "@/app/ai-loading-overlay";
 import MobileHeaderPortal from "@/app/mobile-header-portal";
 import { SelectField, type SelectOption } from "@/app/ui/select";
-import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
 import { TextAreaField, TextField } from "@/app/ui/text-field";
 import { linkedInSource, mergeCompetitors, type CompetitorPage } from "@/lib/competitor-pages";
+import {
+  INTENT_SIGNAL_LABELS,
+  INTENT_SIGNAL_TRIGGERS,
+  intentSignalSetupError,
+  type IntentSignalTrigger,
+} from "@/lib/intent-signals";
 import { normalizeSchedulingLink } from "@/lib/scheduling-link";
 import {
   LINKEDIN_CSV_MAX_BYTES,
@@ -125,9 +130,9 @@ type AgentSetupProps = {
   // Steal customers: scan competitor post comments and AI-outreach those people
   // with post+comment context. No manual message templates.
   stealCustomers?: boolean;
-  // Workspace IANA timezone, shown next to the send-window picker so the user
-  // knows whose 9am they are choosing.
-  timezone?: string;
+  // Intent signals: keeps the ICP, but only saves people who carry one of the
+  // signals ticked on the Signals step (funding, hiring, a new job and so on).
+  intentSignals?: boolean;
 };
 
 // Name plus the hours it means, nothing else: three cards each carrying a third
@@ -144,7 +149,7 @@ const SEND_WINDOW_OPTIONS: SelectOption[] = [
   { value: "always", label: "Around the clock · 24/7" },
 ];
 
-type StepKey = "icp" | "competitors" | "leads" | "campaign" | "review";
+type StepKey = "icp" | "signals" | "competitors" | "leads" | "campaign" | "review";
 type SeqKind = "connect" | "message" | "follow";
 
 type SeqAction = {
@@ -527,12 +532,6 @@ function CompanyInfoCard({
             >
               Company Information
             </span>
-            <span
-              style={{ fontFamily: "var(--font-varta)" }}
-              className="rounded-full bg-[#fff5f6] px-2 py-0.5 text-[11px] font-semibold text-[#e85e6b]"
-            >
-              Account-level
-            </span>
           </div>
           <p className="mt-1 truncate text-[13px] font-medium leading-5 text-zinc-700">
             {summary}
@@ -802,11 +801,15 @@ export default function AgentSetup({
   leadsOnly = false,
   outreachOnly = false,
   stealCustomers: stealCustomersProp = false,
-  timezone = "",
+  intentSignals = false,
 }: AgentSetupProps) {
   const isEditing = Boolean(initialAgent);
   const stealCustomers =
     stealCustomersProp || initialAgent?.mode === "steal_customers";
+  const signalsAgent =
+    !stealCustomers &&
+    !outreachOnly &&
+    (intentSignals || Boolean(initialAgent?.signalSources?.triggers?.length));
   const router = useRouter();
   const { showAgentStarted, showError, showSuccess } = useToast();
   const agentStartedKind: AgentStartedKind = outreachOnly
@@ -826,10 +829,6 @@ export default function AgentSetup({
         : leadsOnly
           ? "Leads agent"
           : "Your agent");
-  // Workspaces that have never saved a zone still get a real name here, from
-  // the same detection the rest of the app formats its times with.
-  const workspaceTimeZone = useWorkspaceTimeZone();
-  const sendWindowTimeZone = timezone || workspaceTimeZone;
   const [step, setStep] = useState<StepKey>(
     outreachOnly ? "leads" : stealCustomers ? "competitors" : "icp",
   );
@@ -942,6 +941,13 @@ export default function AgentSetup({
   const [locations, setLocations] = useState<string[]>(initialAgent?.filters.locations ?? []);
   const [keywords, setKeywords] = useState<string[]>(initialAgent?.filters.keywords ?? []);
   const [signalKeywords, setSignalKeywords] = useState<string[]>(initialAgent?.signalSources?.keywords ?? []);
+  // Funding and a new job need nothing beyond the ICP, so a new signals agent
+  // starts with those two ticked.
+  const [signalTriggers, setSignalTriggers] = useState<IntentSignalTrigger[]>(
+    initialAgent?.signalSources?.triggers ?? (signalsAgent ? ["funding", "new_job"] : []),
+  );
+  const [hiringRoles, setHiringRoles] = useState<string[]>(initialAgent?.signalSources?.hiringRoles ?? []);
+  const watchesCompetitors = signalsAgent && signalTriggers.includes("competitor_engagement");
   const [competitorUrls, setCompetitorUrls] = useState<string[]>(initialAgent?.signalSources?.competitorUrls || []);
   const [founderUrls, setFounderUrls] = useState<string[]>(initialAgent?.signalSources?.founderUrls || []);
   // Everything the competitors step lists. What is ticked lives in
@@ -1044,6 +1050,19 @@ export default function AgentSetup({
         ["review", "4", "Review", "Launch your agent"],
       ] as const;
     }
+    if (signalsAgent) {
+      const list: Array<[StepKey, string, string]> = [
+        ["icp", "ICP", "Define your ideal customer profile"],
+        ["signals", "Signals", "Choose your intent signals"],
+        ...(watchesCompetitors
+          ? [["competitors", "Competitors", "Whose posts to watch"] as [StepKey, string, string]]
+          : []),
+        ["leads", "Leads", "Set filters & scoring"],
+        ["campaign", "Outreach", "Message & sequence"],
+        ["review", "Review", "Launch your agent"],
+      ];
+      return list.map(([key, label, hint], index) => [key, String(index + 1), label, hint] as const);
+    }
     if (leadsOnly) {
       return [
         ["icp", "1", "ICP", "Define your ideal customer profile"],
@@ -1056,7 +1075,7 @@ export default function AgentSetup({
       ["campaign", "3", "Outreach", "Message & sequence"],
       ["review", "4", "Review", "Launch your agent"],
     ] as const;
-  }, [leadsOnly, outreachOnly, stealCustomers]);
+  }, [leadsOnly, outreachOnly, signalsAgent, stealCustomers, watchesCompetitors]);
 
   // The step whose Continue button launches the agent instead of advancing.
   const finalStep: StepKey = leadsOnly ? "leads" : "review";
@@ -1094,17 +1113,34 @@ export default function AgentSetup({
   const setupCompetitorsComplete =
     competitorUrls.length > 0 || founderUrls.length > 0;
 
+  // What the ticked signals still need. Competitors are picked on their own
+  // step, so the Signals step itself does not ask for them.
+  const signalsProblem = (withCompetitors: boolean) =>
+    signalsAgent
+      ? intentSignalSetupError({
+          triggers: signalTriggers,
+          hiringRoles,
+          keywords: signalKeywords,
+          competitorUrls: withCompetitors ? competitorUrls : ["chosen on the next step"],
+          founderUrls,
+        })
+      : "";
+
   function previousStep(value: StepKey): StepKey {
     if (outreachOnly && value === "campaign") return "leads";
     if (value === "review") return "campaign";
     if (value === "campaign") return "leads";
-    if (value === "leads") return stealCustomers ? "competitors" : "icp";
+    if (value === "leads") {
+      if (stealCustomers || watchesCompetitors) return "competitors";
+      return signalsAgent ? "signals" : "icp";
+    }
     // Steal customers starts at competitors; there is no ICP step.
-    if (value === "competitors") return "competitors";
+    if (value === "competitors") return stealCustomers ? "competitors" : "signals";
     return "icp";
   }
   function nextStep(value: StepKey): StepKey {
-    if (value === "icp") return "leads";
+    if (value === "icp") return signalsAgent ? "signals" : "leads";
+    if (value === "signals") return watchesCompetitors ? "competitors" : "leads";
     if (value === "competitors") return "leads";
     if (value === "leads") return "campaign";
     return "review";
@@ -1119,6 +1155,10 @@ export default function AgentSetup({
       }
       if (step === "competitors" && !setupCompetitorsComplete) {
         setSetupStepError("Select at least one competitor to continue.");
+        return;
+      }
+      if (step === "signals" && signalsProblem(false)) {
+        setSetupStepError(signalsProblem(false));
         return;
       }
       setSetupStepError("");
@@ -1150,6 +1190,12 @@ export default function AgentSetup({
         if (stealCustomers && !setupCompetitorsComplete) {
           setDiscoveryError("Select at least one competitor before continuing.");
           setStep("competitors");
+          return;
+        }
+        // Step headers allow jumping past the Signals step too.
+        if (signalsProblem(true)) {
+          setSetupStepError(signalsProblem(true));
+          setStep(signalsProblem(false) ? "signals" : "competitors");
           return;
         }
         // Full outreach setup is only persisted from the final Launch action.
@@ -1250,6 +1296,11 @@ export default function AgentSetup({
     if (stealCustomers && !setupCompetitorsComplete) {
       setSubmitError("Select at least one competitor before launching.");
       setStep("competitors");
+      return;
+    }
+    if (signalsProblem(true)) {
+      setSetupStepError(signalsProblem(true));
+      setStep(signalsProblem(false) ? "signals" : "competitors");
       return;
     }
     if (
@@ -1366,6 +1417,20 @@ export default function AgentSetup({
   });
   useEffect(() => findCompetitorsOnOpen(), []);
 
+  function toggleSignal(trigger: IntentSignalTrigger) {
+    setSetupStepError("");
+    const on = signalTriggers.includes(trigger);
+    setSignalTriggers((current) =>
+      on ? current.filter((item) => item !== trigger) : [...current, trigger],
+    );
+    // Start looking for competitors as soon as that signal is ticked, so the
+    // next step opens with pages to pick from.
+    if (!on && trigger === "competitor_engagement" && !competitors.length && !suggesting) {
+      setSuggesting(true);
+      void loadCompetitors();
+    }
+  }
+
   function toggleCompetitor(url: string) {
     setSetupStepError("");
     const isPerson = founderUrls.includes(url) || linkedInSource(url)?.kind === "profile";
@@ -1392,6 +1457,10 @@ export default function AgentSetup({
           setCompetitorUrls(draft.competitorUrls);
           setFounderUrls(draft.founderUrls);
           setOutreachMode("automatic");
+        } else if (signalsAgent) {
+          // A signals agent keeps AI outreach: only the AI can open with the
+          // signal, a fixed template cannot. Its topics and competitors are
+          // chosen on the Signals step and are left alone here.
         } else {
           setSignalKeywords(
             draft.signalKeywords.length ? draft.signalKeywords : initialSignalKeywords,
@@ -1480,6 +1549,7 @@ export default function AgentSetup({
         </div>
       );
 
+    if (step === "signals") return renderSignalsStep();
     if (step === "competitors")
       return (
         <CompetitorPicker
@@ -1488,6 +1558,7 @@ export default function AgentSetup({
           loading={suggesting}
           lookupError={suggestError}
           stepError={setupStepError}
+          showHint={stealCustomers}
           onToggle={toggleCompetitor}
           onAdd={(item) => {
             setCompetitors((current) => [...current, item]);
@@ -1637,7 +1708,7 @@ export default function AgentSetup({
               moment it is created and keeps that time daily. Existing agents
               stay on the hour they were given, so this promise is only true
               for new ones. */}
-          {!outreachOnly && !isEditing ? (
+          {!outreachOnly && !isEditing && !signalsAgent ? (
             <p className="text-[13px] leading-5 text-zinc-600">
               Starts finding leads right away, then daily at the same time.
             </p>
@@ -1650,6 +1721,89 @@ export default function AgentSetup({
 
     if (step === "campaign") return renderCampaignStep();
     return renderReviewStep();
+  }
+
+  function renderSignalsStep() {
+    return (
+      <div className="flex flex-col gap-6">
+        <div>
+          <h2
+            style={{ fontFamily: "var(--font-varta)" }}
+            className="text-[20px] font-semibold tracking-tight text-zinc-950"
+          >
+            Choose your intent signals
+          </h2>
+          {setupStepError ? (
+            <p role="alert" className="mt-2 text-[12px] font-light text-red-600">{setupStepError}</p>
+          ) : null}
+        </div>
+        <div className="grid gap-3">
+          {INTENT_SIGNAL_TRIGGERS.map((trigger) => {
+            const on = signalTriggers.includes(trigger);
+            return (
+              <div key={trigger} className="rounded-md border border-zinc-200 bg-white">
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleSignal(trigger)}
+                  className="flex w-full items-center gap-3 rounded-md p-4 text-left transition hover:bg-zinc-50"
+                >
+                  <span
+                    className={
+                      "grid h-5 w-5 shrink-0 place-items-center rounded-md transition " +
+                      (on ? "bg-[#ffe8ea] text-[#e85e6b]" : "border border-zinc-300 bg-white")
+                    }
+                  >
+                    {on ? (
+                      <svg
+                        className="h-3 w-3"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    ) : null}
+                  </span>
+                  <span
+                    style={{ fontFamily: "var(--font-varta)" }}
+                    className="text-[14px] font-semibold leading-5 text-zinc-950"
+                  >
+                    {INTENT_SIGNAL_LABELS[trigger]}
+                  </span>
+                </button>
+                {on && trigger === "hiring" ? (
+                  <div className="border-t border-zinc-100 p-4">
+                    <MultiValueField
+                      label="Roles they are hiring for"
+                      name="hiringRoles"
+                      values={hiringRoles}
+                      setValues={setHiringRoles}
+                      placeholder="e.g. Sales Development Representative"
+                      suggestions={TITLE_SUGGESTIONS}
+                    />
+                  </div>
+                ) : null}
+                {on && trigger === "topic_post" ? (
+                  <div className="border-t border-zinc-100 p-4">
+                    <MultiValueField
+                      label="Topics"
+                      name="signalKeywords"
+                      values={signalKeywords}
+                      setValues={setSignalKeywords}
+                      placeholder="e.g. cold outreach"
+                    />
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
   }
 
   function renderReviewStep() {
@@ -1766,6 +1920,12 @@ export default function AgentSetup({
                 <span className="font-semibold text-zinc-900">Company size: </span>
                 {keywords.length ? keywords.join(", ") : "-"}
               </p>
+              {signalsAgent ? (
+                <p>
+                  <span className="font-semibold text-zinc-900">Signals: </span>
+                  {signalTriggers.map((trigger) => INTENT_SIGNAL_LABELS[trigger]).join(", ") || "-"}
+                </p>
+              ) : null}
               <p className="text-[13px] font-medium text-zinc-600">Match level: High precision</p>
             </div>
           </div>
@@ -1845,14 +2005,11 @@ export default function AgentSetup({
           >
             When should outreach go out?
           </div>
-          <p className="mt-1 text-[13px] font-medium text-zinc-700">
-            In each lead&apos;s own time zone{sendWindowTimeZone ? `, or ${sendWindowTimeZone} if unknown` : ""}.
-          </p>
           {/* A dropdown, not three cards: one field at the same height as every
               other control on this step, and the choice stays legible when
               closed because the hours travel with the name. */}
           <SelectField
-            label="Send window"
+            label="Send window (lead's time zone)"
             className="mt-3"
             options={SEND_WINDOW_OPTIONS}
             value={sendWindow}
@@ -1877,9 +2034,6 @@ export default function AgentSetup({
             <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">
               Also send from
             </div>
-            <p className="mt-1 text-[13px] font-medium text-zinc-700">
-              New leads are split across these accounts. Each keeps its own daily limits.
-            </p>
             <div className="mt-3 grid gap-2">
               {linkedInAccounts
                 .filter((account) => account.id !== linkedInAccountId)
@@ -1939,11 +2093,7 @@ export default function AgentSetup({
               </div>
             </button>
           </div>
-        ) : (
-          <div className="rounded-md border border-[#f6c6d3] bg-[#fff5f6] px-4 py-3.5 text-[13px] font-medium text-[#ba3871]">
-            AI writes every message from the lead&apos;s profile and their comment.
-          </div>
-        )}
+        ) : null}
 
         {!stealCustomers && outreachMode === "manual" ? (
           renderOutreachSequence()
@@ -2027,11 +2177,13 @@ export default function AgentSetup({
                 <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">
                   Add an AI-written note to each invite
                 </div>
-                <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
-                  {writingRulesEnabled && aiActions.some((item) => item.requireNote) && aiConnectionNote
-                    ? "Invites wait when you run out of LinkedIn notes."
-                    : "When you run out of LinkedIn notes, invites go out without one."}
-                </div>
+                {/* The one case that stalls the agent: a rule demands a note
+                    and LinkedIn has none left to give. */}
+                {writingRulesEnabled && aiActions.some((item) => item.requireNote) && aiConnectionNote ? (
+                  <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
+                    Invites wait when you run out of LinkedIn notes.
+                  </div>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -2061,17 +2213,14 @@ export default function AgentSetup({
                 {
                   id: "handoff",
                   title: "Stop after the first reply",
-                  desc: "You take over once they reply.",
                 },
                 {
                   id: "ai_until_interest",
                   title: "Continue until interest",
-                  desc: "AI answers until they show interest, then you take over.",
                 },
                 {
                   id: "ai_until_booked",
                   title: "Continue until booked",
-                  desc: "AI answers, shares your booking link and stops once a meeting is confirmed.",
                   recommended: true,
                 },
               ] as const
@@ -2109,9 +2258,6 @@ export default function AgentSetup({
                         <span className="recommended-badge">Recommended</span>
                       ) : null}
                     </span>
-                    <span className="mt-0.5 block text-[13px] font-medium text-zinc-700">
-                      {option.desc}
-                    </span>
                   </span>
                 </button>
               );
@@ -2126,11 +2272,6 @@ export default function AgentSetup({
               value={bookingLink}
               onChange={(event) => setBookingLink(event.target.value)}
               placeholder="https://cal.com/your-name/intro"
-              supportingText={
-                profile?.schedulingLink
-                  ? "From Workspace. Changes here apply only to this agent."
-                  : "Save it in Workspace to use it for every agent."
-              }
               required={!normalizeSchedulingLink(profile?.schedulingLink || "")}
             />
           </div>
@@ -2147,9 +2288,9 @@ export default function AgentSetup({
           <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             {(
               [
-                { id: "professional", title: "Professional", desc: "Formal, polished" },
-                { id: "conversational", title: "Conversational", desc: "Friendly, casual" },
-                { id: "direct", title: "Direct", desc: "Bold, confident" },
+                { id: "professional", title: "Professional" },
+                { id: "conversational", title: "Conversational" },
+                { id: "direct", title: "Direct" },
               ] as const
             ).map((option) => {
               const active = messageTone === option.id;
@@ -2171,7 +2312,6 @@ export default function AgentSetup({
                   >
                     {option.title}
                   </div>
-                  <div className="mt-1 text-[13px] font-medium text-zinc-700">{option.desc}</div>
                 </button>
               );
             })}
@@ -2543,7 +2683,6 @@ export default function AgentSetup({
               </span>
               <div>
                 <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">Add a step</div>
-                <div className="text-[12px] font-medium text-zinc-700">Message, invitation, profile visit...</div>
               </div>
             </button>
           </div>
@@ -2555,9 +2694,6 @@ export default function AgentSetup({
           </div>
           <p className="mt-2 text-[14px] font-semibold text-zinc-950">
             Stop after the first reply
-          </p>
-          <p className="mt-1 text-[13px] font-medium text-zinc-700">
-            You take over once they reply.
           </p>
         </div>
 
@@ -2679,7 +2815,6 @@ export default function AgentSetup({
                         <div className="flex items-center justify-between gap-3">
                           <div>
                             <div style={{ fontFamily: "var(--font-varta)" }} className="text-[14px] font-semibold text-zinc-950">A/B test this message</div>
-                            <div className="text-[12px] font-medium text-zinc-700">Half your leads get each version.</div>
                           </div>
                           <button
                             type="button"
@@ -2853,12 +2988,22 @@ export default function AgentSetup({
             <input key={`signal-${value}`} type="hidden" name="signalKeywords" value={value} />
           ))
         : null}
-      {stealCustomers
+      {signalsAgent
+        ? signalTriggers.map((value) => (
+            <input key={`trigger-${value}`} type="hidden" name="signalTriggers" value={value} />
+          ))
+        : null}
+      {signalsAgent
+        ? hiringRoles.map((value) => (
+            <input key={`hiring-${value}`} type="hidden" name="hiringRoles" value={value} />
+          ))
+        : null}
+      {stealCustomers || watchesCompetitors
         ? competitorUrls.map((value) => (
             <input key={`competitor-${value}`} type="hidden" name="competitorUrls" value={value} />
           ))
         : null}
-      {stealCustomers
+      {stealCustomers || watchesCompetitors
         ? founderUrls.map((value) => (
             <input key={`founder-${value}`} type="hidden" name="founderUrls" value={value} />
           ))
@@ -3067,7 +3212,13 @@ export default function AgentSetup({
                 </span>
               </button>
               {index < steps.length - 1 ? (
-                <span className="relative hidden h-[3px] w-4 shrink-0 overflow-hidden rounded-full bg-zinc-200 sm:block lg:w-16">
+                <span
+                  className={
+                    "relative hidden h-[3px] w-4 shrink-0 overflow-hidden rounded-full bg-zinc-200 sm:block " +
+                    // Five or six steps only fit on one row with shorter connectors.
+                    (steps.length > 4 ? "lg:w-6" : "lg:w-16")
+                  }
+                >
                   <span
                     className={
                       "absolute inset-y-0 left-0 rounded-full bg-[#ba3871] transition-[width] duration-700 ease-out " +

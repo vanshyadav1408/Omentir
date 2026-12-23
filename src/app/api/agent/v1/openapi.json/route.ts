@@ -46,7 +46,19 @@ const signalSources = {
     keywords: {
       type: "array",
       items: { type: "string" },
-      description: "Buying-signal keywords for classic discovery modes only (ignored for steal_customers).",
+      description:
+        "Classic discovery modes only (ignored for steal_customers): words in people's posts, and the topics for the topic_post signal.",
+    },
+    triggers: {
+      type: "array",
+      items: { type: "string", enum: ["funding", "hiring", "new_job", "topic_post", "competitor_engagement"] },
+      description:
+        "Intent signals for a classic agent. With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on or liked a competitor's post, needs competitorUrls). Omit for a normal title search.",
+    },
+    hiringRoles: {
+      type: "array",
+      items: { type: "string" },
+      description: "Roles the company is hiring for. Required with the hiring signal.",
     },
   },
 } as const;
@@ -581,6 +593,7 @@ export async function GET() {
             { name: "query", in: "query", required: false, schema: { type: "string", maxLength: 200 } },
             { name: "minFitScore", in: "query", required: false, schema: { type: "number", minimum: 0, maximum: 100 } },
             { name: "outreachStatus", in: "query", required: false, schema: { type: "string", enum: ["new", "invited", "connected", "messaged", "replied", "declined", "stopped"] } },
+            { name: "signal", in: "query", required: false, description: "Only leads found by this intent signal. engagement means they commented on or liked a watched post.", schema: { type: "string", enum: ["funding", "hiring", "new_job", "topic_post", "engagement"] } },
             { name: "sortBy", in: "query", required: false, schema: { type: "string", enum: ["fit_score_desc", "fit_score_asc", "newest", "oldest"], default: "fit_score_desc" } },
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 100 } },
             { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
