@@ -1,41 +1,10 @@
 import { auth } from "@/lib/server/auth";
 import { NextResponse } from "next/server";
-import {
-  findLeadForWorkspace,
-  listLinkedInAccounts,
-} from "@/lib/server/data";
+import { listLinkedInAccounts } from "@/lib/server/data";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
-import {
-  findLinkedInChatWithAttendee,
-  linkedInChatBelongsToAccount,
-  listLinkedInChatMessagesPage,
-} from "@/lib/server/linkedin";
-
-// A stored conversation older than the inbox page has no chat id on the client.
-// Find the lead's live chat on one of the workspace's accounts so Messages
-// shows LinkedIn's thread, not Omentir's partial copy of it.
-async function findLeadChat(workspaceId: string, leadId: string) {
-  const lead = await findLeadForWorkspace({ workspaceId, leadId });
-  const providerProfileId = lead?.providerProfileId?.trim();
-  if (!providerProfileId) return null;
-  for (const account of await listLinkedInAccounts(workspaceId)) {
-    try {
-      const chatId = await findLinkedInChatWithAttendee({
-        accountId: account.accountId,
-        providerProfileId,
-      });
-      if (chatId) return { chatId, accountId: account.accountId };
-    } catch (error) {
-      // A dead account should not hide a chat that lives on another one.
-      console.error(
-        `[linkedin-chat-messages] chat lookup failed on ${account.accountId}:`,
-        error instanceof Error ? error.message : error,
-      );
-    }
-  }
-  return null;
-}
+import { linkedInChatBelongsToAccount, listLinkedInChatMessagesPage } from "@/lib/server/linkedin";
+import { findLeadChat } from "@/lib/server/workspace-actions";
 
 export async function GET(request: Request) {
   const { userId } = await auth();

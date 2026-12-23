@@ -2730,6 +2730,7 @@ export async function setOutreachPolicyForGroup(
       | "writingInstructions"
       | "writingRulesEnabled"
       | "replyWritingRules"
+      | "skipExistingConnections"
     >
   >,
 ) {

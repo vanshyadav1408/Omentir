@@ -56,19 +56,19 @@ You need an [Omentir](https://omentir.com) workspace with LinkedIn connected and
 | --- | --- |
 | Workspace | Read setup status, send allowance, and the product profile. Analyze a website into Workspace |
 | Agents | Draft, list, create, pause, resume, or delete lead finders, Steal Customers, and outreach-only CSV agents. Custom sequences, tone, and campaign goal |
-| Leads | List and export scored people, including comment-level context on Steal Customers leads. Import a LinkedIn CSV |
-| Outreach | Inspect the planned send queue. Send a due action now. Stop one lead. Delete an unused group |
+| Leads | List and export scored people, including comment-level context on Steal Customers leads. Import a LinkedIn CSV or a LinkedIn people search. Delete an unused group |
+| Outreach | Inspect the planned send queue. Rewrite a queued message. Send a due action now. Stop one lead, or turn all outreach off. Block people, companies, or countries |
 | Replies | List captured threads and the live inbox. Reply with text or attachments. Mark follow-up done |
-| Workspaces | List the owner's workspaces. Rebind this token to another one they already created |
+| Workspaces | List, create, switch, or delete the owner's workspaces. Invite or remove teammates |
 
-They cannot create an Omentir account, change billing, connect LinkedIn, create or delete a workspace, or mint API keys. LinkedIn stays on the account already connected in Omentir.
+They cannot create an Omentir account, change billing, connect LinkedIn, or mint API keys. LinkedIn stays on the account already connected in Omentir.
 
 ## What this plugin runs and sends
 
 - It runs nothing on your computer. It has no hooks, scripts, or local servers.
 - It adds one remote MCP server, `https://omentir.com/api/agent/v1/mcp`, and one skill, `linkedin-outreach`, that tells Claude which Omentir tools to call and in what order.
 - Tool calls go only to omentir.com over HTTPS, signed with the OAuth token you approved. Omentir then acts on the LinkedIn account you already connected in Omentir: it reads leads and inbox threads, and sends invites or messages only through tools that write.
-- Read tools (lists, stats, lead details, inbox) never change anything. Write tools (create, reply, send now, pause, delete) change your workspace or message people on LinkedIn. They are marked as writes, so Claude asks for your approval first by default.
+- Read tools (lists, stats, lead details, inbox) never change anything. Write tools (create, invite, reply, send now, pause, delete) change your workspace or message people on LinkedIn. They are marked as writes, so Claude asks for your approval first by default.
 
 ## Privacy
 

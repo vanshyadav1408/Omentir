@@ -1,0 +1,250 @@
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { NextRequest } from "next/server";
+import type { Campaign } from "./types";
+
+// What the agent API must refuse, and what must match the screens. Data access
+// is mocked; the routes, payload checks and dispatch are the real ones.
+
+mock.module("server-only", () => ({}));
+const workspace = { id: "ws", ownerId: "owner", name: "Acme" };
+mock.module("./agent-api", () => ({
+  requireAgentApiContext: async () => ({ ok: true, context: { workspace, tokenId: "key-1" } }),
+  readAgentApiJsonBody: async (request: NextRequest) => ({ ok: true, body: await request.json() }),
+}));
+const captured: { parameters?: unknown; response?: unknown }[] = [];
+const analytics = await import("../posthog-mcp");
+mock.module("../posthog-mcp", () => ({
+  ...analytics,
+  getPostHogMcp: () => ({ captureToolCall: (event: (typeof captured)[number]) => captured.push(event) }),
+  flushPostHogMcp: async () => {},
+  advertisedMcpTools: (tools: unknown) => tools,
+  prepareIncomingToolCall: (_name: string, args: unknown) => ({ dispatchArgs: args }),
+}));
+
+const calls: [string, ...unknown[]][] = [];
+const record = (name: string) => (...args: unknown[]) => {
+  calls.push([name, ...args]);
+};
+let workspaces: { id: string; ownerId: string; name: string }[];
+let campaigns: Campaign[];
+let agent: Record<string, unknown>;
+const accounts = [
+  { id: "acc-1", accountId: "li-1", status: "connected" },
+  { id: "acc-2", accountId: "li-2", status: "connected" },
+];
+const keys = [
+  { id: "key-1", label: "Claude", tokenHash: "secret-hash", tokenPrefix: "om_1", createdAt: "2026-12-01T00:00:00.000Z" },
+  { id: "key-2", label: "Cursor", tokenHash: "secret-hash", tokenPrefix: "om_2", createdAt: "2026-12-02T00:00:00.000Z" },
+];
+
+const data = await import("./data");
+mock.module("./data", () => ({
+  ...data,
+  setOutreachPolicyForGroup: async () => 1,
+  findOwnedWorkspace: async (_owner: string, id: string) => workspaces.find((item) => item.id === id) ?? null,
+  listWorkspacesForOwner: async () => workspaces,
+  listAgentApiKeys: async () => keys,
+  revokeAgentApiKey: async (_ws: string, id: string) => record("revoke")(id),
+  listLinkedInAccounts: async () => accounts,
+  getLinkedInAccountForWorkspace: async (_ws: string, id?: string) =>
+    id ? (accounts.find((account) => account.id === id) ?? null) : accounts[0],
+  getProductProfile: async () => ({ description: "Hotels" }),
+  getAgent: async () => agent,
+  createAgent: async () => agent,
+  updateAgent: async () => {
+    record("updateAgent")();
+    return agent;
+  },
+  listAgents: async () => [agent],
+  listCampaigns: async () => campaigns,
+  createCampaign: async (_ws: string, campaign: Campaign) => {
+    campaigns.push(campaign);
+    return campaign;
+  },
+  updateCampaign: async (_ws: string, id: string, patch: unknown) => record("updateCampaign")(id, patch),
+  enrollGroupInCampaign: async () => {},
+  setAgentLeadsOnly: async (_ws: string, _id: string, on: boolean) => {
+    record("leadsOnly")(on);
+    return { ...agent, leadsOnly: on };
+  },
+  updateWorkspaceSettings: async (_ws: string, patch: unknown) => {
+    record("settings")(patch);
+    return patch;
+  },
+  updateOwnerAppTheme: async (owner: string, theme: string) => record("theme")(owner, theme),
+}));
+const blacklist = await import("./blacklist");
+mock.module("./blacklist", () => ({
+  ...blacklist,
+  addExclusions: async (_ws: string, entries: unknown[]) => {
+    record("block")(entries);
+    return { added: entries.length };
+  },
+  removeExclusion: async () => false,
+}));
+const actions = await import("./workspace-actions");
+mock.module("./workspace-actions", () => ({
+  ...actions,
+  deleteWorkspaceAndTeam: async (_owner: string, id: string) => record("deleteWorkspace")(id),
+}));
+const linkedin = await import("./linkedin");
+let file: Uint8Array;
+mock.module("./linkedin", () => ({
+  ...linkedin,
+  linkedInMessageAccountId: async (id: string) => (id === "mine" ? "li-1" : "someone-else"),
+  fetchLinkedInMessageAttachment: async () =>
+    new Response(file as BodyInit, { headers: { "content-type": "text/html" } }),
+}));
+afterAll(() => mock.restore());
+
+const mcp = await import("../../app/api/agent/v1/mcp/route");
+const spec = await import("../../app/api/agent/v1/openapi.json/route");
+const attachment = await import("../../app/api/agent/v1/inbox/attachment/route");
+const { agentMcpTools } = await import("../agent-tools");
+
+beforeEach(() => {
+  calls.length = 0;
+  captured.length = 0;
+  campaigns = [];
+  workspaces = [workspace, { id: "ws-2", ownerId: "owner", name: "Beta" }];
+  agent = { id: "a", targetGroupId: "group", mode: "signals", linkedInAccountId: "acc-1" };
+  file = new Uint8Array([1, 2, 3]);
+});
+
+async function call(name: string, args: unknown = {}) {
+  const response = await mcp.POST(
+    new NextRequest("https://example.com/api/agent/v1/mcp", {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    }),
+  );
+  return (await response.json()).result;
+}
+const statusOf = (result: { structuredContent: { error?: { status: number } } }) =>
+  result.structuredContent.error?.status;
+
+test("every advertised tool is wired up, so an assistant never picks one that does not exist", async () => {
+  const source = await Bun.file(new URL("./agent-api-operations.ts", import.meta.url)).text();
+  for (const tool of agentMcpTools) expect(source).toContain(`name === "${tool.name}"`);
+});
+
+test("a workspace is only deleted when its exact name is given, as in the app's dialog", async () => {
+  expect(statusOf(await call("omentir_delete_workspace", { workspaceId: "ws-2", confirmName: "Bet" }))).toBe(400);
+  expect(statusOf(await call("omentir_delete_workspace", { workspaceId: "other", confirmName: "Beta" }))).toBe(404);
+  expect(calls).toEqual([]);
+  await call("omentir_delete_workspace", { workspaceId: "ws-2", confirmName: "Beta" });
+  expect(calls).toEqual([["deleteWorkspace", "ws-2"]]);
+});
+
+test("a token cannot delete the workspace it is using while others exist, because that would lock the assistant out", async () => {
+  const args = { workspaceId: "ws", confirmName: "Acme" };
+  expect(statusOf(await call("omentir_delete_workspace", args))).toBe(409);
+  expect(calls).toEqual([]);
+  workspaces = [workspace];
+  expect((await call("omentir_delete_workspace", args)).structuredContent.note).toContain("no longer works");
+});
+
+test("one unreadable country blocks nothing, so the user is not told a half-saved list worked", async () => {
+  const result = await call("omentir_add_restrictions", { entries: ["Globex"], countries: ["Atlantis"] });
+  expect(statusOf(result)).toBe(400);
+  expect(calls).toEqual([]);
+  expect((await call("omentir_add_restrictions", { entries: ["Globex"], countries: ["India"] })).structuredContent).toEqual({
+    ok: true,
+    added: 2,
+  });
+  expect(statusOf(await call("omentir_remove_restriction", { restrictionId: "gone" }))).toBe(404);
+});
+
+test("assistants never see token hashes, and disconnecting one leaves the others connected", async () => {
+  const listed = (await call("omentir_list_assistants")).structuredContent;
+  expect(JSON.stringify(listed)).not.toContain("secret-hash");
+  expect(listed.assistants.find((item: { current: boolean }) => item.current).name).toBe("Claude");
+  await call("omentir_disconnect_assistant", { name: "Cursor" });
+  expect(calls).toEqual([["revoke", "key-2"]]);
+});
+
+test("choosing senders or skipping connections cannot start outreach on an agent that has none", async () => {
+  for (const change of [{ senderAccountIds: ["acc-2"] }, { skipExistingConnections: true }]) {
+    expect(statusOf(await call("omentir_update_agent", { agentId: "a", ...change }))).toBe(400);
+  }
+  expect(campaigns).toEqual([]);
+});
+
+test("a sender that is not connected is refused before the sequence changes", async () => {
+  campaigns = [{ id: "c", groupId: "group", linkedInAccountId: "acc-1", steps: [] } as unknown as Campaign];
+  const change = { agentId: "a", name: "New name", senderAccountIds: ["nope"] };
+  expect(statusOf(await call("omentir_update_agent", change))).toBe(409);
+  campaigns = [];
+  expect(statusOf(await call("omentir_update_agent", { ...change, setupOutreach: true }))).toBe(409);
+  expect(calls).toEqual([]);
+});
+
+test("senders always include the main account, and an empty list goes back to it alone", async () => {
+  campaigns = [{ id: "c", groupId: "group", linkedInAccountId: "acc-1", steps: [] } as unknown as Campaign];
+  const shared = await call("omentir_update_agent", { agentId: "a", senderAccountIds: ["acc-2"] });
+  expect(shared.structuredContent.outreach.senderAccountIds).toEqual(["acc-1", "acc-2"]);
+  const alone = await call("omentir_update_agent", { agentId: "a", senderAccountIds: [] });
+  expect(alone.structuredContent.outreach.senderAccountIds).toEqual(["acc-1"]);
+  expect(calls).toEqual([
+    ["updateCampaign", "c", { senderAccountIds: ["acc-1", "acc-2"] }],
+    ["updateCampaign", "c", { senderAccountIds: [] }],
+  ]);
+});
+
+test("leads only stays leads only on Steal Customers, which otherwise attaches outreach on every edit", async () => {
+  agent = {
+    ...agent,
+    mode: "steal_customers",
+    signalSources: { competitorUrls: ["https://www.linkedin.com/company/globex/"] },
+  };
+  const result = await call("omentir_update_agent", { agentId: "a", leadsOnly: true });
+  expect(result.isError).toBe(false);
+  expect(calls).toEqual([["leadsOnly", true]]);
+  expect(campaigns).toEqual([]);
+});
+
+test("leads only cannot be mixed with outreach options, which would contradict it", async () => {
+  expect(statusOf(await call("omentir_update_agent", { agentId: "a", leadsOnly: true, messageTone: "professional" }))).toBe(400);
+  expect(calls).toEqual([]);
+});
+
+test("the outreach switch and theme save where the Settings screen saves them", async () => {
+  await call("omentir_update_settings", { outreachPaused: true, appTheme: "ocean" });
+  expect(calls).toContainEqual(["settings", { outreachPaused: true }]);
+  expect(calls).toContainEqual(["theme", "owner", "ocean"]);
+  // LinkedIn withdrawal only supports the periods the app offers.
+  expect(statusOf(await call("omentir_update_settings", { inviteWithdrawAfterDays: 3 }))).toBe(400);
+});
+
+test("chat files are limited to the workspace's own accounts and never run in a browser", async () => {
+  expect(statusOf(await call("omentir_get_chat_attachment", { messageId: "theirs", attachmentId: "1" }))).toBe(404);
+  const response = await attachment.GET(
+    new NextRequest("https://example.com/api/agent/v1/inbox/attachment?messageId=mine&attachmentId=1"),
+  );
+  expect(response.headers.get("content-disposition")).toBe("attachment");
+  expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+});
+
+test("file contents reach the assistant but not analytics", async () => {
+  const result = await call("omentir_get_chat_attachment", { messageId: "mine", attachmentId: "1" });
+  expect(result.structuredContent.contentBase64).toBe("AQID");
+  expect(JSON.stringify(captured)).not.toContain("AQID");
+  expect(captured).toHaveLength(1);
+});
+
+test("a file over the tool limit is refused instead of filling server memory", async () => {
+  file = new Uint8Array(5 * 1024 * 1024 + 1);
+  expect(statusOf(await call("omentir_get_chat_attachment", { messageId: "mine", attachmentId: "1" }))).toBe(413);
+});
+
+test("every REST path in the spec has a route file, so generated clients do not call a 404", async () => {
+  const { paths } = await (await spec.GET()).json();
+  for (const [path, operations] of Object.entries<Record<string, unknown>>(paths)) {
+    if (!path.startsWith("/api/agent/v1/")) continue;
+    const route = path.replaceAll("{", "[").replaceAll("}", "]");
+    const source = await Bun.file(new URL(`../../app${route}/route.ts`, import.meta.url)).text();
+    for (const method of Object.keys(operations)) {
+      expect(source).toContain(`export async function ${method.toUpperCase()}(`);
+    }
+  }
+});

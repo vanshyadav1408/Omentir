@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       await getWorkspaceStatsResource(auth.context, {
         range: request.nextUrl.searchParams.get("range") || undefined,
+        includeDaily: request.nextUrl.searchParams.get("includeDaily") === "true",
       }),
     );
   } catch (error) {

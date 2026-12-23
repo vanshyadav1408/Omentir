@@ -2,6 +2,11 @@
 
 All notable changes to this plugin will be documented here.
 
+## Unreleased
+
+- Agents can create and delete workspaces, manage teammates and restrictions, edit queued messages, import a LinkedIn people search, and turn all outreach off. The MCP server lists the new tools by itself.
+- They still cannot change billing, connect LinkedIn, or mint API keys.
+
 ## 1.2.0 - Claude directory
 
 - Added a Claude plugin manifest (`.claude-plugin/plugin.json`) that reuses the same `mcp.json` and skill.

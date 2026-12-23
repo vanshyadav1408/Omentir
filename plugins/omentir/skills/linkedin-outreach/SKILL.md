@@ -25,6 +25,8 @@ If LinkedIn is not connected or Workspace is empty, stop and tell the user to fi
 - Classic finder: `omentir_create_agent` with a prompt plus titles, industries, locations, and keywords. `omentir_draft_agent_setup` fills those from Workspace. Show the config and wait for a yes before creating.
 - Steal Customers: `mode: "steal_customers"` plus competitor or founder URLs. Workspace must already be set.
 - Outreach only: `mode: "outreach"` plus `csvContents` or `omentir_import_csv_leads`. Pass `steps` for a custom sequence.
+- LinkedIn search: `omentir_find_linkedin_search_leads` with a people search link, then import its `csv` with `importSource: "search"`.
+- Never contact these people: `omentir_add_restrictions` with profile links, company names, or countries.
 - After create, discovery can still be empty. Use `omentir_list_activity` before treating that as failure.
 - Score from evidence on the lead. Rewrite a note that could fit two buyers.
 
@@ -32,7 +34,7 @@ If LinkedIn is not connected or Workspace is empty, stop and tell the user to fi
 
 Default to research and drafts only. Do not send, enroll, or reply unless the user asks in this session.
 
-If they do ask to send, Omentir's planner owns timing unless they ask to send now (`omentir_run_scheduled_action_now`). Read `omentir_list_scheduled_actions` for committed send times. Stay inside `omentir_get_context` remaining invite and message allowance. Stop one lead with `omentir_stop_lead_outreach`.
+If they do ask to send, Omentir's planner owns timing unless they ask to send now (`omentir_run_scheduled_action_now`). Read `omentir_list_scheduled_actions` for committed send times. Stay inside `omentir_get_context` remaining invite and message allowance. Stop one lead with `omentir_stop_lead_outreach`. Rewrite a queued message with `omentir_edit_scheduled_message` after the user approves the new text. If the user wants everything to stop, set `outreachPaused` with `omentir_update_settings`.
 
 Replies go through `omentir_reply_to_lead` on a captured thread, or `omentir_reply_to_chat` on a live inbox chat (attachments allowed). List live chats with `omentir_list_inbox`.
 

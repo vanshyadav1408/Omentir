@@ -22,6 +22,7 @@ import {
   getLinkedInAccountForWorkspace,
   getProductProfile,
   listAgents,
+  listActivityDays,
   listAutomationRuns,
   listCampaignEnrollments,
   listCampaigns,
@@ -31,9 +32,12 @@ import {
   listLeads,
   pauseAgent,
   resumeAgent,
+  setAgentLeadsOnly,
   setOutreachPolicyForGroup,
   setSendWindowForGroup,
   updateAgent,
+  updateCampaign,
+  updateOwnerAppTheme,
   updateWorkspaceSettings,
   updateWorkspaceTimezone,
   upsertProductProfile,
@@ -53,7 +57,16 @@ import {
   outreachSequenceActionSchema,
   sequenceHasManualCopy,
 } from "./campaign-sequence";
-import { listScheduledActions } from "./scheduled-actions";
+import { getLeadOutreach, listScheduledActions, loadScheduledActionData } from "./scheduled-actions";
+import { loadAgentStatusFacts } from "./agent-status";
+import { stepHasVariant } from "./outreach-rules";
+import { invalidateWorkspaceLists } from "./workspace-list-cache";
+import {
+  listLeadMessages,
+  refreshWorkspaceIdentity,
+  resolveSenderAccountIds,
+  syncCampaignBookingLinks,
+} from "./workspace-actions";
 import { SPACING_MINUTES } from "./send-schedule";
 import {
   INVALID_SCHEDULING_LINK_MESSAGE,
@@ -74,6 +87,7 @@ import {
 } from "@/lib/workspace-stats-range";
 import {
   analyzeWebsiteResource,
+  asAgentError,
   completeFollowUpResource,
   deleteGroupResource,
   draftAgentSetupResource,
@@ -88,12 +102,39 @@ import {
   switchWorkspaceResource,
 } from "./agent-api-actions";
 import {
+  addRestrictionsResource,
+  cancelTeamInviteResource,
+  createWorkspaceResource,
+  deleteWorkspaceResource,
+  disconnectAssistantResource,
+  editScheduledMessageResource,
+  findLinkedInSearchLeadsResource,
+  getChatAttachmentResource,
+  getLinkedInHealthResource,
+  inviteTeammateResource,
+  listAssistantsResource,
+  listRestrictionsResource,
+  listTeamResource,
+  removeRestrictionResource,
+  removeTeammateResource,
+  suggestCompetitorsResource,
+  updateProfilePhotoResource,
+} from "./agent-api-workspace";
+import {
   productProfileIsReadyForSteal,
   targetingFromProductProfile,
 } from "@/lib/steal-customers-targeting";
 import { countAcceptedConnections } from "@/lib/outreach-stage";
 import { countSendsInRange } from "@/lib/overview-summary";
-import { enrollmentSenderId } from "@/lib/sender-rotation";
+import { campaignSenderIds, enrollmentSenderId } from "@/lib/sender-rotation";
+import { buildAbResults } from "@/lib/ab-test-stats";
+import { buildActivityTotalsFromLive, mergeActivityTotals, toActivityDayKey } from "@/lib/activity-overview";
+import { buildAgentMetrics } from "@/lib/agent-metrics";
+import { describeAgentStatus, formatStatusTime } from "@/lib/agent-status";
+import { nextQueuedAction, sendKind } from "@/lib/agent-next-send";
+import { APP_THEMES, type AppTheme } from "@/lib/app-theme";
+import { INVITE_WITHDRAW_AFTER_DAYS_OPTIONS } from "@/lib/linkedin-health";
+import { leadStage, STAGE_REPLIED, enrollmentProgressStage } from "@/lib/outreach-stage";
 
 export class AgentApiOperationError extends Error {
   status: number;
@@ -157,6 +198,9 @@ const agentOutreachFields = {
   replyWritingRules: writingRulesSchema.optional(),
   // Empty string clears them.
   writingInstructions: z.string().trim().max(MAX_WRITING_INSTRUCTIONS_CHARS).optional(),
+  // Accounts that share the sending with the main one. An empty list stops sharing.
+  senderAccountIds: z.array(z.string().trim().min(1)).max(50).optional(),
+  skipExistingConnections: z.boolean().optional(),
 } as const;
 
 export const createAgentPayloadSchema = z
@@ -177,6 +221,7 @@ export const createAgentPayloadSchema = z
       keywords: [],
     }),
     csvContents: z.string().max(1_000_000).optional(),
+    importSource: z.enum(["csv", "search"]).optional(),
     ...agentOutreachFields,
   })
   .superRefine((value, ctx) => {
@@ -233,6 +278,7 @@ export const updateAgentPayloadSchema = z.object({
   // The window lives on the campaigns built on this agent's lead group, so a
   // change here applies to all of them - exactly what the agent edit form does.
   status: z.enum(["active", "paused"]).optional(),
+  leadsOnly: z.boolean().optional(),
   ...agentOutreachFields,
 });
 
@@ -275,6 +321,11 @@ export const updateSettingsPayloadSchema = z.object({
   aiFollowUpEnabled: z.boolean().optional(),
   dailyDigestEmailEnabled: z.boolean().optional(),
   dailyDigestHour: z.number().int().min(0).max(23).optional(),
+  // The Settings outreach switch. Lead finding keeps running while it is on.
+  outreachPaused: z.boolean().optional(),
+  inviteWithdrawAfterDays: z.literal([0, ...INVITE_WITHDRAW_AFTER_DAYS_OPTIONS]).optional(),
+  // Saved on the owner, not the workspace, like the color picker in Settings.
+  appTheme: z.enum(APP_THEMES.map(({ id }) => id) as [AppTheme, ...AppTheme[]]).optional(),
   // Stored on the workspace rather than in settings, but it is the same picker
   // on the same Settings page - and it decides which local day the daily caps
   // reset on and when each send window opens.
@@ -303,6 +354,8 @@ export const listConversationsPayloadSchema = z.object({
 
 export const getStatsPayloadSchema = z.object({
   range: z.enum(WORKSPACE_STATS_RANGES).default("all"),
+  // Off by default: the day counts need every conversation and stored day.
+  includeDaily: z.boolean().default(false),
 });
 
 export const listActivityPayloadSchema = z.object({
@@ -423,6 +476,9 @@ export async function getAgentWorkspaceContext(context: AgentApiContext) {
       workspaces: "/api/agent/v1/workspaces",
       productProfile: "/api/agent/v1/product-profile",
       linkedinAccounts: "/api/agent/v1/linkedin-accounts",
+      team: "/api/agent/v1/team",
+      restrictions: "/api/agent/v1/restrictions",
+      assistants: "/api/agent/v1/assistants",
       agents: "/api/agent/v1/agents",
       groups: "/api/agent/v1/groups",
       leads: "/api/agent/v1/leads",
@@ -468,6 +524,9 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
     enrollments,
     rangeStart,
   );
+  const daily = parsed.data.includeDaily
+    ? await dailyActivity(workspaceId, leads, enrollments, rangeStart)
+    : undefined;
   const averageTicketSize = profile?.averageTicketSize;
   const pipelineGenerated =
     averageTicketSize !== undefined ? acceptedConnections * averageTicketSize : null;
@@ -489,7 +548,35 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
       ).length,
       pausedAgents: agents.filter((agent) => agent.status === "paused").length,
     },
+    ...(daily ? { daily } : {}),
   };
+}
+
+// The Overview chart: leads found, people contacted, replies and meetings per
+// day. Stored days keep the work of agents that were deleted since.
+async function dailyActivity(
+  workspaceId: string,
+  leads: Awaited<ReturnType<typeof listLeads>>,
+  enrollments: Awaited<ReturnType<typeof listCampaignEnrollments>>,
+  rangeStart: number | null,
+) {
+  const [conversations, days] = await Promise.all([
+    listConversations(workspaceId, 500),
+    listActivityDays(workspaceId, 400),
+  ]);
+  const firstDay = (rangeStart && toActivityDayKey(new Date(rangeStart).toISOString())) || "";
+  return mergeActivityTotals(
+    buildActivityTotalsFromLive({ leads, enrollments, conversations }),
+    days.map(({ day, found, contacted, replies, meetingsBooked }) => ({
+      dateKey: day,
+      found,
+      contacted,
+      replies,
+      meetingsBooked,
+    })),
+  )
+    .filter((point) => point.dateKey >= firstDay)
+    .map(({ dateKey, ...counts }) => ({ day: dateKey, ...counts }));
 }
 
 // The send window and reply policy live on the campaigns built on an agent's
@@ -514,6 +601,8 @@ function agentOutreachSummary(agent: Agent, campaigns: Campaign[]) {
       writingRulesEnabled: primary ? writingRulesEnabledFor(primary) : false,
       writingInstructions: primary?.writingInstructions || null,
       replyWritingRules: primary?.replyWritingRules ?? {},
+      senderAccountIds: primary ? campaignSenderIds(primary) : [],
+      skipExistingConnections: primary?.skipExistingConnections ?? false,
       steps: campaignActionsFromSteps(primary?.steps ?? []),
       stepCount: primary?.steps?.length || 0,
     },
@@ -576,6 +665,8 @@ async function ensureOutreachCampaign(input: {
   writingInstructions?: string;
   writingRulesEnabled?: boolean;
   replyWritingRules?: Campaign["replyWritingRules"];
+  senderAccountIds?: string[];
+  skipExistingConnections?: boolean;
 }) {
   const steps = input.steps ?? buildDefaultAiOutreachSteps();
   const usesAiMessages = steps.some(
@@ -607,6 +698,10 @@ async function ensureOutreachCampaign(input: {
     ...(input.writingRulesEnabled !== undefined ? { writingRulesEnabled: input.writingRulesEnabled } : {}),
     ...(input.writingInstructions ? { writingInstructions: input.writingInstructions } : {}),
     ...(input.replyWritingRules ? { replyWritingRules: input.replyWritingRules } : {}),
+    ...(input.senderAccountIds?.length ? { senderAccountIds: input.senderAccountIds } : {}),
+    ...(input.skipExistingConnections !== undefined
+      ? { skipExistingConnections: input.skipExistingConnections }
+      : {}),
   });
   await enrollGroupInCampaign(input.workspaceId, campaign);
   return campaign;
@@ -662,10 +757,24 @@ export async function updateProductProfileResource(context: AgentApiContext, pay
     averageTicketSize: current?.averageTicketSize,
   };
 
+  const { schedulingLink, websiteUrl, companyName } = parsed.data;
+  // Stored the way Workspace stores it, so agents using it can be matched later.
+  const bookingLink =
+    schedulingLink === undefined ? undefined : normalizeSchedulingLink(schedulingLink) || "";
   const profile = await upsertProductProfile(context.workspace.id, {
     ...timestampSafeProfile,
     ...parsed.data,
+    ...(bookingLink === undefined ? {} : { schedulingLink: bookingLink }),
   });
+  if (websiteUrl !== undefined || companyName !== undefined) {
+    refreshWorkspaceIdentity(context.workspace.id, {
+      websiteUrl: profile.websiteUrl,
+      companyName: profile.companyName,
+    });
+  }
+  if (bookingLink) {
+    await syncCampaignBookingLinks(context.workspace.id, current?.schedulingLink, bookingLink);
+  }
 
   return { productProfile: profile };
 }
@@ -746,6 +855,10 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
   if (!wantsOutreach && (input.replyWritingRules !== undefined || input.writingRulesEnabled !== undefined)) {
     throw new AgentApiOperationError("Set up outreach before changing AI writing rules.", 400);
   }
+  if (!wantsOutreach && (input.senderAccountIds?.length || input.skipExistingConnections !== undefined)) {
+    throw new AgentApiOperationError("Set up outreach before choosing who sends it or who it skips.", 400);
+  }
+  const senderAccountIds = await senderIdsFor(context.workspace.id, account.id, input.senderAccountIds ?? []);
 
   const agent = await createAgent(context.workspace.id, {
     name: input.name || input.groupName,
@@ -774,6 +887,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
       const result = await importCsvLeadsResource(context, {
         agentId: agent.id,
         csvContents: input.csvContents,
+        importSource: input.importSource,
       });
       imported = result.imported;
     } catch (error) {
@@ -803,6 +917,8 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
     writingRulesEnabled: boolean;
     writingInstructions: string | null;
     replyWritingRules: Campaign["replyWritingRules"];
+    senderAccountIds: string[];
+    skipExistingConnections: boolean;
     steps: ReturnType<typeof campaignActionsFromSteps>;
   } | null = null;
 
@@ -830,6 +946,8 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
         writingRulesEnabled: input.writingRulesEnabled,
         writingInstructions: input.writingInstructions,
         replyWritingRules: input.replyWritingRules,
+        senderAccountIds,
+        skipExistingConnections: input.skipExistingConnections,
       });
       outreachConfigured = true;
       outreachSummary = {
@@ -842,6 +960,8 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
         writingRulesEnabled: writingRulesEnabledFor(campaign),
         writingInstructions: input.writingInstructions || null,
         replyWritingRules: input.replyWritingRules ?? {},
+        senderAccountIds: campaignSenderIds(campaign),
+        skipExistingConnections: input.skipExistingConnections ?? false,
         steps: campaignActionsFromSteps(campaign.steps),
       };
     } catch (error) {
@@ -896,6 +1016,14 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
   };
 }
 
+async function senderIdsFor(workspaceId: string, primaryId: string | undefined, picked: string[]) {
+  try {
+    return await resolveSenderAccountIds(workspaceId, primaryId, picked);
+  } catch (error) {
+    asAgentError(error, "One of the sending LinkedIn accounts is not connected.", 409);
+  }
+}
+
 export async function updateAgentResource(context: AgentApiContext, payload: unknown) {
   const parsed = updateAgentPayloadSchema.safeParse(payload);
   if (!parsed.success) {
@@ -930,6 +1058,52 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
         "Steal Customers agents need at least one competitor or founder/employee LinkedIn URL in signalSources.",
         400,
       );
+    }
+  }
+
+  // Checked before anything is saved.
+  if (input.leadsOnly && nextMode === "outreach") {
+    throw new AgentApiOperationError(
+      "Outreach-only agents do not find leads, so they cannot be leads only.",
+      400,
+    );
+  }
+  if (
+    input.leadsOnly &&
+    (Object.keys(agentOutreachFields) as (keyof typeof agentOutreachFields)[]).some(
+      (field) => input[field] !== undefined,
+    )
+  ) {
+    throw new AgentApiOperationError("leadsOnly cannot be combined with outreach options.", 400);
+  }
+  const sendersByCampaign = new Map<string, string[]>();
+  let newSequenceSenderIds: string[] = [];
+  if (input.senderAccountIds !== undefined || input.skipExistingConnections !== undefined) {
+    const groupCampaigns = (await listCampaigns(context.workspace.id)).filter(
+      (campaign) => campaign.groupId === agent.targetGroupId,
+    );
+    if (
+      !groupCampaigns.length &&
+      !input.setupOutreach && !input.steps && !input.replyHandling && nextMode !== "steal_customers"
+    ) {
+      throw new AgentApiOperationError("Set up outreach before choosing who sends it or who it skips.", 400);
+    }
+    if (input.senderAccountIds !== undefined) {
+      for (const campaign of groupCampaigns) {
+        sendersByCampaign.set(
+          campaign.id,
+          await senderIdsFor(context.workspace.id, campaign.linkedInAccountId, input.senderAccountIds),
+        );
+      }
+      if (!groupCampaigns.length) {
+        const primaryId =
+          linkedInAccountId || (await getLinkedInAccountForWorkspace(context.workspace.id))?.id;
+        newSequenceSenderIds = await senderIdsFor(
+          context.workspace.id,
+          primaryId,
+          input.senderAccountIds,
+        );
+      }
     }
   }
 
@@ -992,6 +1166,13 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     updated = { ...updated, status: "active" };
   }
 
+  if (input.leadsOnly !== undefined) {
+    updated = await setAgentLeadsOnly(context.workspace.id, agent.id, input.leadsOnly);
+  }
+  for (const [campaignId, senderAccountIds] of sendersByCampaign) {
+    await updateCampaign(context.workspace.id, campaignId, { senderAccountIds });
+  }
+
   // Applied to every sequence built on this agent's lead group, like the window
   // picker on the agent edit form.
   const sequencesRewindowed =
@@ -1011,7 +1192,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   // yet and the caller asks for outreach, attach one. A leads-only finder can
   // gain outreach when the caller asks for it (same as launching outreach in UI).
   const wantsOutreachPolicy =
-    updated.mode === "steal_customers" ||
+    (updated.mode === "steal_customers" && !input.leadsOnly) ||
     input.setupOutreach === true ||
     customSteps !== undefined ||
     input.replyHandling !== undefined ||
@@ -1021,7 +1202,9 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     input.campaignGoal !== undefined ||
     input.writingRulesEnabled !== undefined ||
     input.writingInstructions !== undefined ||
-    input.replyWritingRules !== undefined;
+    input.replyWritingRules !== undefined ||
+    input.senderAccountIds !== undefined ||
+    input.skipExistingConnections !== undefined;
 
   let outreach: {
     configured: boolean;
@@ -1035,6 +1218,8 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     writingRulesEnabled: boolean;
     writingInstructions?: string | null;
     replyWritingRules?: Campaign["replyWritingRules"];
+    senderAccountIds: string[];
+    skipExistingConnections: boolean;
     steps: ReturnType<typeof campaignActionsFromSteps>;
   } | undefined;
 
@@ -1077,6 +1262,13 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     const writingRulesEnabled = input.writingRulesEnabled ?? existing?.writingRulesEnabled;
     let steps = customSteps ?? existing?.steps;
 
+    let senderAccountIds = existing
+      ? campaignSenderIds({
+          ...existing,
+          senderAccountIds: sendersByCampaign.get(existing.id) ?? existing.senderAccountIds,
+        })
+      : [];
+
     let created = false;
     let sequencesUpdated = 0;
     if (!campaigns.length) {
@@ -1107,8 +1299,11 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
         writingRulesEnabled,
         writingInstructions,
         replyWritingRules,
+        senderAccountIds: newSequenceSenderIds,
+        skipExistingConnections: input.skipExistingConnections,
       });
       steps = campaign.steps;
+      senderAccountIds = campaignSenderIds(campaign);
       created = true;
       sequencesUpdated = 1;
     } else {
@@ -1128,6 +1323,9 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
             ? { writingInstructions: input.writingInstructions }
             : {}),
           ...(input.sendWindow !== undefined ? { sendWindow: input.sendWindow } : {}),
+          ...(input.skipExistingConnections !== undefined
+            ? { skipExistingConnections: input.skipExistingConnections }
+            : {}),
         },
       );
     }
@@ -1146,6 +1344,9 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       }),
       writingInstructions: writingInstructions || null,
       replyWritingRules: replyWritingRules ?? {},
+      senderAccountIds,
+      skipExistingConnections:
+        input.skipExistingConnections ?? existing?.skipExistingConnections ?? false,
       steps: campaignActionsFromSteps(steps ?? []),
     };
   }
@@ -1165,13 +1366,13 @@ export async function updateWorkspaceSettingsResource(context: AgentApiContext, 
     throw new AgentApiOperationError("Invalid settings payload.", 400, parsed.error.flatten());
   }
 
-  const { timeZone, ...settingsInput } = parsed.data;
+  const { timeZone, appTheme, ...settingsInput } = parsed.data;
   // Drop keys sent explicitly as undefined/null-ish: updateWorkspaceSettings
   // merges over current settings, and Firestore rejects undefined values.
   const patch = Object.fromEntries(
     Object.entries(settingsInput).filter(([, value]) => value !== undefined),
   );
-  if (!Object.keys(patch).length && !timeZone) {
+  if (!Object.keys(patch).length && !timeZone && !appTheme) {
     throw new AgentApiOperationError("Provide at least one setting to update.", 400);
   }
   // Rejected rather than stored: a bad zone would silently reinterpret every
@@ -1188,11 +1389,15 @@ export async function updateWorkspaceSettingsResource(context: AgentApiContext, 
       ? updateWorkspaceSettings(context.workspace.id, patch)
       : Promise.resolve(context.workspace.settings),
     timeZone ? updateWorkspaceTimezone(context.workspace.id, timeZone) : Promise.resolve(),
+    appTheme
+      ? updateOwnerAppTheme(context.workspace.ownerId || context.workspace.id, appTheme)
+      : Promise.resolve(),
   ]);
 
   return {
     settings,
     timeZone: resolveTimeZone(timeZone || context.workspace.timezone),
+    ...(appTheme ? { appTheme } : {}),
   };
 }
 
@@ -1242,7 +1447,11 @@ export async function getLeadResource(context: AgentApiContext, payload: unknown
     leadId: parsed.data.leadId,
   });
   if (!lead) throw new AgentApiOperationError("Lead not found.", 404);
-  return { lead };
+  const [outreach, messages] = await Promise.all([
+    getLeadOutreach(context.workspace.id, lead.id),
+    listLeadMessages(context.workspace.id, lead.id),
+  ]);
+  return { lead, outreach, messages };
 }
 
 export async function listConversationResources(context: AgentApiContext, payload: unknown) {
@@ -1292,6 +1501,62 @@ async function requireOwnedAgent(context: AgentApiContext, payload: unknown): Pr
   return agent;
 }
 
+// One agent as its own page shows it: what it is doing now, its results, its
+// next send and any A/B test.
+export async function getAgentResource(context: AgentApiContext, payload: unknown) {
+  const agent = await requireOwnedAgent(context, payload);
+  const { workspace } = context;
+  const [statusFacts, data] = await Promise.all([
+    loadAgentStatusFacts(workspace, agent),
+    loadScheduledActionData(workspace.id, { agentId: agent.id }),
+  ]);
+  const { leads, enrollments, campaigns, actions } = data;
+  const facts = statusFacts[agent.id];
+  const nextAction = nextQueuedAction(actions, Boolean(facts?.inviteLimitUntil));
+  const nowMs = Date.now();
+  const status =
+    facts &&
+    describeAgentStatus(
+      {
+        ...facts,
+        nextSend: nextAction && { kind: sendKind(nextAction), at: nextAction.at },
+        awaitingAcceptance: actions.filter((action) => action.awaitingConnection).length,
+      },
+      {
+        // requireAgentApiContext already refused a lapsed plan.
+        subscriptionActive: true,
+        nowMs,
+        formatAt: (iso) => formatStatusTime(iso, workspace.timezone, nowMs),
+      },
+    );
+  const repliedLeadIds = new Set([
+    ...leads.filter((lead) => leadStage(lead.outreachStatus) >= STAGE_REPLIED).map((lead) => lead.id),
+    ...enrollments
+      .filter((item) => enrollmentProgressStage(item.status, item.connectionSentAt) >= STAGE_REPLIED)
+      .map((item) => item.leadId),
+  ]);
+  const abTests = campaigns
+    .filter(
+      (campaign) =>
+        enrollments.some((item) => item.campaignId === campaign.id) &&
+        campaign.steps.some((step) => step.type === "message" && stepHasVariant(step)),
+    )
+    .map((campaign) => ({
+      campaign: campaign.name,
+      ...buildAbResults(enrollments, campaign.id, repliedLeadIds),
+    }));
+
+  return {
+    timeZone: resolveTimeZone(workspace.timezone),
+    agent: { ...agent, ...agentOutreachSummary(agent, campaigns) },
+    status: status ?? null,
+    metrics: buildAgentMetrics([agent], leads, enrollments)[agent.id],
+    nextAction: nextAction ?? null,
+    queuedActions: actions.length,
+    abTests,
+  };
+}
+
 export async function pauseAgentResource(context: AgentApiContext, payload: unknown) {
   const agent = await requireOwnedAgent(context, payload);
   await pauseAgent(context.workspace.id, agent.id);
@@ -1307,6 +1572,7 @@ export async function resumeAgentResource(context: AgentApiContext, payload: unk
 export async function deleteAgentResource(context: AgentApiContext, payload: unknown) {
   const agent = await requireOwnedAgent(context, payload);
   await deleteAgent(context.workspace.id, agent.id);
+  invalidateWorkspaceLists(context.workspace.id);
   return { ok: true, agentId: agent.id, deleted: true };
 }
 
@@ -1506,5 +1772,25 @@ export async function callAgentTool(
   if (name === "omentir_get_chat_messages") return getChatMessagesResource(context, args);
   if (name === "omentir_reply_to_chat") return replyToChatResource(context, args);
   if (name === "omentir_complete_follow_up") return completeFollowUpResource(context, args);
+  if (name === "omentir_get_agent") return getAgentResource(context, args);
+  if (name === "omentir_edit_scheduled_message") return editScheduledMessageResource(context, args);
+  if (name === "omentir_suggest_competitors") return suggestCompetitorsResource(context);
+  if (name === "omentir_find_linkedin_search_leads") {
+    return findLinkedInSearchLeadsResource(context, args);
+  }
+  if (name === "omentir_get_linkedin_health") return getLinkedInHealthResource(context);
+  if (name === "omentir_get_chat_attachment") return getChatAttachmentResource(context, args);
+  if (name === "omentir_list_restrictions") return listRestrictionsResource(context);
+  if (name === "omentir_add_restrictions") return addRestrictionsResource(context, args);
+  if (name === "omentir_remove_restriction") return removeRestrictionResource(context, args);
+  if (name === "omentir_list_team") return listTeamResource(context);
+  if (name === "omentir_invite_teammate") return inviteTeammateResource(context, args);
+  if (name === "omentir_cancel_team_invite") return cancelTeamInviteResource(context, args);
+  if (name === "omentir_remove_teammate") return removeTeammateResource(context, args);
+  if (name === "omentir_create_workspace") return createWorkspaceResource(context, args);
+  if (name === "omentir_delete_workspace") return deleteWorkspaceResource(context, args);
+  if (name === "omentir_list_assistants") return listAssistantsResource(context);
+  if (name === "omentir_disconnect_assistant") return disconnectAssistantResource(context, args);
+  if (name === "omentir_update_profile_photo") return updateProfilePhotoResource(context, args);
   throw new AgentApiOperationError(`Unknown tool: ${name}`, 404);
 }

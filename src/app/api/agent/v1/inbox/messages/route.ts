@@ -15,6 +15,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       await getChatMessagesResource(auth.context, {
         chatId: request.nextUrl.searchParams.get("chatId") || undefined,
+        leadId: request.nextUrl.searchParams.get("leadId") || undefined,
         accountId: request.nextUrl.searchParams.get("accountId") || undefined,
         cursor: request.nextUrl.searchParams.get("cursor") || undefined,
         limit: Number.isFinite(rawLimit) ? rawLimit : 30,

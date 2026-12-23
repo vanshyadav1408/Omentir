@@ -12,7 +12,7 @@ import {
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { loadAgentStatusFacts } from "@/lib/server/agent-status";
-import { listScheduledActions, loadScheduledActionData, type ScheduledAction } from "@/lib/server/scheduled-actions";
+import { listScheduledActions, loadScheduledActionData } from "@/lib/server/scheduled-actions";
 import type { Agent, Campaign, CampaignEnrollmentPreview, CampaignStep, Lead, Workspace } from "@/lib/server/types";
 import {
   agentModeLabel,
@@ -32,6 +32,7 @@ import {
 } from "@/lib/outreach-stage";
 import { formatZonedDate } from "@/lib/time-zone";
 import { buildAbResults, type AbResults } from "@/lib/ab-test-stats";
+import { nextQueuedAction, sendKind } from "@/lib/agent-next-send";
 import { stepHasVariant } from "@/lib/server/outreach-rules";
 import { campaignSenderIds, rotatesSenders } from "@/lib/sender-rotation";
 import { AgentActionsSkeleton, AgentLeadsSkeleton, AgentOverviewSkeleton } from "@/app/app-skeletons";
@@ -678,21 +679,6 @@ function contactingCampaign(agent: Agent, campaigns: Campaign[], agentEnrollment
     )[0];
   return ranked(campaigns.filter((campaign) => enrolled.has(campaign.id)))
     ?? ranked(campaigns.filter((campaign) => campaign.groupId === agent.targetGroupId));
-}
-
-// Rows waiting on an accepted invite have no real send time, so they never
-// count as the next send. Neither do invites while LinkedIn limits them: they
-// wait for the limit to end however soon their row says.
-function nextQueuedAction(queue: ScheduledAction[], invitesLimited: boolean) {
-  return queue
-    .filter((action) => !action.awaitingConnection)
-    .filter((action) => !invitesLimited || sendKind(action) !== "invite")
-    .sort((a, b) => a.at.localeCompare(b.at))[0];
-}
-
-function sendKind(action: ScheduledAction): AgentSendKind {
-  if (action.isReply) return "reply";
-  return action.kind === "connection" ? "invite" : "message";
 }
 
 function nextSearch(agent: Agent, timezone: string | undefined, formatAt: (iso: string) => string) {

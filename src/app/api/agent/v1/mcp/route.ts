@@ -67,6 +67,13 @@ function toolCallParams(params: unknown) {
     : null;
 }
 
+// Files sent in chats and profile photos must not end up in analytics.
+function withoutFileContents(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value ?? null, (key, item) => (key === "contentBase64" ? "[file]" : item)),
+  );
+}
+
 function requestedProtocolVersion(params: unknown) {
   if (!params || typeof params !== "object") return null;
   const version = (params as { protocolVersion?: unknown }).protocolVersion;
@@ -127,7 +134,7 @@ async function handleGet(request: NextRequest) {
     name: "omentir-agent-mcp",
     title: "Omentir Lead Discovery",
     description:
-      "Workspace-scoped Streamable HTTP MCP endpoint for configuring Omentir lead finders, inspecting discovered leads, reading the planned outreach schedule, and switching the token to another owned workspace.",
+      "Workspace-scoped Streamable HTTP MCP endpoint for running an Omentir workspace: lead finders, leads, the planned outreach schedule, LinkedIn replies, restrictions, team, settings, and the owner's other workspaces.",
     endpoint: "/api/agent/v1/mcp",
     transport: "streamable-http",
     protocolVersion: CURRENT_PROTOCOL_VERSION,
@@ -186,13 +193,13 @@ async function handlePost(request: NextRequest) {
       serverInfo: {
         name: "omentir-agent-mcp",
         title: "Omentir Agent MCP",
-        version: "1.7.0",
+        version: "1.8.0",
         description:
-          "Configure classic lead finders and Steal Customers agents, monitor discovery and outreach, inspect leads (including post+comment engagementContext), work with existing Omentir conversations, and switch the same token to another owned workspace.",
+          "Configure classic lead finders and Steal Customers agents, monitor discovery and outreach, inspect leads (including post+comment engagementContext), work with existing Omentir conversations, manage restrictions, team and settings, and create, switch or delete owned workspaces.",
         websiteUrl: `${getAppBaseUrl()}/integrations/mcp`,
       },
       instructions:
-        "Call omentir_get_context first (time zone + remaining send allowance + owned workspaces). Switch with omentir_switch_workspace only after the user picks another owned workspace; the same token then hits that workspace. Call omentir_get_product_profile and ensure Workspace is set before Steal Customers. List agents before create. Classic lead finders need mode signals/filters/prompt plus prompt and filters. Steal Customers: mode steal_customers, groupName, signalSources.competitorUrls and/or founderUrls (company pages and optional founder/employee profiles); no ICP; AI outreach attaches automatically; discovery finds competitor employees, scans their posts and company posts, and promotes commenters who look like buyers. Lead discovery is asynchronous: use list_activity before treating empty leads as final. Use list_leads/get_lead for engagementContext. Use list_scheduled_actions for exact outreach send times.",
+        "Call omentir_get_context first (time zone + remaining send allowance + owned workspaces). Switch with omentir_switch_workspace only after the user picks another owned workspace; the same token then hits that workspace. Call omentir_get_product_profile and ensure Workspace is set before Steal Customers. List agents before create. Classic lead finders need mode signals/filters/prompt plus prompt and filters. Steal Customers: mode steal_customers, groupName, signalSources.competitorUrls and/or founderUrls (company pages and optional founder/employee profiles); no ICP; AI outreach attaches automatically; discovery finds competitor employees, scans their posts and company posts, and promotes commenters who look like buyers. Lead discovery is asynchronous: use list_activity before treating empty leads as final. Use list_leads/get_lead for engagementContext. Use list_scheduled_actions for exact outreach send times, and edit_scheduled_message to rewrite one before it sends. Use get_agent to explain why an agent is or is not sending. To stop all sending at once, set outreachPaused with update_settings. Get an explicit yes before you delete a workspace, remove or invite a teammate, or disconnect an assistant.",
     };
     const minted = posthog
       ? mintMcpSession({ ...clientInfo, protocolVersion })
@@ -259,8 +266,8 @@ async function handlePost(request: NextRequest) {
         toolDescription,
         intent: prepared.intent,
         intentSource: prepared.intentSource,
-        parameters: prepared.dispatchArgs,
-        response: result,
+        parameters: withoutFileContents(prepared.dispatchArgs),
+        response: withoutFileContents(result),
         durationMs: Date.now() - startedAt,
         isError: false,
       });
@@ -276,7 +283,7 @@ async function handlePost(request: NextRequest) {
         toolDescription,
         intent: prepared.intent,
         intentSource: prepared.intentSource,
-        parameters: prepared.dispatchArgs,
+        parameters: withoutFileContents(prepared.dispatchArgs),
         durationMs: Date.now() - startedAt,
         isError: true,
         error,

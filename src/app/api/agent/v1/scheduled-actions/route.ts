@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAgentApiContext } from "@/lib/server/agent-api";
+import { readAgentApiJsonBody, requireAgentApiContext } from "@/lib/server/agent-api";
+import { agentApiCaught } from "@/lib/server/agent-api-http";
+import { editScheduledMessageResource } from "@/lib/server/agent-api-workspace";
 import {
   AgentApiOperationError,
   listScheduledActionResources,
@@ -29,5 +31,19 @@ export async function GET(request: NextRequest) {
       );
     }
     throw error;
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  const auth = await requireAgentApiContext(request);
+  if (!auth.ok) return auth.response;
+
+  const body = await readAgentApiJsonBody(request);
+  if (!body.ok) return body.response;
+
+  try {
+    return NextResponse.json(await editScheduledMessageResource(auth.context, body.body));
+  } catch (error) {
+    return agentApiCaught(error);
   }
 }

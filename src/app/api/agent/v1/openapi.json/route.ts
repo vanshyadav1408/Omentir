@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
 import { NEW_AGENT_SEND_WINDOW } from "@/lib/agent-setup-defaults";
-import { aiStepProperties, replyWritingRules, writingInstructions, writingRulesEnabled } from "@/lib/agent-tools";
+import {
+  agentToolInputSchemas,
+  aiStepProperties,
+  importSource,
+  leadsOnly,
+  replyWritingRules,
+  senderAccountIds,
+  skipExistingConnections,
+  writingInstructions,
+  writingRulesEnabled,
+} from "@/lib/agent-tools";
 import { getAppBaseUrl } from "@/lib/server/runtime-config";
 
 export const dynamic = "force-dynamic";
@@ -111,7 +121,15 @@ const agentOutreachProperties = {
   writingRulesEnabled,
   writingInstructions,
   replyWritingRules,
+  senderAccountIds,
+  skipExistingConnections,
 } as const;
+
+// The newer operations take exactly what their MCP tool takes, so both
+// transports share one schema.
+function jsonBody(schema: object) {
+  return { required: true, content: { "application/json": { schema } } };
+}
 
 export async function GET() {
   const siteUrl = getAppBaseUrl();
@@ -119,9 +137,9 @@ export async function GET() {
     openapi: "3.1.0",
     info: {
       title: "Omentir Agent API",
-      version: "1.7.0",
+      version: "1.8.0",
       description:
-        "Workspace-scoped API for AI assistants that configure lead finders, Steal Customers, and outreach-only CSV agents, attach custom sequences, inspect leads, run or stop queued outreach, read the live LinkedIn inbox, reply in existing threads, and switch the same token to another owned workspace. Account, billing, LinkedIn connect, workspace create/delete, and API-key minting stay in the app. Every timestamp is a UTC ISO instant; the workspace reads and counts them in its own time zone, returned as `timeZone` by /context.",
+        "Workspace-scoped API for AI assistants that configure lead finders, Steal Customers, and outreach-only CSV agents, attach custom sequences, inspect leads, run or stop queued outreach, read the live LinkedIn inbox, reply in existing threads, manage restrictions, team, settings and connected assistants, and create, switch or delete owned workspaces. Account, billing, LinkedIn connect, and API-key minting stay in the app. Every timestamp is a UTC ISO instant; the workspace reads and counts them in its own time zone, returned as `timeZone` by /context.",
     },
     servers: [{ url: siteUrl }],
     security: [{ bearerAuth: [] }],
@@ -154,6 +172,7 @@ export async function GET() {
               type: "string",
               description: "Raw LinkedIn CSV. Only valid with mode=outreach.",
             },
+            importSource,
             ...agentOutreachProperties,
             sendWindow: { ...sendWindow, default: NEW_AGENT_SEND_WINDOW },
           },
@@ -180,6 +199,7 @@ export async function GET() {
             },
             signalSources,
             status: { enum: ["active", "paused"] },
+            leadsOnly,
             ...agentOutreachProperties,
           },
         },
@@ -217,6 +237,13 @@ export async function GET() {
               required: false,
               schema: { type: "string", enum: ["all", "7d", "30d", "3m", "month"], default: "all" },
             },
+            {
+              name: "includeDaily",
+              in: "query",
+              required: false,
+              description: "Also return leads found, people contacted, replies and meetings booked for each day.",
+              schema: { type: "boolean", default: false },
+            },
           ],
           responses: { "200": { description: "Workspace stats" } },
         },
@@ -226,6 +253,13 @@ export async function GET() {
           operationId: "listLinkedInAccounts",
           summary: "List connected LinkedIn accounts available to lead-finding agents.",
           responses: { "200": { description: "LinkedIn account list" } },
+        },
+      },
+      "/api/agent/v1/linkedin-accounts/health": {
+        get: {
+          operationId: "getLinkedInHealth",
+          summary: "Read pending invites, acceptance rate and today's profile views for each connected LinkedIn account.",
+          responses: { "200": { description: "Account health" } },
         },
       },
       "/api/agent/v1/activity": {
@@ -256,6 +290,15 @@ export async function GET() {
           responses: {
             "200": { description: "Planned send schedule" },
             "404": { description: "Agent not found" },
+          },
+        },
+        patch: {
+          operationId: "editScheduledMessage",
+          summary: "Rewrite one lead's queued message before it sends. An empty body goes back to the template or AI draft.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_edit_scheduled_message),
+          responses: {
+            "200": { description: "Message saved" },
+            "409": { description: "Already sent, or no longer editable" },
           },
         },
       },
@@ -374,6 +417,24 @@ export async function GET() {
           responses: { "200": { description: "Deleted group" }, "409": { description: "Group still in use" } },
         },
       },
+      "/api/agent/v1/agents/{agentId}": {
+        get: {
+          operationId: "getAgent",
+          summary: "Read one agent in full: current status and why, results, next send, setup, and A/B test results.",
+          parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }],
+          responses: { "200": { description: "Agent" }, "404": { description: "Agent not found" } },
+        },
+      },
+      "/api/agent/v1/agents/competitor-suggestions": {
+        get: {
+          operationId: "suggestCompetitors",
+          summary: "Suggest competitor LinkedIn company pages for a Steal Customers agent, from Workspace.",
+          responses: {
+            "200": { description: "Suggested competitor pages" },
+            "409": { description: "Workspace incomplete, or suggestions are unavailable" },
+          },
+        },
+      },
       "/api/agent/v1/agents/draft": {
         get: {
           operationId: "draftAgentSetup",
@@ -422,7 +483,7 @@ export async function GET() {
       "/api/agent/v1/inbox": {
         get: {
           operationId: "listInbox",
-          summary: "List live LinkedIn DM threads from connected seats.",
+          summary: "List live LinkedIn DM threads from connected seats, each with its matching Omentir lead when there is one.",
           parameters: [
             { name: "accountId", in: "query", required: false, schema: { type: "string" } },
             { name: "query", in: "query", required: false, schema: { type: "string" } },
@@ -434,14 +495,26 @@ export async function GET() {
       "/api/agent/v1/inbox/messages": {
         get: {
           operationId: "getChatMessages",
-          summary: "Load a page of messages for one live LinkedIn chat.",
+          summary: "Load a page of messages for one live LinkedIn chat, by chatId or by leadId.",
           parameters: [
-            { name: "chatId", in: "query", required: true, schema: { type: "string" } },
+            { name: "chatId", in: "query", required: false, schema: { type: "string" } },
+            { name: "leadId", in: "query", required: false, schema: { type: "string" } },
             { name: "accountId", in: "query", required: false, schema: { type: "string" } },
             { name: "cursor", in: "query", required: false, schema: { type: "string" } },
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 50, default: 30 } },
           ],
           responses: { "200": { description: "Chat messages" }, "404": { description: "Chat not found" } },
+        },
+      },
+      "/api/agent/v1/inbox/attachment": {
+        get: {
+          operationId: "getChatAttachment",
+          summary: "Download a photo or file someone sent in a LinkedIn chat. Returns the file itself.",
+          parameters: [
+            { name: "messageId", in: "query", required: true, schema: { type: "string" } },
+            { name: "attachmentId", in: "query", required: true, schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "The file" }, "404": { description: "Attachment not found" } },
         },
       },
       "/api/agent/v1/inbox/reply": {
@@ -526,12 +599,23 @@ export async function GET() {
                 schema: {
                   type: "object",
                   required: ["agentId", "csvContents"],
-                  properties: { agentId: { type: "string" }, csvContents: { type: "string" } },
+                  properties: { agentId: { type: "string" }, csvContents: { type: "string" }, importSource },
                 },
               },
             },
           },
           responses: { "201": { description: "Imported leads" }, "404": { description: "Outreach agent not found" } },
+        },
+      },
+      "/api/agent/v1/leads/linkedin-search": {
+        post: {
+          operationId: "findLinkedInSearchLeads",
+          summary: "Run a LinkedIn people search link and return up to 100 people as CSV text. Nothing is saved.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_find_linkedin_search_leads),
+          responses: {
+            "200": { description: "CSV text and count" },
+            "409": { description: "Not a people search link, no results, or LinkedIn not connected" },
+          },
         },
       },
       "/api/agent/v1/leads/export": {
@@ -566,7 +650,7 @@ export async function GET() {
       "/api/agent/v1/leads/{leadId}": {
         get: {
           operationId: "getLead",
-          summary: "Get one workspace-owned lead by id.",
+          summary: "Get one workspace-owned lead by id, with its outreach so far, what is queued next, and its messages.",
           parameters: [
             { name: "leadId", in: "path", required: true, schema: { type: "string" } },
           ],
@@ -614,12 +698,33 @@ export async function GET() {
             "List workspaces the token owner already has, and mark which one this token is bound to.",
           responses: { "200": { description: "Owned workspace list" } },
         },
+        post: {
+          operationId: "createWorkspace",
+          summary: "Create a workspace for another company under the same owner and plan. The token stays where it is.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_create_workspace),
+          responses: {
+            "201": { description: "Created workspace" },
+            "409": { description: "The plan's workspace limit is reached" },
+          },
+        },
+        delete: {
+          operationId: "deleteWorkspace",
+          summary:
+            "Delete a workspace permanently, with its agents, leads, messages and team. confirmName must match its name.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_delete_workspace),
+          responses: {
+            "200": { description: "Deleted workspace" },
+            "400": { description: "confirmName does not match" },
+            "404": { description: "Workspace not found" },
+            "409": { description: "The token is using this workspace. Switch first" },
+          },
+        },
       },
       "/api/agent/v1/workspaces/switch": {
         post: {
           operationId: "switchWorkspace",
           summary:
-            "Rebind this Bearer token to another owned workspace. Later calls on the same token hit that workspace. Does not mint a new key or create a workspace.",
+            "Rebind this Bearer token to another owned workspace. Later calls on the same token hit that workspace. Does not mint a new key.",
           requestBody: {
             required: true,
             content: {
@@ -639,32 +744,91 @@ export async function GET() {
           },
         },
       },
+      "/api/agent/v1/restrictions": {
+        get: {
+          operationId: "listRestrictions",
+          summary: "List blocked people, companies and countries, and the countries that can be blocked.",
+          responses: { "200": { description: "Restrictions" } },
+        },
+        post: {
+          operationId: "addRestrictions",
+          summary: "Block people, companies or countries from outreach.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_add_restrictions),
+          responses: {
+            "200": { description: "Blocked" },
+            "400": { description: "An entry or country was not recognised. Nothing was blocked" },
+          },
+        },
+        delete: {
+          operationId: "removeRestriction",
+          summary: "Unblock one person, company or country.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_remove_restriction),
+          responses: { "200": { description: "Unblocked" }, "404": { description: "Restriction not found" } },
+        },
+      },
+      "/api/agent/v1/team": {
+        get: {
+          operationId: "listTeam",
+          summary: "List teammates, open invites and seats used.",
+          responses: { "200": { description: "Team" } },
+        },
+      },
+      "/api/agent/v1/team/invites": {
+        post: {
+          operationId: "inviteTeammate",
+          summary: "Email someone an invite to this workspace.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_invite_teammate),
+          responses: {
+            "201": { description: "Invite and its link" },
+            "409": { description: "Already in the workspace, or no seats left" },
+          },
+        },
+        delete: {
+          operationId: "cancelTeamInvite",
+          summary: "Cancel an open invite.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_cancel_team_invite),
+          responses: { "200": { description: "Cancelled" }, "404": { description: "Invite not found" } },
+        },
+      },
+      "/api/agent/v1/team/members": {
+        delete: {
+          operationId: "removeTeammate",
+          summary: "Remove a teammate from this workspace.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_remove_teammate),
+          responses: { "200": { description: "Removed" }, "404": { description: "Not in this workspace" } },
+        },
+      },
+      "/api/agent/v1/assistants": {
+        get: {
+          operationId: "listAssistants",
+          summary: "List the AI apps and API tokens connected to this workspace.",
+          responses: { "200": { description: "Connected assistants" } },
+        },
+        delete: {
+          operationId: "disconnectAssistant",
+          summary: "Revoke every token under one assistant's name.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_disconnect_assistant),
+          responses: { "200": { description: "Disconnected" }, "404": { description: "Assistant not found" } },
+        },
+      },
+      "/api/agent/v1/profile-photo": {
+        put: {
+          operationId: "updateProfilePhoto",
+          summary: "Replace the owner's profile photo in Omentir.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_update_profile_photo),
+          responses: { "200": { description: "Saved" }, "400": { description: "Not an image, or over 2 MB" } },
+        },
+      },
       "/api/agent/v1/settings": {
         put: {
           operationId: "updateWorkspaceSettings",
           summary:
-            "Update workspace outreach safety settings and the time zone they are measured in. Only supplied fields change.",
+            "Update workspace settings: the outreach switch, daily limits, delays, old-invite withdrawal, daily summary email, color theme and time zone. Only supplied fields change.",
           requestBody: {
             required: true,
             content: {
               "application/json": {
-                schema: {
-                  type: "object",
-                  properties: {
-                    dailyInviteLimit: { type: "integer", minimum: 1, maximum: 100 },
-                    dailyMessageLimit: { type: "integer", minimum: 1, maximum: 200 },
-                    firstMessageDelayMinutes: { type: "integer", minimum: 5, maximum: 10080 },
-                    aiFollowUpDelayMinutes: { type: "integer", minimum: 0, maximum: 10080 },
-                    aiFollowUpEnabled: { type: "boolean" },
-                    dailyDigestEmailEnabled: { type: "boolean" },
-                    dailyDigestHour: { type: "integer", minimum: 0, maximum: 23 },
-                    timeZone: {
-                      type: "string",
-                      description:
-                        'IANA time zone name (for example "America/New_York") the workspace schedules in. Daily limits reset at its local midnight, and it is the fallback send-window zone for leads whose location cannot be placed (send windows are otherwise measured in each lead\'s own zone).',
-                    },
-                  },
-                },
+                schema: agentToolInputSchemas.omentir_update_settings,
               },
             },
           },

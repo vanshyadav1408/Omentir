@@ -13,11 +13,8 @@ import { buildCampaignSteps, replyRulesFromForm } from "@/lib/server/campaign-se
 import {
   createAgent,
   createAgentApiKey,
-  getConversation,
   createCampaign,
   createOrGetGroup,
-  createOwnedWorkspace,
-  deleteOwnedWorkspace,
   deleteOwnerWorkspaceDocument,
   deleteOwnerWorkspaces,
   listWorkspacesForOwner,
@@ -46,10 +43,8 @@ import {
   updateAgent,
   updateCampaign,
   updateOwnerAppTheme,
-  updateWorkspaceIdentity,
   updateWorkspaceOnboarding,
   updateWorkspaceNotificationEmail,
-  updateWorkspaceOwnerImage,
   updateWorkspaceSettings,
   updateWorkspaceTimezone,
   upsertProductProfile,
@@ -57,34 +52,22 @@ import {
   stopLeadOutreach,
 } from "@/lib/server/data";
 import { MAX_WRITING_INSTRUCTIONS_CHARS, parseAgentMessageTone } from "@/lib/agent-setup-defaults";
-import { buildLinkedInLeadCsv, parseLinkedInLeadCsv } from "@/lib/linkedin-csv";
-import { parseLinkedInSearchUrl } from "@/lib/server/linkedin-own/web-search";
-import { isAnonymousLinkedInProfile } from "@/lib/server/outreach-rules";
+import { parseLinkedInLeadCsv } from "@/lib/linkedin-csv";
 import { normalizeLinkedInProfileUrl } from "@/lib/server/firebase";
 import {
   INVALID_SCHEDULING_LINK_MESSAGE,
   normalizeSchedulingLink,
   resolveBookingLink,
-  shouldSyncCampaignBookingLink,
 } from "@/lib/scheduling-link";
-import {
-  emailWasSkipped,
-  sendNewSignupNotification,
-  sendWorkspaceInviteEmail,
-} from "@/lib/server/email";
-import { getAppBaseUrl } from "@/lib/server/runtime-config";
+import { sendNewSignupNotification } from "@/lib/server/email";
 import {
   acceptWorkspaceInvite,
-  createWorkspaceInvite,
   disconnectLinkedInConnectedBy,
-  listWorkspaceTeam,
   openSharedWorkspace,
   removeAllMembershipsForUser,
   removeWorkspaceMember,
   revokeWorkspaceInvite,
 } from "@/lib/server/workspace-team";
-import { workspaceDisplayName } from "@/lib/workspace-ownership";
-import { teammatesNeedOwnPlan } from "@/lib/workspace-team";
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import {
   ONBOARDING_SURVEY_SENT_EVENT,
@@ -102,7 +85,6 @@ import {
 } from "@/lib/server/appsumo";
 import {
   linkedInChatBelongsToAccount,
-  searchLinkedInProfilesByUrl,
   sendLinkedInChatMessage,
 } from "@/lib/server/linkedin";
 import { deleteOwnerLinkedInData, forgetLinkedInSession } from "@/lib/server/linkedin-accounts";
@@ -110,7 +92,7 @@ import { billingRenewsOnWhop } from "@/lib/account-deletion";
 import { cancelOwnPlan } from "@/lib/server/plan-cancellation";
 import { addExclusions, listExclusions, removeExclusion } from "@/lib/server/blacklist";
 import { BLOCKABLE_COUNTRIES, parseCountryExclusion, parseExclusionInput } from "@/lib/exclusions";
-import type { CampaignReplyHandling, CampaignStep, ProductProfile, SendWindow } from "@/lib/server/types";
+import type { CampaignReplyHandling, CampaignStep, SendWindow } from "@/lib/server/types";
 import { isLocalMode } from "@/lib/runtime-mode";
 import {
   productProfileIsReadyForSteal,
@@ -122,7 +104,17 @@ import {
   setActiveWorkspaceCookie,
   type WorkspaceAccess,
 } from "@/lib/server/active-workspace";
-import { resolveWebsiteFavicon } from "@/lib/server/website-favicon";
+import {
+  createWorkspaceFromWebsite,
+  deleteWorkspaceAndTeam,
+  findLinkedInSearchLeads,
+  inviteTeammate,
+  listLeadMessages,
+  refreshWorkspaceIdentity,
+  resolveSenderAccountIds,
+  saveProfileImage,
+  syncCampaignBookingLinks,
+} from "@/lib/server/workspace-actions";
 import { withActionErrors } from "@/lib/server/action-errors";
 import { buildLeadsCsv } from "@/lib/leads-csv";
 import { resolveTimeZone } from "@/lib/time-zone";
@@ -163,61 +155,6 @@ async function backfillNotificationEmail({ workspace, role }: WorkspaceAccess) {
     user?.primaryEmailAddress?.emailAddress || user?.emailAddresses[0]?.emailAddress || "";
   await updateWorkspaceNotificationEmail(workspace.id, email);
   return { ...workspace, notificationEmail: email || workspace.notificationEmail };
-}
-
-function hostnameFromWebsite(websiteUrl: string) {
-  try {
-    const withProtocol = /^https?:\/\//i.test(websiteUrl) ? websiteUrl : `https://${websiteUrl}`;
-    return new URL(withProtocol).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
-
-function emptyProductProfileFields(
-  websiteUrl = "",
-  companyName = "",
-): Omit<ProductProfile, "id" | "workspaceId" | "createdAt" | "updatedAt"> {
-  return {
-    websiteUrl,
-    description: "",
-    companyName,
-    industry: "",
-    companySize: "",
-    painPointsText: "",
-    pricingDetails: "",
-    schedulingLink: "",
-    keyFeatures: [],
-    socialProof: [],
-    linkedInCompanyPage: "",
-    useCases: [],
-    targetBuyers: [],
-    buyerTitles: [],
-    roleVocabulary: [],
-    industries: [],
-    companySizes: [],
-    painPoints: [],
-    keywords: [],
-    preferredLocations: [],
-  };
-}
-
-function refreshWorkspaceIdentity(
-  workspaceId: string,
-  profile: { websiteUrl?: string; companyName?: string },
-) {
-  after(async () => {
-    try {
-      const websiteUrl = profile.websiteUrl?.trim();
-      const faviconUrl = websiteUrl ? await resolveWebsiteFavicon(websiteUrl) : null;
-      await updateWorkspaceIdentity(workspaceId, {
-        name: profile.companyName,
-        faviconUrl: faviconUrl || undefined,
-      });
-    } catch (error) {
-      console.error("Failed to refresh workspace favicon", error);
-    }
-  });
 }
 
 function revalidateWorkspacePages() {
@@ -264,18 +201,10 @@ async function createWorkspaceActionImpl(formData: FormData) {
   const websiteUrl = String(formData.get("websiteUrl") || "").trim();
   if (!websiteUrl) throw new Error("Enter the landing page URL for this workspace.");
 
-  const typedName = String(formData.get("name") || "").trim();
-  const name = typedName || hostnameFromWebsite(websiteUrl) || "Workspace";
-  const faviconUrl = await resolveWebsiteFavicon(websiteUrl);
-  const workspace = await createOwnedWorkspace(userId, {
-    name,
-    faviconUrl: faviconUrl || undefined,
+  const workspace = await createWorkspaceFromWebsite(userId, {
+    websiteUrl,
+    name: String(formData.get("name") || ""),
   });
-  await upsertProductProfile(
-    workspace.id,
-    emptyProductProfileFields(websiteUrl, typedName || name),
-    null,
-  );
   await setActiveWorkspaceCookie(workspace.id);
   revalidateWorkspacePages();
   redirect("/workspace");
@@ -291,13 +220,7 @@ async function deleteWorkspaceActionImpl(workspaceId: string) {
   const id = workspaceId.trim();
   if (!id) throw new Error("Workspace not found.");
   const current = await resolveActiveWorkspace(userId);
-  if (!(await findOwnedWorkspace(userId, id))) throw new Error("Workspace not found.");
-  // Teammates go first, so LinkedIn they connected leaves with them instead
-  // of moving to the owner's original workspace.
-  for (const member of (await listWorkspaceTeam(id)).members) {
-    await removeWorkspaceMember(id, member.userId);
-  }
-  await deleteOwnedWorkspace(userId, id);
+  await deleteWorkspaceAndTeam(userId, id);
   if (current.id === id) {
     const remaining = await listWorkspacesForOwner(userId);
     const next = remaining.find((workspace) => workspace.id !== id) || remaining[0];
@@ -318,34 +241,17 @@ async function inviteTeammateActionImpl(email: string) {
   if (access.role !== "owner") throw new Error("Only the workspace owner can invite people.");
   requireActiveSubscription(access.workspace);
   const user = await currentUser();
-  const invite = await createWorkspaceInvite({
+  const { email: invited, link, emailed } = await inviteTeammate({
     workspace: access.workspace,
-    invitedByUserId: access.userId,
+    inviter: {
+      userId: access.userId,
+      name: user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress || "",
+      emails: (user?.emailAddresses ?? []).map((item) => item.emailAddress),
+    },
     email,
-    inviterEmails: (user?.emailAddresses ?? []).map((item) => item.emailAddress),
   });
-  const link = `${getAppBaseUrl()}/invite/${invite.id}`;
-  let emailed = false;
-  try {
-    const result = await sendWorkspaceInviteEmail({
-      to: invite.email,
-      inviterName: user?.fullName || user?.firstName || user?.primaryEmailAddress?.emailAddress || "",
-      workspaceName: workspaceDisplayName(access.workspace),
-      link,
-      expiresAt: invite.expiresAt,
-      needsOwnPlan: teammatesNeedOwnPlan(access.workspace.billing),
-      idempotencyKey: `workspace-invite-${invite.id}-${invite.updatedAt}`,
-    });
-    emailed = !emailWasSkipped(result);
-  } catch (error) {
-    // The invite exists either way; the owner can still copy the link.
-    console.error(
-      "[team] invite email failed:",
-      error instanceof Error ? error.message : error,
-    );
-  }
   revalidatePath("/workspace");
-  return { email: invite.email, link, emailed };
+  return { email: invited, link, emailed };
 }
 
 export async function inviteTeammateAction(...args: Parameters<typeof inviteTeammateActionImpl>) {
@@ -512,28 +418,16 @@ async function assertCampaignCanRun(
   }
 }
 
-// Sender rotation picked on the setup form: the main account plus any extra
-// accounts ticked under it. Every one must be connected in this workspace.
-// Fewer than two means no rotation, stored as an empty list.
 async function senderAccountIdsFromForm(
   workspaceId: string,
   formData: FormData,
   primaryId: string | undefined,
 ) {
-  const ids = [
-    ...new Set(
-      [primaryId || "", ...formData.getAll("senderAccountIds").map((value) => String(value))]
-        .map((value) => value.trim())
-        .filter(Boolean),
-    ),
-  ];
-  if (ids.length < 2) return [];
-  for (const id of ids) {
-    if (!(await getLinkedInAccountForWorkspace(workspaceId, id))) {
-      throw new Error("One of the LinkedIn accounts picked to send from is not connected.");
-    }
-  }
-  return ids;
+  return resolveSenderAccountIds(
+    workspaceId,
+    primaryId,
+    formData.getAll("senderAccountIds").map((value) => String(value)),
+  );
 }
 
 async function requireSelectedLinkedInAccount(workspaceId: string, formData: FormData) {
@@ -924,29 +818,7 @@ async function saveProductProfileActionImpl(
     companyName: stringFromForm(formData, "companyName", currentProfile?.companyName),
   });
 
-  // Copy the new workspace booking URL onto until-booked campaigns that have no link
-  // yet, or that still have the previous workspace URL. Per-agent overrides stay.
-  if (schedulingLink) {
-    try {
-      const campaigns = await listCampaigns(workspace.id);
-      await Promise.all(
-        campaigns
-          .filter((campaign) =>
-            shouldSyncCampaignBookingLink({
-              replyHandling: campaign.replyHandling,
-              campaignBookingLink: campaign.bookingLink,
-              previousWorkspaceLink: currentProfile?.schedulingLink,
-              nextWorkspaceLink: schedulingLink,
-            }),
-          )
-          .map((campaign) =>
-            updateCampaign(workspace.id, campaign.id, { bookingLink: schedulingLink }),
-          ),
-      );
-    } catch (error) {
-      console.error("Failed to copy booking link onto until-booked campaigns", error);
-    }
-  }
+  await syncCampaignBookingLinks(workspace.id, currentProfile?.schedulingLink, schedulingLink);
 
   revalidatePath("/workspace");
   revalidatePath("/my-product");
@@ -1060,9 +932,6 @@ export async function setOutreachPausedAction(...args: Parameters<typeof setOutr
   return withActionErrors(() => setOutreachPausedActionImpl(...args));
 }
 
-const PROFILE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
-const LOCAL_PROFILE_IMAGE_MAX_CHARS = 900_000;
-
 async function uploadProfileImageActionImpl(formData: FormData) {
   const workspace = await requireWorkspace();
   const file = formData.get("image");
@@ -1072,31 +941,10 @@ async function uploadProfileImageActionImpl(formData: FormData) {
       : file && typeof file === "object" && "arrayBuffer" in file && "size" in file
         ? (file as Blob)
         : null;
-  if (!blob || blob.size === 0) {
-    throw new Error("Choose an image to upload.");
-  }
-  if (blob.size > PROFILE_IMAGE_MAX_BYTES) {
-    throw new Error("Image must be under 2 MB.");
-  }
-  if (blob.type && !blob.type.startsWith("image/")) {
-    throw new Error("Use a PNG, JPEG, GIF, or WebP image.");
-  }
-
-  if (isLocalMode()) {
-    const buffer = Buffer.from(await blob.arrayBuffer());
-    const mime = blob.type || "image/jpeg";
-    const dataUrl = `data:${mime};base64,${buffer.toString("base64")}`;
-    if (dataUrl.length > LOCAL_PROFILE_IMAGE_MAX_CHARS) {
-      throw new Error("Image is too large. Try a smaller photo.");
-    }
-    await updateWorkspaceOwnerImage(workspace.id, dataUrl);
-  } else {
-    const { userId } = await auth();
-    if (!userId) throw new Error("Unauthorized");
-    const { clerkClient } = await import("@clerk/nextjs/server");
-    const clerk = await clerkClient();
-    await clerk.users.updateUserProfileImage(userId, { file: blob });
-  }
+  if (!blob) throw new Error("Choose an image to upload.");
+  const { userId } = await auth();
+  if (!userId) throw new Error("Unauthorized");
+  await saveProfileImage({ workspaceId: workspace.id, userId, image: blob });
   revalidatePath("/settings");
 }
 
@@ -1167,11 +1015,7 @@ async function getLeadOutreachActionImpl(leadId: string) {
 async function getLeadConversationActionImpl(leadId: string) {
   const workspace = await requireWorkspace();
   requireActiveSubscription(workspace);
-  const conversation = await getConversation(workspace.id, String(leadId || "").trim());
-  return [...(conversation?.messages || [])]
-    .filter((message) => message.body.trim())
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map(({ id, direction, senderName, body, createdAt }) => ({ id, direction, senderName, body, createdAt }));
+  return listLeadMessages(workspace.id, String(leadId || "").trim());
 }
 
 export async function getLeadConversationAction(...args: Parameters<typeof getLeadConversationActionImpl>) {
@@ -1460,55 +1304,10 @@ export async function importLinkedInCsvLeadsAction(...args: Parameters<typeof im
   return withActionErrors(() => importLinkedInCsvLeadsActionImpl(...args));
 }
 
-// One search page holds 10 people and each page is a LinkedIn page load on
-// the user's own account, so an import stops at 10 pages.
-const SEARCH_IMPORT_LIMIT = 100;
-
-// Runs a LinkedIn people search the user copied from their browser and returns
-// the people as CSV text for the outreach import step. Nothing is saved here:
-// the people are only imported when the agent launches, like an uploaded CSV.
 async function findLinkedInSearchLeadsActionImpl(rawUrl: string) {
   const workspace = await requireWorkspace();
   requireActiveSubscription(workspace);
-  const url = String(rawUrl || "").trim();
-  const parsed = parseLinkedInSearchUrl(url);
-  if (parsed?.kind === "search" && !parsed.pageUrl) {
-    // Sales Navigator runs on its own search API, which this client does not
-    // call yet. Running its keywords as a normal search would import people
-    // the user never filtered for.
-    throw new Error(
-      "Sales Navigator links are not supported yet. Run the same search on linkedin.com/search and paste that link.",
-    );
-  }
-  if (!parsed || parsed.kind !== "search" || parsed.resultType !== "PEOPLE") {
-    throw new Error(
-      "Paste a LinkedIn people search link. It looks like linkedin.com/search/results/people/?keywords=...",
-    );
-  }
-  const account = await getLinkedInAccount(workspace.id);
-  if (!account) throw new Error("Connect a LinkedIn account in Settings first. The search runs on it.");
-  const profiles = await searchLinkedInProfilesByUrl({
-    accountId: account.accountId,
-    url: parsed.pageUrl!,
-    limit: SEARCH_IMPORT_LIMIT,
-  });
-  const leads = profiles
-    .filter((profile) => profile.linkedInUrl && !isAnonymousLinkedInProfile(profile))
-    .map((profile) => ({
-      linkedInUrl: profile.linkedInUrl,
-      name: profile.name,
-      title: profile.title,
-      company: profile.company,
-      location: profile.location,
-    }));
-  if (!leads.length) {
-    throw new Error(
-      "That search returned nobody Omentir can contact. Check the link opens results on LinkedIn, or try a broader search.",
-    );
-  }
-  const csv = buildLinkedInLeadCsv(leads);
-  // Drops anything the CSV path would refuse, so the count shown is the count imported.
-  return { csv, count: parseLinkedInLeadCsv(csv).leads.length, limit: SEARCH_IMPORT_LIMIT };
+  return findLinkedInSearchLeads(workspace.id, String(rawUrl || ""));
 }
 
 export async function findLinkedInSearchLeadsAction(...args: Parameters<typeof findLinkedInSearchLeadsActionImpl>) {

@@ -46,8 +46,11 @@ import {
   listLinkedInInbox,
   sendLinkedInChatMessage,
 } from "./linkedin";
+import { matchInboxLeads } from "./inbox-leads";
+import { cachedInboxLeads, invalidateWorkspaceLists } from "./workspace-list-cache";
+import { findLeadChat, refreshWorkspaceIdentity } from "./workspace-actions";
 
-function asAgentError(error: unknown, fallback: string, status = 400): never {
+export function asAgentError(error: unknown, fallback: string, status = 400): never {
   if (error instanceof AgentApiOperationError) throw error;
   throw new AgentApiOperationError(
     error instanceof Error ? error.message : fallback,
@@ -194,6 +197,10 @@ export async function analyzeWebsiteResource(context: AgentApiContext, payload: 
     preferredLocations: analysis.preferredLocations,
     averageTicketSize: existing?.averageTicketSize,
   });
+  refreshWorkspaceIdentity(context.workspace.id, {
+    websiteUrl: parsed.data.websiteUrl,
+    companyName: analysis.companyName,
+  });
 
   return { productProfile };
 }
@@ -203,6 +210,7 @@ export async function importCsvLeadsResource(context: AgentApiContext, payload: 
     .object({
       agentId: z.string().trim().min(1),
       csvContents: z.string().min(1).max(1_000_000),
+      importSource: z.enum(["csv", "search"]).default("csv"),
     })
     .safeParse(payload);
   if (!parsed.success) {
@@ -221,6 +229,8 @@ export async function importCsvLeadsResource(context: AgentApiContext, payload: 
     asAgentError(error, "Could not parse the CSV.");
   }
 
+  const source = parsed.data.importSource === "search" ? "a LinkedIn search" : "CSV";
+  const reason = `Imported by the user from ${source}`;
   const existingLeads = await listLeads(context.workspace.id);
   const existingByUrl = new Map(
     existingLeads.map((lead) => [normalizeLinkedInProfileUrl(lead.linkedInUrl), lead]),
@@ -231,13 +241,14 @@ export async function importCsvLeadsResource(context: AgentApiContext, payload: 
       ...lead,
       sourceAgentId: existing?.sourceAgentId || agent.id,
       fitScore: 100,
-      scoreReasons: ["Imported by the user from CSV"],
-      summary: "Imported from CSV for outreach.",
-      leadReason: "Imported by the user from CSV",
+      scoreReasons: [reason],
+      summary: `Imported from ${source} for outreach.`,
+      leadReason: reason,
       outreachStatus: "new",
     });
   }
 
+  invalidateWorkspaceLists(context.workspace.id);
   return { imported: parsedCsv.leads.length, skipped: parsedCsv.skipped, agentId: agent.id };
 }
 
@@ -271,6 +282,7 @@ export async function deleteGroupResource(context: AgentApiContext, payload: unk
   } catch (error) {
     asAgentError(error, "Could not delete the lead group.", 409);
   }
+  invalidateWorkspaceLists(context.workspace.id);
   return { ok: true, groupId: parsed.data.groupId, deleted: true };
 }
 
@@ -283,6 +295,7 @@ export async function runScheduledActionNowResource(context: AgentApiContext, pa
   }
   try {
     const result = await executeScheduledActionNow(context.workspace.id, parsed.data.enrollmentId);
+    invalidateWorkspaceLists(context.workspace.id);
     return { ok: true, enrollmentId: parsed.data.enrollmentId, result };
   } catch (error) {
     asAgentError(error, "Could not run that scheduled action.", 409);
@@ -296,6 +309,7 @@ export async function stopLeadOutreachResource(context: AgentApiContext, payload
   }
   try {
     const stopped = await stopLeadOutreach(context.workspace.id, parsed.data.leadId);
+    invalidateWorkspaceLists(context.workspace.id);
     return { ok: true, leadId: parsed.data.leadId, stopped };
   } catch (error) {
     asAgentError(error, "Could not stop outreach for that lead.", 404);
@@ -353,8 +367,15 @@ export async function listInboxResource(context: AgentApiContext, payload: unkno
     })
     .slice(0, parsed.data.limit);
 
+  // The Omentir lead behind each chat, as Messages shows it. A failed lead read
+  // must not hide the inbox.
+  const leads = await cachedInboxLeads(context.workspace.id).catch((error) => {
+    console.error("[agent-api] inbox lead match failed:", error instanceof Error ? error.message : error);
+    return [];
+  });
+
   return {
-    threads,
+    threads: matchInboxLeads(threads, leads),
     senderAccounts: selected.map((account) => ({
       accountId: account.accountId,
       displayName: account.displayName,
@@ -367,14 +388,27 @@ export async function listInboxResource(context: AgentApiContext, payload: unkno
 export async function getChatMessagesResource(context: AgentApiContext, payload: unknown) {
   const parsed = z
     .object({
-      chatId: z.string().trim().min(1),
+      chatId: z.string().trim().min(1).optional(),
+      leadId: z.string().trim().min(1).optional(),
       accountId: z.string().trim().min(1).optional(),
       cursor: z.string().trim().min(1).optional(),
       limit: z.number().int().min(1).max(50).default(30),
     })
-    .safeParse(payload);
+    .safeParse(payload || {});
   if (!parsed.success) {
-    throw new AgentApiOperationError("chatId is required.", 400, parsed.error.flatten());
+    throw new AgentApiOperationError("Invalid chat payload.", 400, parsed.error.flatten());
+  }
+
+  if (!parsed.data.chatId) {
+    if (!parsed.data.leadId) throw new AgentApiOperationError("chatId or leadId is required.", 400);
+    const chat = await findLeadChat(context.workspace.id, parsed.data.leadId);
+    if (!chat) return { chatId: null, messages: [] };
+    const page = await listLinkedInChatMessagesPage({
+      chatId: chat.chatId,
+      limit: parsed.data.limit,
+      cursor: parsed.data.cursor,
+    });
+    return { ...chat, ...page };
   }
 
   const account = await requireOwnedInboxAccount(context, parsed.data.accountId);
