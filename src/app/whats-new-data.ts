@@ -16,6 +16,68 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    date: "2026-12-23",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "New agent type: Intent Signals (Alpha). It finds people who fit your ideal customer and whose company just raised money or is hiring, or who started a new job, posted about a topic or engaged with a competitor. Each lead shows the signal, its date and its source.",
+          "AI outreach has a Custom AI writing rules switch in agent setup. Write instructions for all steps, or set instructions, example messages and banned phrases for the invite note, each message and AI replies.",
+          "Agent API and MCP: your assistant can now create workspaces, manage teammates and restrictions, and edit queued messages. Billing, connecting LinkedIn and creating API keys stay in the app.",
+        ],
+      },
+      {
+        label: "Fixed",
+        items: [
+          "Emails about a lead's reply are sent again. They had been failing since November 16.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-22",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "Settings > Appearance has nine dark color themes. Your choice follows your login and doesn't change your teammates' colors.",
+          "Steal Customers setup finds your competitors and lists them for you to tick. You can add a link for any that are missing.",
+        ],
+      },
+      {
+        label: "Changed",
+        items: [
+          "You can cancel your plan inside Omentir instead of on Whop. You keep access until the billing period ends.",
+        ],
+      },
+      {
+        label: "Improved",
+        items: [
+          "Agents that reply until a meeting is booked now send your booking link to warm leads too, not only hot ones.",
+          "Messages no longer wait behind a long queue of invites.",
+          "The app, login and sign up load faster.",
+        ],
+      },
+      {
+        label: "Fixed",
+        items: [
+          "\"Skip people you're already connected with\" now stops those leads before anything is sent.",
+          "The goal and tone you pick in agent setup are now saved.",
+          "Tabs left open during an Omentir update no longer fail to save or send.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-16",
+    sections: [
+      {
+        label: "Changed",
+        items: ["Claude now writes outreach messages and scores leads."],
+      },
+    ],
+  },
+  {
     date: "2026-12-15",
     sections: [
       {
@@ -195,22 +257,6 @@ export const WHATS_NEW: WhatsNewEntry[] = [
         items: [
           "First messages to new connections are no longer blocked when LinkedIn has no chat with that person yet.",
         ],
-      },
-    ],
-  },
-  {
-    date: "2026-10-18",
-    sections: [
-      {
-        label: "Improved",
-        items: [
-          "App pages now use the full width of the window with a small margin on each side, instead of a narrow centered column.",
-          "On large workspaces, the agent page's action queue loads in about 2 seconds instead of 26.",
-        ],
-      },
-      {
-        label: "Fixed",
-        items: ["A dark square no longer shows inside the agent page."],
       },
     ],
   },
