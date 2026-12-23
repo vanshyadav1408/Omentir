@@ -2,6 +2,8 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import {
+  hostedAlertsFrom,
+  hostedDigestFrom,
   hostedNewSignupFrom,
   hostedNewSignupTo,
   hostedTransactionalFrom,
@@ -34,6 +36,15 @@ function hostedEmailEnabled() {
 /** Transactional From: operator's address in local mode; hosted default otherwise. */
 function transactionalFrom() {
   return process.env.EMAIL_FROM?.trim() || hostedTransactionalFrom();
+}
+
+/** Alerts and the digest have their own addresses on hosted; local mode keeps the operator's. */
+function alertsFrom() {
+  return isLocalMode() ? transactionalFrom() : hostedAlertsFrom();
+}
+
+function digestFrom() {
+  return isLocalMode() ? transactionalFrom() : hostedDigestFrom();
 }
 
 type InlineImage = { filename: string; contentType: string; contentId: string; body: Buffer };
@@ -135,6 +146,15 @@ async function uploadInlineImages(client: EmailClient, images: InlineImage[]) {
   }));
 }
 
+/**
+ * PostHog refuses a key over 255 characters, and a LinkedIn message ID alone
+ * can be longer. Such a key is hashed, not cut: two replies from one lead
+ * differ only near the end, and a cut key would drop the second email.
+ */
+function idempotencyHeader(key: string) {
+  return /^[\x21-\x7e]{1,255}$/.test(key) ? key : createHash("sha256").update(key).digest("hex");
+}
+
 async function sendEmail(client: EmailClient, email: OutgoingEmail): Promise<EmailSendResult> {
   const attachments = email.inlineImages?.length
     ? await uploadInlineImages(client, email.inlineImages)
@@ -154,7 +174,7 @@ async function sendEmail(client: EmailClient, email: OutgoingEmail): Promise<Ema
       ...(email.headers ? { headers: email.headers } : {}),
       ...(attachments ? { attachments } : {}),
     },
-    email.idempotencyKey ? { "Idempotency-Key": email.idempotencyKey } : {},
+    email.idempotencyKey ? { "Idempotency-Key": idempotencyHeader(email.idempotencyKey) } : {},
   );
   if (reply.ok) {
     const id = reply.json.message_id;
@@ -463,7 +483,7 @@ export async function sendReplyNotification(input: {
 
   return sendEmail(client, {
     templateKey: "lead_reply",
-    from: transactionalFrom(),
+    from: alertsFrom(),
     to: input.to,
     subject: `${input.leadName} wrote back on LinkedIn`,
     html,
@@ -562,7 +582,7 @@ export async function sendDailyDigestEmail(input: {
 
   return sendEmail(client, {
     templateKey: "daily_digest",
-    from: transactionalFrom(),
+    from: digestFrom(),
     to: input.to,
     subject: `Daily update: ${plural(stats.repliesReceived, "reply", "replies")}, ${plural(stats.newLeads, "new lead", "new leads")}`,
     html: email.html,
@@ -640,7 +660,7 @@ export async function sendInvitePauseNotification(input: {
 
   return sendEmail(client, {
     templateKey: "invite_pause_notification",
-    from: transactionalFrom(),
+    from: alertsFrom(),
     to: input.to,
     subject: accountLabel ? `Invites paused for ${accountLabel}` : "LinkedIn invites paused",
     html,
@@ -861,7 +881,7 @@ export async function sendInterestedLeadNotification(input: InterestedLeadEmailI
 
   return sendEmail(client, {
     templateKey: "interested_lead",
-    from: transactionalFrom(),
+    from: alertsFrom(),
     to: input.to,
     subject: email.subject,
     html: email.html,
@@ -963,7 +983,7 @@ export async function sendOwnerRequestNotification(input: OwnerRequestEmailInput
 
   return sendEmail(client, {
     templateKey: "owner_request",
-    from: transactionalFrom(),
+    from: alertsFrom(),
     to: input.to,
     subject: email.subject,
     html: email.html,

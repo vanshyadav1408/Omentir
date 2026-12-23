@@ -33,7 +33,17 @@ export function hostedContactEmail() {
 
 /** Default From for operational (transactional) mail when PostHog email is configured. */
 export function hostedTransactionalFrom() {
-  return envOr("EMAIL_FROM", "Omentir <notifications@omentir.com>");
+  return envOr("EMAIL_FROM", "Omentir <hi@omentir.com>");
+}
+
+/** Hosted-only: From for alerts, a lead's reply or paused LinkedIn invites. */
+export function hostedAlertsFrom() {
+  return envOr("HOSTED_ALERTS_FROM", "Omentir <alerts@omentir.com>");
+}
+
+/** Hosted-only: daily digest From. */
+export function hostedDigestFrom() {
+  return envOr("HOSTED_DIGEST_FROM", "Omentir <notifications@omentir.com>");
 }
 
 /** Hosted-only: new-signup internal notification From. */

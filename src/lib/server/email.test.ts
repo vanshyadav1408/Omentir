@@ -9,7 +9,10 @@ const {
   scheduleSignupWelcomeEmail,
   sendDailyDigestEmail,
   sendInterestedLeadNotification,
+  sendInvitePauseNotification,
+  sendOwnerRequestNotification,
   sendReplyNotification,
+  sendWorkspaceInviteEmail,
 } = await import("./email");
 
 type Call = { url: string; init: RequestInit };
@@ -76,10 +79,82 @@ test("an owner notification goes to PostHog as the app built it, keyed so a retr
   const body = sentBody(call);
   expect(body.template_key).toBe("lead_reply");
   expect(body.to).toBe("owner@example.com");
-  expect(body.from).toBe("Omentir <notifications@omentir.com>");
+  expect(body.from).toBe("Omentir <alerts@omentir.com>");
   expect(body.subject).toBe("Dana Reyes wrote back on LinkedIn");
   expect(String(body.html)).toContain("Sounds good, tell me more");
   expect(String(body.text)).toContain("Reply in Omentir: https://omentir.com/messages");
+});
+
+// Vansh picked these on 2026-12-23. Owners filter on the sender, so alerts and
+// the digest must not follow whatever EMAIL_FROM the server happens to set.
+test("each email comes from its own address: alerts@, notifications@ for the digest, hi@ for invites", async () => {
+  process.env.EMAIL_FROM = "Omentir <other@omentir.com>";
+  for (let i = 0; i < 6; i += 1) answers.push(() => json(202, { message_id: "m-1" }));
+  const to = "owner@example.com";
+
+  await sendReplyNotification({ to, leadName: "Dana", body: "Hi" });
+  await sendInterestedLeadNotification({ to, lead: { name: "Dana" }, interestReason: "Asked for a call" });
+  await sendOwnerRequestNotification({ to, lead: { name: "Dana" }, request: "A deck", message: "Send a deck", aiWillReply: true });
+  await sendInvitePauseNotification({ to, resumeAtText: "Dec 24, 9:00 AM" });
+  await sendDailyDigestEmail({
+    to,
+    day: "2026-12-23",
+    stats: { newLeads: 1, invitesSent: 0, connectionsAccepted: 0, messagesSent: 0, repliesReceived: 0 },
+  });
+  delete process.env.EMAIL_FROM;
+  await sendWorkspaceInviteEmail({
+    to,
+    inviterName: "Sam",
+    workspaceName: "Acme",
+    link: "https://omentir.com/invite/abc",
+    expiresAt: "2026-12-30T00:00:00.000Z",
+    needsOwnPlan: false,
+  });
+
+  expect(calls.map((call) => [sentBody(call).template_key, sentBody(call).from])).toEqual([
+    ["lead_reply", "Omentir <alerts@omentir.com>"],
+    ["interested_lead", "Omentir <alerts@omentir.com>"],
+    ["owner_request", "Omentir <alerts@omentir.com>"],
+    ["invite_pause_notification", "Omentir <alerts@omentir.com>"],
+    ["daily_digest", "Omentir <notifications@omentir.com>"],
+    ["workspace_invite", "Omentir <hi@omentir.com>"],
+  ]);
+});
+
+// A self-hosted install has no right to send as omentir.com.
+test("a self-hosted install sends alerts and the digest from its own address", async () => {
+  process.env.RUN_LOCALLY = "TRUE";
+  process.env.EMAIL_FROM = "Acme <crm@acme.test>";
+  for (let i = 0; i < 2; i += 1) answers.push(() => json(202, { message_id: "m-1" }));
+
+  await sendReplyNotification({ to: "owner@example.com", leadName: "Dana", body: "Hi" });
+  await sendDailyDigestEmail({
+    to: "owner@example.com",
+    day: "2026-12-23",
+    stats: { newLeads: 1, invitesSent: 0, connectionsAccepted: 0, messagesSent: 0, repliesReceived: 0 },
+  });
+
+  expect(calls.map((call) => sentBody(call).from)).toEqual(["Acme <crm@acme.test>", "Acme <crm@acme.test>"]);
+});
+
+// LinkedIn message IDs grew to about 273 characters on 2026-11-16. The keys
+// built from them passed PostHog's limit of 255, so every reply email was
+// refused and owners never heard that a lead had written back.
+test("a reply with a long LinkedIn message ID still emails the owner, once per reply", async () => {
+  const thread = `reply-user_workspace-lead-own_${"A".repeat(330)}`;
+  const keyFor = async (idempotencyKey: string) => {
+    answers.push(() => json(202, { message_id: "m-1" }));
+    await sendReplyNotification({ to: "owner@example.com", leadName: "Dana", body: "Hi", idempotencyKey });
+    return header(calls[calls.length - 1], "Idempotency-Key");
+  };
+
+  const first = await keyFor(`${thread}1`);
+
+  expect(first).toMatch(/^[\x21-\x7e]{1,255}$/);
+  // Reply sync reads the same reply again: PostHog must recognise the repeat.
+  expect(await keyFor(`${thread}1`)).toBe(first);
+  // The lead's next reply is a new email, though only the end of its ID differs.
+  expect(await keyFor(`${thread}2`)).not.toBe(first);
 });
 
 test("a recipient PostHog will never deliver to resolves instead of throwing, so the caller keeps its claim", async () => {
