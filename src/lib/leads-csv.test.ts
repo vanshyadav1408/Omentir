@@ -22,6 +22,13 @@ function lead(overrides: Partial<LeadCsvRow> = {}): LeadCsvRow {
 }
 
 describe("buildLeadsCsv", () => {
+  test("exports the intent breakdown alongside spreadsheet-safe source text", () => {
+    const csv = buildLeadsCsv([lead({ intent: {
+      score: 70, strength: 75, authority: 65, freshness: 60, confidence: 60, evidence: "=untrusted",
+    } })], "UTC");
+    expect(csv).toContain("70,75,65,60,60,'=untrusted");
+  });
+
   test("prefixes a formula-looking name so a spreadsheet does not execute exported lead data", () => {
     const csv = buildLeadsCsv([lead({ name: "=HYPERLINK(A1)" })], "UTC");
     expect(csv).toContain("'=HYPERLINK(A1)");

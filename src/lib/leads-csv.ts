@@ -34,6 +34,12 @@ export function buildLeadsCsv(rows: LeadCsvRow[], timeZone: string) {
     "Signal URL",
     "Outreach Status",
     "Added",
+    "Intent Score",
+    "Product Need",
+    "Buying Authority",
+    "Freshness",
+    "Evidence Confidence",
+    "Source Excerpt",
   ];
   const lines = rows.map((lead) =>
     [
@@ -51,6 +57,12 @@ export function buildLeadsCsv(rows: LeadCsvRow[], timeZone: string) {
       // The workspace's calendar day, not UTC's - a lead added at 11pm local
       // otherwise exports under tomorrow's date.
       zonedDayKey(lead.createdAt, timeZone),
+      String(lead.intent?.score ?? ""),
+      String(lead.intent?.strength ?? ""),
+      String(lead.intent?.authority ?? ""),
+      String(lead.intent?.freshness ?? ""),
+      String(lead.intent?.confidence ?? ""),
+      lead.intent?.evidence || "",
     ]
       .map(csvCell)
       .join(","),

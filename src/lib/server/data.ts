@@ -2073,6 +2073,7 @@ export async function listLeadPreviews(
     // summary and scoreReasons stay off the list: they were ~40% of its bytes
     // and only the CSV export reads them (exportLeadGroupCsvAction).
     "fitScore",
+    "intent",
     "signalType",
     "signalText",
     "signalUrl",
@@ -2327,6 +2328,7 @@ export async function upsertLead(workspaceId: string, groupId: string, lead: Par
       summary: lead.summary || "",
       profileContext: lead.profileContext,
       fitScore: lead.fitScore || 0,
+      intent: lead.intent,
       scoreReasons: lead.scoreReasons || [],
       signalType: lead.signalType,
       signalSource: lead.signalSource,

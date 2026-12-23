@@ -141,6 +141,20 @@ describe("events built from what the model read", () => {
     text: "",
   });
 
+  test("only verbatim source passages can support a need or appear in a draft", () => {
+    const result = { ...article("2026-12-16"), text: "We will expand\n  our sales team." };
+    const excerpt = "We will expand our sales team.";
+    const [event] = buildSignalEvents({ trigger: "funding", subject: "B2B" }, [result], [
+      { index: 0, company: "Acme", evidence: [excerpt, excerpt, "We need to buy outreach software."] },
+    ]);
+    expect(event.evidence).toEqual([excerpt]);
+    const draft = intentSignalForDrafting({
+      signalType: event.trigger, leadReason: event.text, intent: { evidence: excerpt },
+    }, Date.now());
+    expect(draft).toContain("Company source excerpt: " + excerpt);
+    expect(draft).not.toContain("Their own words");
+  });
+
   test("a raise reads as a plain fact with the amount and round when the article gives them", () => {
     const results = [article("2026-12-10T00:00:00.000Z"), article("2026-12-16T00:00:00.000Z"), article("2026-12-12T00:00:00.000Z")];
     const events = buildSignalEvents({ trigger: "funding", subject: "B2B SaaS" }, results, [

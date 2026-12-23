@@ -305,6 +305,15 @@ export type LeadEngagementContext = {
   kind: "comment" | "reaction";
 };
 
+export type LeadIntent = {
+  score: number;
+  strength: number;
+  authority: number;
+  freshness: number;
+  confidence: number;
+  evidence: string;
+};
+
 export type Lead = {
   id: string;
   workspaceId: string;
@@ -319,6 +328,7 @@ export type Lead = {
   summary: string;
   profileContext?: LinkedInProfileContext;
   fitScore: number;
+  intent?: LeadIntent;
   scoreReasons: string[];
   signalType?: LeadSignalType;
   signalSource?: string;
@@ -355,6 +365,7 @@ export type LeadPreview = Pick<
   | "company"
   | "location"
   | "fitScore"
+  | "intent"
   | "signalType"
   | "signalText"
   | "signalUrl"

@@ -101,6 +101,7 @@ import {
   type SignalSearch,
 } from "../intent-signals";
 import { findSignalCompanyPeople, findSignalEvents } from "./intent-signals";
+import { conflictingExecutives, intentProduct, MIN_INTENT_SCORE, type IntentEvidence } from "./intent-scoring";
 
 // 65 matches scoreLeadForProduct's "clear functional buyer" band so people
 // whose job needs the product are not discarded for imperfect title wording.
@@ -144,6 +145,8 @@ type SearchCriteria = {
 };
 
 type ObservedSignal = {
+  evidence?: string[];
+  roleConflict?: boolean;
   personKey: string;
   lead: Partial<Lead>;
   signalType: LeadSignalType;
@@ -1050,7 +1053,7 @@ async function collectFromIntentSignals(input: {
   deadline: number;
 }) {
   let added = 0;
-  const add = (event: IntentSignalEvent, person: SignalPerson) => {
+  const add = (event: IntentSignalEvent, person: SignalPerson, roleConflict = false) => {
     addObservedSignal(input.candidates, {
       lead: {
         name: person.name,
@@ -1060,6 +1063,8 @@ async function collectFromIntentSignals(input: {
         location: person.location,
       },
       signalType: event.trigger,
+      evidence: event.evidence,
+      roleConflict,
       signalSource: SIGNAL_SOURCE[event.trigger],
       signalText: event.quote || event.text,
       signalUrl: event.url,
@@ -1082,6 +1087,7 @@ async function collectFromIntentSignals(input: {
       for (const event of companyEventsForDay(events, input.daySlot)) {
         if (!hasRunTime(input.deadline)) break;
         const people = await findSignalCompanyPeople(event, input.titles);
+        const conflicts = conflictingExecutives(people);
         const buyers = people
           .filter((person) => matchesTargetTitle(person.title, input.matchTitles, input.roleVocabulary))
           .filter((person) =>
@@ -1091,7 +1097,7 @@ async function collectFromIntentSignals(input: {
           // Prefer known matches. A blank location can still be resolved by enrichment.
           .sort((a, b) => Number(Boolean(b.location)) - Number(Boolean(a.location)))
           .slice(0, PEOPLE_PER_COMPANY);
-        for (const person of buyers) add(event, person);
+        for (const person of buyers) add(event, person, conflicts.has(person.linkedInUrl));
       }
     } catch (error) {
       await logSourceError(
@@ -1105,12 +1111,17 @@ async function collectFromIntentSignals(input: {
 }
 
 export async function enrichLinkedInLead(account: LinkedInAccount, lead: Partial<Lead>) {
+  const profile = await lookupLeadProfile(account, lead);
+  return profile ? mergeLead(lead, profile) : lead;
+}
+
+async function lookupLeadProfile(account: LinkedInAccount, lead: Partial<Lead>) {
   // Public identifiers are stable across connected accounts. Provider ids can
   // come from a different workspace-owned account when people-search fallback
   // is used, so prefer the public profile slug for enrichment on the agent's
   // selected outreach account.
   const identifier = getPublicIdentifier(lead.linkedInUrl) || lead.providerProfileId;
-  if (!identifier) return lead;
+  if (!identifier) return null;
 
   const workspaceAccounts = await listLinkedInAccounts(account.workspaceId);
   const enrichmentAccounts = [
@@ -1145,7 +1156,7 @@ export async function enrichLinkedInLead(account: LinkedInAccount, lead: Partial
           }
         : profile;
 
-      return mergeLead(lead, enrichedProfile);
+      return enrichedProfile;
     } catch (error) {
       console.error(
         `[people-engine] failed to enrich lead through ${enrichmentAccount.id}:`,
@@ -1154,7 +1165,7 @@ export async function enrichLinkedInLead(account: LinkedInAccount, lead: Partial
     }
   }
 
-  return lead;
+  return null;
 }
 
 function applyLinkedInActivity(
@@ -1211,6 +1222,24 @@ async function persistCandidateSignals(agent: Agent, candidate: Candidate) {
   }
 
   return persisted;
+}
+
+function intentPassages(signal: ObservedSignal) {
+  if (!signal.signalUrl || signal.signalType === "post_reaction") return [];
+  if (signal.evidence?.length) return signal.evidence;
+  const personalPost = signal.signalType === "new_job" || signal.signalType === "topic_post";
+  const words = signal.engagementContext?.commentText ||
+    (personalPost && signal.signalText !== signal.leadReason ? signal.signalText : "");
+  return words ? [words] : [];
+}
+
+function intentEvidence(candidate: Candidate): IntentEvidence[] {
+  return candidate.signals.flatMap((signal, signalIndex) =>
+    intentPassages(signal).map((passage) => ({
+      signalIndex, type: signal.signalType, fact: signal.leadReason,
+      passage: passage.slice(0, 500), observedAt: signal.signalObservedAt, url: signal.signalUrl,
+    })),
+  ).slice(0, 12);
 }
 
 function primarySignal(candidate: Candidate) {
@@ -1359,6 +1388,10 @@ export async function runPeopleEngineForAgent(input: {
   // ticked. It keeps its ICP but runs no cold title or keyword search.
   const triggers = stealOnly ? [] : agentSignalTriggers(input.agent);
   const signalAgent = triggers.length > 0;
+  const product = signalAgent ? intentProduct(input.profile) : null;
+  if (signalAgent && !product) {
+    throw new Error("Describe your product in Workspace before running Intent Signals.");
+  }
   // Steal has no geo ICP form. Comment actors often ship blank location, and
   // falling back to My Product preferredLocations would hard-drop the whole
   // pool before product-fit scoring. Classic agents keep agent filters first,
@@ -1716,6 +1749,8 @@ export async function runPeopleEngineForAgent(input: {
   let enrichments = 0;
   let activeCandidates = 0;
   let activityUnverifiable = 0;
+  let unsupportedSignals = 0;
+  let unconfirmedEmployers = 0;
   let timeBudgetExpired = false;
   let filterCapReached = false;
   const newRejections = new Map<string, string>();
@@ -1861,13 +1896,25 @@ export async function runPeopleEngineForAgent(input: {
     );
     if (existingLead) continue;
 
+    // A bare reaction or a headline cannot justify spending a profile view.
+    if (signalAgent) {
+      candidate.signals = candidate.signals.filter((signal) => intentPassages(signal).length);
+      if (!candidate.signals.length) {
+        unsupportedSignals += 1;
+        continue;
+      }
+    }
+
     // Signals above are already persisted; bound the costly part (live profile
     // views) so a high-candidate run can't rack up account-risking view counts.
     let enrichedLead: Partial<Lead>;
+    let roleChecked = false;
     if (enrichments >= enrichmentLimit) continue;
     enrichments += 1;
     try {
-      enrichedLead = await enrichLinkedInLead(input.account, candidate.lead);
+      const profile = await lookupLeadProfile(input.account, candidate.lead);
+      roleChecked = Boolean(profile?.title && profile.company);
+      enrichedLead = profile ? mergeLead(candidate.lead, profile) : candidate.lead;
     } catch (error) {
       // Provider blips on one profile must not fail the whole agent run.
       console.error(
@@ -1882,15 +1929,18 @@ export async function runPeopleEngineForAgent(input: {
 
     // A cached employer can be stale. Keep independent signals for the
     // same person if their current profile contradicts the company event.
-    if (signalAgent && enrichedLead.company) {
-      const employer = enrichedLead.company;
-      const stillApplies = (type: LeadSignalType, company?: string) =>
-        (type !== "funding" && type !== "hiring") || couldBeSameCompany(company || "", employer);
-      candidate.signals = candidate.signals.filter((signal) => stillApplies(signal.signalType, signal.lead.company));
-      persistedSignals = persistedSignals.filter((signal) => stillApplies(signal.signalType, signal.personCompany));
+    if (signalAgent) {
+      candidate.signals = candidate.signals.filter((signal) => {
+        if (signal.signalType !== "funding" && signal.signalType !== "hiring") return true;
+        if (signal.roleConflict && !roleChecked) return false;
+        return !enrichedLead.company || couldBeSameCompany(signal.lead.company || "", enrichedLead.company);
+      });
     }
-    const firstSignal = primarySignal(candidate);
-    if (!firstSignal) continue;
+    const primary = primarySignal(candidate);
+    if (!primary) {
+      unconfirmedEmployers += 1;
+      continue;
+    }
 
     // After live enrichment, re-check the current role against the agent titles.
     if (
@@ -1935,6 +1985,16 @@ export async function runPeopleEngineForAgent(input: {
       break;
     }
 
+    const evidence = signalAgent ? intentEvidence(candidate) : [];
+    // A weak signal can recur across runs. Reconsider it only when the
+    // product, the role or the evidence changes. Storage hashes this key.
+    const signalKey = signalAgent ? JSON.stringify([
+      input.agent.id, candidate.personKey, product, enrichedLead.title, enrichedLead.company, roleChecked, evidence,
+    ]) : "";
+    if (signalKey && wasRejected(signalKey)) {
+      knownRejected += 1;
+      continue;
+    }
     let score: Awaited<ReturnType<typeof scoreLeadForProduct>>;
     try {
       score = await scoreLeadForProduct(
@@ -1943,17 +2003,18 @@ export async function runPeopleEngineForAgent(input: {
           // A LinkedIn keyword query returning this person is only a sourcing
           // hint. It is not their profile text and must never masquerade as
           // direct evidence when profile enrichment is unavailable.
-          summary: enrichedLead.summary || directSignalEvidence(firstSignal),
-          signalType: firstSignal.signalType,
-          signalSource: firstSignal.signalSource,
-          signalText: firstSignal.signalText,
-          signalUrl: firstSignal.signalUrl,
-          leadReason: firstSignal.leadReason,
-          engagementContext: firstSignal.engagementContext,
+          summary: enrichedLead.summary || directSignalEvidence(primary),
+          signalType: primary.signalType,
+          signalSource: primary.signalSource,
+          signalText: primary.signalText,
+          signalUrl: primary.signalUrl,
+          leadReason: primary.leadReason,
+          engagementContext: primary.engagementContext,
         },
         input.profile,
         input.agent,
         input.timezone,
+        signalAgent ? { evidence, roleChecked } : undefined,
       );
     } catch (error) {
       if (error instanceof LeadFilterCapReached) {
@@ -1969,10 +2030,16 @@ export async function runPeopleEngineForAgent(input: {
       continue;
     }
 
-    if (score.fitScore < QUALIFIED_SCORE_THRESHOLD) {
-      if (score.questionKey) newRejections.set(candidate.personKey, score.questionKey);
+    if (score.fitScore < QUALIFIED_SCORE_THRESHOLD ||
+        (signalAgent && (!score.intent || score.intent.score < MIN_INTENT_SCORE))) {
+      if (score.questionKey) newRejections.set(signalKey || candidate.personKey, score.questionKey);
       lowScoreCandidates += 1;
       continue;
+    }
+    const firstSignal = score.signalIndex === undefined ? primary : candidate.signals[score.signalIndex];
+    if (signalAgent) {
+      persistedSignals = persistedSignals.filter((signal) =>
+        signal.signalType === firstSignal.signalType && signal.signalUrl === firstSignal.signalUrl);
     }
 
     enrichedLead = mergeLead(enrichedLead, {
@@ -1985,6 +2052,7 @@ export async function runPeopleEngineForAgent(input: {
       lead = await upsertLead(input.agent.workspaceId, input.agent.targetGroupId, {
         ...enrichedLead,
         fitScore: score.fitScore,
+        intent: score.intent,
         scoreReasons: [...score.scoreReasons, firstSignal.leadReason],
         sourceAgentId: input.agent.id,
         signalType: firstSignal.signalType,
@@ -2067,6 +2135,7 @@ export async function runPeopleEngineForAgent(input: {
       `${outOfRegionCandidates} out of region, ${enrichments} profile views spent` +
       `, people search hits: ${peopleSearchHits}` +
       `${signalAgent ? `, intent signal hits: ${signalHits}` : ""}` +
+      (signalAgent ? `, missing evidence: ${unsupportedSignals}, role or employer conflicts: ${unconfirmedEmployers}` : "") +
       `, skipped post noise: ${skippedPostNoise}` +
       `, title filtered: ${titleFiltered}` +
       `, anonymous/unresolved: ${anonymousDropped}` +

@@ -123,7 +123,8 @@ export function pageLeads(
     );
   });
   // Array.prototype.sort is stable, so equal scores keep the list's order.
-  matching.sort((a, b) => (b.fitScore || 0) - (a.fitScore || 0));
+  matching.sort((a, b) => (b.intent?.score ?? b.fitScore ?? 0) - (a.intent?.score ?? a.fitScore ?? 0) ||
+    (b.fitScore || 0) - (a.fitScore || 0));
 
   const total = matching.length;
   const totalPages = Math.max(1, Math.ceil(total / normalized.perPage));

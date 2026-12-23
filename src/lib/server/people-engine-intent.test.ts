@@ -1,6 +1,6 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import type { IntentSignalEvent, IntentSignalTrigger, SignalPerson } from "../intent-signals";
-import type { Agent, Lead, LinkedInAccount } from "./types";
+import type { Agent, Lead, LinkedInAccount, ProductProfile } from "./types";
 
 mock.module("server-only", () => ({}));
 
@@ -10,23 +10,51 @@ let events: IntentSignalEvent[];
 let people: SignalPerson[];
 let backlog: unknown[];
 let postDate: string;
+let product: ProductProfile | null;
+const rejected = new Set<string>();
+const claims: boolean[] = [];
+const viewed: string[] = [];
+const originalFetch = globalThis.fetch;
+const originalKey = process.env.TYPESAFE_API_KEY;
+process.env.TYPESAFE_API_KEY = "test";
+// Hold ICP fit fixed. Only a workspace that automates outreach should
+// qualify an event about building a sales pipeline.
+globalThis.fetch = (async (_url, init) => {
+  const { state, questions } = JSON.parse(String(init?.body));
+  const relevant = state.sender_product.useCases.includes("Automate outreach");
+  return Response.json({ answers: {
+    fit: { type: "score", score: 4 },
+    need: { type: "score", score: relevant ? 3 : 0 },
+    authority: { type: "score", score: 3 },
+    ...(questions.proof ? { proof: { type: "choice", choice: "s1" } } : {}),
+  } });
+}) as typeof fetch;
+afterAll(() => {
+  globalThis.fetch = originalFetch;
+  if (originalKey === undefined) delete process.env.TYPESAFE_API_KEY;
+  else process.env.TYPESAFE_API_KEY = originalKey;
+});
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const person = (name: string, location = "Boston") => ({
   name, location, title: "Head of Sales", company: "Acme", linkedInUrl: `https://linkedin.com/in/${name}`,
 });
 const funding = (): IntentSignalEvent => ({
   trigger: "funding", text: "Acme raised $5M", quote: "", observedAt: ago(1),
+  evidence: ["We will spend the funding on outbound sales."],
   url: "https://news.example.org/acme", company: { name: "Acme", website: "", description: "" },
 });
 
 mock.module("./data", () => ({
   listLeads: async () => [],
   listLinkedInAccounts: async () => [],
-  loadWorkspaceLeadRejections: async () => () => false,
+  consumeDailyQuota: async () => true,
+  loadWorkspaceLeadRejections: async () => (key: string) => rejected.has(key),
   logAutomationRun: async () => {},
   markLeadSignalPromoted: async (id: string) => promoted.push(id),
   saveDiscoveryBacklog: async () => 0,
-  saveLeadRejections: async () => {},
+  saveLeadRejections: async (_agent: Agent, keys: Map<string, string>) => {
+    for (const key of keys.keys()) rejected.add(key);
+  },
   takeDiscoveryBacklog: async () => backlog,
   updateAgentPeopleEngineCursor: async () => true,
   upsertLeadSignal: async (signal: { signalType: string }) => ({ signal: { ...signal, id: signal.signalType } }),
@@ -36,10 +64,9 @@ mock.module("./data", () => ({
   },
 }));
 mock.module("./blacklist", () => ({ getBlockedCountryKeys: async () => ({ countries: new Set() }) }));
-mock.module("./workspace-lead-history", () => ({ wasWorkspaceLeadProcessed: async () => false }));
-mock.module("./lead-qualification", () => ({
-  LeadFilterCapReached: class extends Error {},
-  scoreLeadForProduct: async () => ({ fitScore: 90, scoreReasons: [] }),
+mock.module("./workspace-lead-history", () => ({
+  wasWorkspaceLeadProcessed: async () => false,
+  claimWorkspaceLead: async () => async (done: boolean) => claims.push(done),
 }));
 mock.module("./intent-signals", () => ({
   findSignalEvents: async ({ trigger }: { trigger: string }) => events.filter((event) => event.trigger === trigger),
@@ -60,11 +87,16 @@ mock.module("./linkedin", () => ({
   listLinkedInPostsForProfile: async ({ identifier }: { identifier: string }) => [
     { id: identifier, text: "Product update", url: `https://linkedin.com/posts/${identifier}`, created_at: postDate },
   ],
-  listLinkedInPostComments: async () => [],
+  listLinkedInPostComments: async () => [
+    { profile: person("commenter"), text: "How do you automate outbound follow-ups for a new sales team?" },
+  ],
   listLinkedInPostReactions: async ({ postId }: { postId: string }) => [{ profile: person(postId) }],
   normalizeLinkedInActor: (profile: SignalPerson) => profile,
-  retrieveLinkedInProfile: async ({ identifier }: { identifier: string }) =>
-    identifier === "moved" ? { company: "Elsewhere" } : null,
+  retrieveLinkedInProfile: async ({ identifier }: { identifier: string }) => {
+    viewed.push(identifier);
+    if (identifier === "verified") return person(identifier);
+    return identifier === "moved" ? { company: "Elsewhere" } : null;
+  },
   retrieveLinkedInCompanyEvidence: async () => null,
   takeLinkedInSearchLimitNotice: () => false,
 }));
@@ -83,11 +115,15 @@ async function discover(...triggers: IntentSignalTrigger[]) {
     },
   };
   await runPeopleEngineForAgent({
-    agent, account: { id: "account" } as LinkedInAccount, profile: null, timezone: "UTC",
+    agent, account: { id: "account" } as LinkedInAccount, profile: product, timezone: "UTC",
   });
 }
 
 beforeEach(() => {
+  product = { useCases: ["Automate outreach"] } as ProductProfile;
+  claims.length = 0;
+  viewed.length = 0;
+  rejected.clear();
   events = [];
   people = [];
   backlog = [];
@@ -139,9 +175,67 @@ test("expired and deselected events cannot slip through on a refill", async () =
   expect(saved).toEqual([]);
 });
 
-test("competitor likes need dated evidence from the chosen page", async () => {
+test("only a dated substantive comment qualifies, never the bare like on the same post", async () => {
   for (postDate of [ago(120), "", ago(-2), ago(1)]) await discover("competitor_engagement");
-  expect(saved.map((lead) => lead.name)).toEqual(["rival"]);
+  expect(saved.map((lead) => lead.name)).toEqual(["commenter"]);
+  expect(viewed).not.toContain("rival");
+});
+
+test("a company headline without source evidence spends no profile views", async () => {
+  events = [{ ...funding(), evidence: [] }];
+  people = [person("buyer")];
+  await discover("funding");
+  expect(viewed).toEqual([]);
+  expect(saved).toEqual([]);
+});
+
+test("the search subject cannot stand in for the author's missing words", async () => {
+  events = [{ trigger: "topic_post", text: "Posted about outbound", quote: "",
+    observedAt: ago(1), url: "https://linkedin.com/posts/buyer_topic", person: person("buyer") }];
+  await discover("topic_post");
+  expect(viewed).toEqual([]);
+  expect(saved).toEqual([]);
+});
+
+test("a competing executive claim needs a live title and employer", async () => {
+  events = [funding()];
+  people = ["unchecked", "verified"].map((name) => ({ ...person(name), title: "Head of Sales, CRO" }));
+  await discover("funding");
+  expect(saved.map((lead) => lead.name)).toEqual(["verified"]);
+  expect(saved[0].intent?.confidence).toBe(100);
+});
+
+test("a company name and a perfect title match cannot substitute for a product", async () => {
+  product = { companyName: "Sender" } as ProductProfile;
+  await expect(discover("funding")).rejects.toThrow("Describe your product");
+  expect(claims).toEqual([]);
+});
+
+test("a weak event is remembered only for the same product and evidence", async () => {
+  events = [funding()];
+  people = [person("buyer")];
+  product = { useCases: ["Track stock"] } as ProductProfile;
+  await discover("funding");
+  await discover("funding");
+  expect(saved).toEqual([]);
+  expect(claims).toEqual([false]);
+  events[0].evidence = ["We are adding sales reps to automate follow-ups."];
+  await discover("funding");
+  expect(claims).toEqual([false, false]);
+  product.useCases = ["Automate outreach"];
+  await discover("funding");
+  expect(claims).toEqual([false, false, true]);
+  expect(saved[0].intent?.evidence).toBe(events[0].evidence[0]);
+});
+
+test("only the event behind the selected passage gets attributed and promoted", async () => {
+  events = [funding(), { ...funding(), trigger: "hiring", text: "Acme is hiring SDRs",
+    url: "https://example.org/role", evidence: ["We need help with outbound sales."] }];
+  people = [person("buyer")];
+  await discover("funding", "hiring");
+  expect(saved[0].intent?.evidence).toBe(events[1].evidence?.[0]);
+  expect(saved[0].signalUrl).toBe(events[1].url);
+  expect(promoted).toEqual(["hiring"]);
 });
 
 test("a recent job announcement is the author's own LinkedIn activity", async () => {

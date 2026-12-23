@@ -24,6 +24,15 @@ function lead(overrides: Partial<LeadPreview> & { id: string }): LeadPreview {
 const groups = [{ id: "g1" }, { id: "g2" }];
 
 describe("Leads page rows", () => {
+  test("a concrete product need outranks a better title match in the signal list", () => {
+    const intent = { score: 55, strength: 55, authority: 50, freshness: 80, confidence: 60, evidence: "Sales" };
+    const page = pageLeads([
+      lead({ id: "title", fitScore: 99, intent }),
+      lead({ id: "need", fitScore: 80, intent: { ...intent, score: 85 } }),
+    ], groups, {});
+    expect(page.leads.map((item) => item.id)).toEqual(["need", "title"]);
+  });
+
   test("leave out leads whose groups are all gone, including legacy orphans", () => {
     const page = pageLeads(
       [

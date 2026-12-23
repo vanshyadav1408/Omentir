@@ -86,7 +86,8 @@ export async function findSignalEvents(
   industries: string[],
   daySlot: number,
 ): Promise<IntentSignalEvent[]> {
-  const key = `search:${JSON.stringify([daySlot, search.trigger, search.query, search.days, industries])}`;
+  // Older answers held only headlines. Cache public evidence, never a workspace's judgment.
+  const key = `search:v2:${JSON.stringify([daySlot, search.trigger, search.query, search.days, industries])}`;
   const cached = await readSignalCache<IntentSignalEvent[]>(key, SEARCH_TTL_MS);
   if (cached) return cached;
 
@@ -97,7 +98,7 @@ export async function findSignalEvents(
       startPublishedDate: new Date(Date.now() - search.days * DAY_MS).toISOString(),
       ...(search.category ? { category: search.category } : {}),
       ...(search.includeDomains ? { includeDomains: search.includeDomains } : {}),
-      contents: { text: { maxCharacters: 1200 } },
+      contents: { text: { maxCharacters: 5000 } },
     })
   ).map((result) => ({
     url: text(result.url),

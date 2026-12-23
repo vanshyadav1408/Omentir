@@ -293,6 +293,7 @@ function excerpt(text: string, max: number) {
 /** One signal found on the web, about a person or about a company. */
 export type IntentSignalEvent = {
   trigger: WebSignalTrigger;
+  evidence?: string[];
   /** The fact in one line, as shown on the lead. */
   text: string;
   /** The person's own words, for a signal that is a post. */
@@ -315,6 +316,7 @@ export type SignalPerson = {
 /** What the model read out of one search result. Everything else is code. */
 export type ExtractedSignal = {
   index: number;
+  evidence?: string[];
   company?: string;
   website?: string;
   description?: string;
@@ -348,6 +350,13 @@ export function buildSignalEvents(
     if (!when) continue;
     const company = (item.company || "").trim();
     const role = (item.role || "").trim();
+    // Never display or score a model's paraphrase as proof. A post's profile
+    // headline is not part of what its author said in the post.
+    const fromCompany = search.trigger === "funding" || search.trigger === "hiring";
+    const source = fromCompany ? result.text.replace(/\s+/g, " ") : linkedInPostBody(result.text);
+    const evidence = [...new Set((item.evidence || [])
+      .map((value) => value.replace(/\s+/g, " ").trim())
+      .filter((value) => value.length >= 12 && source.includes(value)))].slice(0, 3);
 
     if (search.trigger === "funding" || search.trigger === "hiring") {
       if (!company) continue;
@@ -364,6 +373,7 @@ export function buildSignalEvents(
           : "raised new funding";
       events.push({
         trigger: search.trigger,
+        ...(evidence.length ? { evidence } : {}),
         text: search.trigger === "funding" ? `${company} ${raised}` : `${company} is hiring: ${role}`,
         quote: "",
         url: result.url,
@@ -383,6 +393,7 @@ export function buildSignalEvents(
     seen.add(author.linkedInUrl);
     events.push({
       trigger: search.trigger,
+      ...(evidence.length ? { evidence } : {}),
       text:
         search.trigger === "new_job"
           ? `Started a new role${role ? `: ${role}` : ""}${company ? ` at ${company}` : ""}`
@@ -507,19 +518,22 @@ export function intentSignalForDrafting(
     signalText?: string | null;
     leadReason?: string | null;
     signalObservedAt?: string | null;
+    intent?: { evidence: string };
   },
   now: number,
 ) {
   if (!isWebSignalTrigger(lead.signalType)) return "";
   const happened = (lead.leadReason || lead.signalText || "").trim();
   if (!happened) return "";
-  const words = (lead.signalText || "").trim();
+  const words = (lead.intent?.evidence || lead.signalText || "").trim();
+  const company = lead.signalType === "hiring" || lead.signalType === "funding";
   const age = signalAge(lead.signalObservedAt || undefined, now);
   return [
-    `Buying signal, the reason to write to them now: ${SIGNAL_FOR_DRAFTING[lead.signalType]}.`,
+    `Reason to write now: ${SIGNAL_FOR_DRAFTING[lead.signalType]}.`,
     `What happened: ${happened}`,
     age ? `When: ${age}` : "",
-    words && words !== happened ? `Their own words in that post: ${words}` : "",
+    company ? "Do not imply this person said it or is shopping for a solution." : "",
+    words && words !== happened ? `${company ? "Company source excerpt" : "Their own words in that post"}: ${words}` : "",
   ]
     .filter(Boolean)
     .join("\n");

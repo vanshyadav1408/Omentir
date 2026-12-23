@@ -4,6 +4,7 @@ import { createHash } from "crypto";
 import { consumeDailyQuota } from "./data";
 import { claimWorkspaceLead } from "./workspace-lead-history";
 import { expandedTargetTitles, matchesTargetTitle } from "./ai";
+import { intentProduct, intentQuestions, MIN_INTENT_SCORE, scoreIntent, type IntentEvidence } from "./intent-scoring";
 import {
   buildLeadFitQuestions,
   leadFitFromAnswers,
@@ -120,6 +121,8 @@ export function leadQualificationContext(profile: ProductProfile | null, agent: 
 
 export type LeadScore = {
   fitScore: number;
+  intent?: Lead["intent"];
+  signalIndex?: number;
   scoreReasons: string[];
   summary: string;
   // Present only on a real Jev verdict; see the return at the bottom.
@@ -131,6 +134,7 @@ export async function scoreLeadForProduct(
   profile: ProductProfile | null,
   agent: Agent,
   timezone: string | undefined,
+  signals?: { evidence: IntentEvidence[]; roleChecked: boolean },
 ): Promise<LeadScore> {
   // Do not throw here: one missing config would mark every discovery agent Error
   // after the first candidate. Callers treat a low score as "skip this lead".
@@ -266,7 +270,19 @@ export async function scoreLeadForProduct(
         }
       : undefined,
   };
-  const state = { lead: scoringLeadForModel, ...context.shared };
+  const state = {
+    lead: scoringLeadForModel,
+    ...context.shared,
+    ...(signals ? {
+      sender_product: intentProduct(profile),
+      signals: Object.fromEntries(signals.evidence.map(({ type, fact, passage }, i) =>
+        [`s${i}`, { type, fact, passage }],
+      )),
+    } : {}),
+  };
+  const questions = signals
+    ? { ...context.questions, ...intentQuestions(signals.evidence) }
+    : context.questions;
 
   const finish = await claimWorkspaceLead(agent.workspaceId, lead);
   if (!finish) return { fitScore: 0, scoreReasons: ["Already processed in this workspace."], summary: fallback.summary };
@@ -274,13 +290,16 @@ export async function scoreLeadForProduct(
     if (!(await consumeDailyQuota(agent.workspaceId, "leadFilters", DAILY_LEAD_FILTER_LIMIT, timezone))) {
       throw new LeadFilterCapReached(agent.workspaceId);
     }
-    const answers = await askJev(state, context.questions, apiKey);
+    const answers = await askJev(state, questions, apiKey);
     const verdict = leadFitFromAnswers(answers, context.basis);
-    await finish(true);
+    const assessment = signals ? scoreIntent(answers, signals.evidence, signals.roleChecked, Date.now()) : undefined;
+    // Weak evidence today must not blacklist this person for a different event.
+    await finish(!assessment || assessment.intent.score >= MIN_INTENT_SCORE);
     // questionKey marks a real Jev verdict. Callers remember rejections only
     // when it is present, so an outage or a missing key never blacklists anyone.
     return {
       ...verdict,
+      ...assessment,
       summary: fallback.summary,
       questionKey: context.questionKey,
     };

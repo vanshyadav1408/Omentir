@@ -92,7 +92,7 @@ function leadSignalLine(lead: LeadPreview, timeZone: string) {
     isWebSignalTrigger(lead.signalType) && lead.signalObservedAt
       ? formatZonedDate(lead.signalObservedAt, timeZone, { month: "short", day: "numeric" })
       : "";
-  return date ? `${label} · ${date}` : label;
+  return [lead.intent && `Intent ${lead.intent.score}/100`, label, date].filter(Boolean).join(" · ");
 }
 
 function SignalFilterSelect({
@@ -175,6 +175,7 @@ function LeadSignal({
   // A post signal keeps the person's own words in signalText. A company signal
   // repeats the reason there, which is already on the line above.
   const quote =
+    lead.intent?.evidence ||
     lead.engagementContext?.commentText ||
     lead.engagementContext?.postText ||
     (webSignal && lead.signalText !== lead.leadReason ? lead.signalText : "");
@@ -185,6 +186,15 @@ function LeadSignal({
       : "";
   return (
     <OutreachSection title="Why they're a lead" first>
+      {lead.intent ? (
+        <div className="mb-2 text-xs leading-5 text-zinc-600">
+          <strong>Intent {lead.intent.score}/100 · Fit {lead.fitScore}/100</strong>
+          <div>
+            Product need {lead.intent.strength} · Authority {lead.intent.authority} · Freshness {lead.intent.freshness} · Confidence {lead.intent.confidence}
+          </div>
+          {lead.intent.confidence < 100 ? <div>Current role unverified</div> : null}
+        </div>
+      ) : null}
       <p className="text-[13px] leading-5 text-zinc-700">
         {lead.leadReason || "Engaged with a LinkedIn post"}
         {signalDate ? ` · ${signalDate}` : ""}
@@ -205,7 +215,7 @@ function LeadSignal({
       </p>
       {quote ? (
         <p className="mt-2 line-clamp-3 border-l-2 border-zinc-200 pl-3 text-xs leading-5 text-zinc-500">
-          {lead.engagementContext?.commentText ? "Their comment: " : "Post: "}
+          {fromNews ? "" : lead.engagementContext?.commentText ? "Their comment: " : "Post: "}
           {quote}
         </p>
       ) : signalKeyword ? (
