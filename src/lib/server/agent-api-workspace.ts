@@ -25,7 +25,9 @@ import { loadLinkedInHealth } from "./linkedin-health";
 import { saveScheduledMessageEdit } from "./scheduled-actions";
 import {
   createWorkspaceFromWebsite,
+  deleteLinkedInDataOf,
   deleteWorkspaceAndTeam,
+  disconnectWorkspaceLinkedIn,
   findLinkedInSearchLeads,
   inviteTeammate,
   saveProfileImage,
@@ -360,6 +362,33 @@ export async function getLinkedInHealthResource(context: AgentApiContext) {
       };
     }),
   };
+}
+
+export async function disconnectLinkedInAccountResource(context: AgentApiContext, payload: unknown) {
+  // Required, unlike the app's helper, which falls back to the first account.
+  const { linkedInAccountId } = parsePayload(
+    z.object({ linkedInAccountId: requiredId }),
+    payload,
+    "linkedInAccountId is required.",
+  );
+  const account = await disconnectWorkspaceLinkedIn(context.workspace.id, linkedInAccountId);
+  if (!account) throw new AgentApiOperationError("LinkedIn account not found or not connected.", 404);
+  return {
+    ok: true,
+    linkedInAccountId: account.id,
+    displayName: account.displayName,
+    disconnected: true,
+    note: "Only the user can connect it again, in Omentir.",
+  };
+}
+
+export async function deleteLinkedInDataResource(context: AgentApiContext, payload: unknown) {
+  parsePayload(
+    z.object({ confirm: z.literal(true) }),
+    payload,
+    "confirm must be true. Get the user's explicit yes first.",
+  );
+  return { ok: true, deletedAccounts: await deleteLinkedInDataOf(ownerIdOf(context)) };
 }
 
 // Files people sent in a LinkedIn chat

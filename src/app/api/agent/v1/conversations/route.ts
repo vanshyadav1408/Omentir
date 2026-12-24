@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response;
 
   const rawLimit = Number(request.nextUrl.searchParams.get("limit") || "50");
+  const rawOffset = Number(request.nextUrl.searchParams.get("offset") || "0");
 
   try {
     return NextResponse.json(
@@ -19,6 +20,7 @@ export async function GET(request: NextRequest) {
         limit: Number.isFinite(rawLimit) ? rawLimit : 50,
         filter: request.nextUrl.searchParams.get("filter") || undefined,
         query: request.nextUrl.searchParams.get("query") || undefined,
+        offset: Number.isFinite(rawOffset) ? rawOffset : 0,
       }),
     );
   } catch (error) {

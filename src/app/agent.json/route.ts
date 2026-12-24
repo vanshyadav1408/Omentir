@@ -68,6 +68,7 @@ export async function GET() {
         "read workspace context, Overview metrics (including 7d/30d/3m/month), connected LinkedIn accounts, and owned workspaces",
         "create, switch to, and delete the owner's workspaces with the same Bearer token",
         "invite and remove teammates, and disconnect a connected assistant",
+        "disconnect a LinkedIn account or delete all stored LinkedIn data",
         "block people, companies, or countries from outreach",
         "rewrite a queued message before it sends",
         "import people from a LinkedIn people search link and suggest competitor pages",
@@ -86,6 +87,7 @@ export async function GET() {
         "send a reply or edit a queued message",
         "create or delete a workspace",
         "invite or remove a teammate, or disconnect an assistant",
+        "disconnect a LinkedIn account or delete stored LinkedIn data",
       ],
       unavailable: [
         {

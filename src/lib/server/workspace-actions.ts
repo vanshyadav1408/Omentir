@@ -9,6 +9,7 @@ import { teammatesNeedOwnPlan } from "@/lib/workspace-team";
 import {
   createOwnedWorkspace,
   deleteOwnedWorkspace,
+  disconnectLinkedInAccount,
   findLeadForWorkspace,
   findOwnedWorkspace,
   getConversation,
@@ -23,12 +24,18 @@ import {
 } from "./data";
 import { emailWasSkipped, sendWorkspaceInviteEmail } from "./email";
 import { findLinkedInChatWithAttendee, searchLinkedInProfilesByUrl } from "./linkedin";
+import { deleteOwnerLinkedInData, forgetLinkedInSession } from "./linkedin-accounts";
 import { parseLinkedInSearchUrl } from "./linkedin-own/web-search";
 import { isAnonymousLinkedInProfile } from "./outreach-rules";
 import { getAppBaseUrl } from "./runtime-config";
 import type { Workspace } from "./types";
 import { resolveWebsiteFavicon } from "./website-favicon";
-import { createWorkspaceInvite, listWorkspaceTeam, removeWorkspaceMember } from "./workspace-team";
+import {
+  createWorkspaceInvite,
+  disconnectLinkedInConnectedBy,
+  listWorkspaceTeam,
+  removeWorkspaceMember,
+} from "./workspace-team";
 
 // Work that the app's server actions and the agent API both do. It lives here
 // once so a tool call and a click cannot drift apart. Callers check who is
@@ -177,6 +184,26 @@ export async function inviteTeammate(input: {
     );
   }
   return { id: invite.id, email: invite.email, link, emailed };
+}
+
+// Null when no such account is connected in this workspace.
+export async function disconnectWorkspaceLinkedIn(workspaceId: string, linkedInAccountId?: string) {
+  const account = await getLinkedInAccountForWorkspace(workspaceId, linkedInAccountId);
+  if (!account) return null;
+  // Delete the stored session first so a local "disconnected" record never
+  // hides a still-live LinkedIn connection.
+  await forgetLinkedInSession(account);
+  await disconnectLinkedInAccount(workspaceId, account.id);
+  return account;
+}
+
+// Removes a login's LinkedIn accounts and stored sessions: in its own
+// workspaces, then LinkedIn it connected in teammates' workspaces. The Omentir
+// login, workspaces, leads and messages stay.
+export async function deleteLinkedInDataOf(userId: string) {
+  const deleted = await deleteOwnerLinkedInData(userId);
+  await disconnectLinkedInConnectedBy(userId);
+  return deleted;
 }
 
 // Sender rotation: the main account plus any extra accounts picked to send

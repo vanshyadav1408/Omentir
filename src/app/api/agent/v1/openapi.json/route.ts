@@ -268,6 +268,20 @@ export async function GET() {
           summary: "List connected LinkedIn accounts available to lead-finding agents.",
           responses: { "200": { description: "LinkedIn account list" } },
         },
+        delete: {
+          operationId: "disconnectLinkedInAccount",
+          summary: "Disconnect one LinkedIn account. Only the user can connect it again, in the app.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_disconnect_linkedin_account),
+          responses: { "200": { description: "Disconnected" }, "404": { description: "Account not connected" } },
+        },
+      },
+      "/api/agent/v1/linkedin-accounts/data": {
+        delete: {
+          operationId: "deleteLinkedInData",
+          summary: "Disconnect every LinkedIn account on the owner's login and delete its stored data.",
+          requestBody: jsonBody(agentToolInputSchemas.omentir_delete_linkedin_data),
+          responses: { "200": { description: "Deleted" }, "400": { description: "confirm was not true" } },
+        },
       },
       "/api/agent/v1/linkedin-accounts/health": {
         get: {
@@ -300,6 +314,7 @@ export async function GET() {
               schema: { type: "string" },
             },
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 200, default: 50 } },
+            { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
           ],
           responses: {
             "200": { description: "Planned send schedule" },
@@ -683,6 +698,7 @@ export async function GET() {
             { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100, default: 50 } },
             { name: "filter", in: "query", required: false, schema: { type: "string", enum: ["all", "successful", "booked", "interested", "follow", "denied"] } },
             { name: "query", in: "query", required: false, schema: { type: "string" } },
+            { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 } },
           ],
           responses: { "200": { description: "Conversation list" } },
         },

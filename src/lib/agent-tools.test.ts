@@ -46,6 +46,8 @@ describe("agent MCP tools", () => {
         "omentir_delete_workspace",
         "omentir_list_assistants",
         "omentir_disconnect_assistant",
+        "omentir_disconnect_linkedin_account",
+        "omentir_delete_linkedin_data",
         "omentir_update_profile_photo",
       ]),
     );
@@ -61,6 +63,8 @@ describe("agent MCP tools", () => {
       "omentir_delete_workspace",
       "omentir_remove_teammate",
       "omentir_disconnect_assistant",
+      "omentir_disconnect_linkedin_account",
+      "omentir_delete_linkedin_data",
     ]) {
       expect(agentMcpTools.find((tool) => tool.name === name)?.annotations).toMatchObject({
         readOnlyHint: false,

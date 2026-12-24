@@ -23,7 +23,6 @@ import {
   consumeDailyQuota,
   deleteAgent,
   deleteGroup,
-  disconnectLinkedInAccount,
   enrollGroupInCampaign,
   ensureWorkspace,
   findOwnedWorkspace,
@@ -62,7 +61,6 @@ import {
 import { sendNewSignupNotification } from "@/lib/server/email";
 import {
   acceptWorkspaceInvite,
-  disconnectLinkedInConnectedBy,
   openSharedWorkspace,
   removeAllMembershipsForUser,
   removeWorkspaceMember,
@@ -87,7 +85,7 @@ import {
   linkedInChatBelongsToAccount,
   sendLinkedInChatMessage,
 } from "@/lib/server/linkedin";
-import { deleteOwnerLinkedInData, forgetLinkedInSession } from "@/lib/server/linkedin-accounts";
+import { deleteOwnerLinkedInData } from "@/lib/server/linkedin-accounts";
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
 import { cancelOwnPlan } from "@/lib/server/plan-cancellation";
 import { addExclusions, listExclusions, removeExclusion } from "@/lib/server/blacklist";
@@ -107,7 +105,9 @@ import {
 } from "@/lib/server/active-workspace";
 import {
   createWorkspaceFromWebsite,
+  deleteLinkedInDataOf,
   deleteWorkspaceAndTeam,
+  disconnectWorkspaceLinkedIn,
   findLinkedInSearchLeads,
   inviteTeammate,
   listLeadMessages,
@@ -1110,16 +1110,7 @@ export async function revokeAgentApiKeyAction(...args: Parameters<typeof revokeA
 async function disconnectLinkedInAccountActionImpl(formData?: FormData) {
   const workspace = await requireWorkspace();
   const linkedInAccountId = String(formData?.get("linkedInAccountId") || "").trim();
-  const account = await getLinkedInAccountForWorkspace(
-    workspace.id,
-    linkedInAccountId || undefined,
-  );
-  if (!account) return;
-
-  // Delete the stored session first so a local "disconnected" record never
-  // hides a still-live LinkedIn connection.
-  await forgetLinkedInSession(account);
-  await disconnectLinkedInAccount(workspace.id, account.id);
+  if (!(await disconnectWorkspaceLinkedIn(workspace.id, linkedInAccountId || undefined))) return;
   revalidatePath("/settings");
   revalidatePath("/connect");
   revalidatePath("/overview");
@@ -1129,15 +1120,11 @@ export async function disconnectLinkedInAccountAction(...args: Parameters<typeof
   return withActionErrors(() => disconnectLinkedInAccountActionImpl(...args));
 }
 
-// Settings > Data controls. Removes this login's LinkedIn accounts and stored
-// sessions; the Omentir login, workspaces, leads and messages stay.
+// Settings > Data controls.
 async function deleteLinkedInDataActionImpl() {
   const { userId } = await requireWorkspaceAccess();
-  // This login's own workspaces, then LinkedIn it connected in teammates'
-  // workspaces. Never the active workspace: in a shared one that would be the
-  // owner's LinkedIn.
-  await deleteOwnerLinkedInData(userId);
-  await disconnectLinkedInConnectedBy(userId);
+  // Never the active workspace: in a shared one that would be the owner's LinkedIn.
+  await deleteLinkedInDataOf(userId);
   revalidatePath("/settings");
   revalidatePath("/connect");
   revalidatePath("/overview");

@@ -113,8 +113,10 @@ import {
   addRestrictionsResource,
   cancelTeamInviteResource,
   createWorkspaceResource,
+  deleteLinkedInDataResource,
   deleteWorkspaceResource,
   disconnectAssistantResource,
+  disconnectLinkedInAccountResource,
   editScheduledMessageResource,
   findLinkedInSearchLeadsResource,
   getChatAttachmentResource,
@@ -387,6 +389,7 @@ export const listConversationsPayloadSchema = z.object({
   limit: z.number().int().min(1).max(100).default(50),
   filter: z.enum(["all", "successful", "booked", "interested", "follow", "denied"]).default("all"),
   query: z.string().trim().max(200).optional(),
+  offset: z.number().int().min(0).default(0),
 });
 
 export const getStatsPayloadSchema = z.object({
@@ -403,6 +406,7 @@ export const listScheduledActionsPayloadSchema = z.object({
   // Only the leads a single lead finder sourced, matching the Actions page filter.
   agentId: z.string().trim().min(1).optional(),
   limit: z.number().int().min(1).max(200).default(50),
+  offset: z.number().int().min(0).default(0),
 });
 
 export async function getAgentWorkspaceContext(context: AgentApiContext) {
@@ -1526,7 +1530,7 @@ export async function listConversationResources(context: AgentApiContext, payloa
     throw new AgentApiOperationError("Invalid conversations payload.", 400, parsed.error.flatten());
   }
 
-  const { limit, filter, query } = parsed.data;
+  const { limit, filter, query, offset } = parsed.data;
   const conversations = await listConversations(context.workspace.id, 500);
   const normalizedQuery = query?.toLocaleLowerCase();
   const filtered = conversations.filter((conversation) => {
@@ -1542,11 +1546,13 @@ export async function listConversationResources(context: AgentApiContext, payloa
     );
   });
 
+  const page = filtered.slice(offset, offset + limit);
   return {
     filter,
-    conversations: filtered.slice(0, limit),
+    conversations: page,
     totalMatched: filtered.length,
-    returned: Math.min(filtered.length, limit),
+    returned: page.length,
+    offset,
   };
 }
 
@@ -1685,19 +1691,21 @@ export async function listScheduledActionResources(
     );
   }
 
-  const { agentId, limit } = parsed.data;
+  const { agentId, limit, offset } = parsed.data;
   if (agentId && !(await getAgent(context.workspace.id, agentId))) {
     throw new AgentApiOperationError("Agent not found.", 404);
   }
 
   const actions = await listScheduledActions(context.workspace.id, { agentId });
+  const page = actions.slice(offset, offset + limit);
 
   return {
     // Each `at` is a UTC instant the workspace reads in this zone.
     timeZone: resolveTimeZone(context.workspace.timezone),
-    scheduledActions: actions.slice(0, limit),
+    scheduledActions: page,
     totalScheduled: actions.length,
-    returned: Math.min(actions.length, limit),
+    returned: page.length,
+    offset,
   };
 }
 
@@ -1850,6 +1858,10 @@ export async function callAgentTool(
     return findLinkedInSearchLeadsResource(context, args);
   }
   if (name === "omentir_get_linkedin_health") return getLinkedInHealthResource(context);
+  if (name === "omentir_disconnect_linkedin_account") {
+    return disconnectLinkedInAccountResource(context, args);
+  }
+  if (name === "omentir_delete_linkedin_data") return deleteLinkedInDataResource(context, args);
   if (name === "omentir_get_chat_attachment") return getChatAttachmentResource(context, args);
   if (name === "omentir_list_restrictions") return listRestrictionsResource(context);
   if (name === "omentir_add_restrictions") return addRestrictionsResource(context, args);

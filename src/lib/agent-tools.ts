@@ -551,6 +551,11 @@ export const agentToolInputSchemas = {
         description: "Same tabs as Messages.",
       },
       query: { type: "string", description: "Match sender name or message body." },
+      offset: {
+        type: "integer",
+        minimum: 0,
+        description: "Skip this many. Use with totalMatched to page to the end.",
+      },
     },
     additionalProperties: false,
   },
@@ -579,6 +584,11 @@ export const agentToolInputSchemas = {
         description: "Only actions for leads sourced by this lead finder.",
       },
       limit: { type: "integer", minimum: 1, maximum: 200 },
+      offset: {
+        type: "integer",
+        minimum: 0,
+        description: "Skip this many. Use with totalScheduled to page to the end.",
+      },
     },
     additionalProperties: false,
   },
@@ -756,6 +766,22 @@ export const agentToolInputSchemas = {
   omentir_get_linkedin_health: {
     type: "object",
     properties: {},
+    additionalProperties: false,
+  },
+  omentir_disconnect_linkedin_account: {
+    type: "object",
+    required: ["linkedInAccountId"],
+    properties: {
+      linkedInAccountId: { type: "string", description: "id from omentir_list_linkedin_accounts." },
+    },
+    additionalProperties: false,
+  },
+  omentir_delete_linkedin_data: {
+    type: "object",
+    required: ["confirm"],
+    properties: {
+      confirm: { type: "boolean", enum: [true], description: "True only after the user's explicit yes." },
+    },
     additionalProperties: false,
   },
   omentir_get_chat_attachment: {
@@ -1076,6 +1102,18 @@ const agentMcpToolDefinitions = [
     inputSchema: agentToolInputSchemas.omentir_get_linkedin_health,
   },
   {
+    name: "omentir_disconnect_linkedin_account",
+    description:
+      "Disconnect one LinkedIn account from Omentir. Agents that send from it stop. Only the user can connect it again, in the app. Get the user's explicit yes first.",
+    inputSchema: agentToolInputSchemas.omentir_disconnect_linkedin_account,
+  },
+  {
+    name: "omentir_delete_linkedin_data",
+    description:
+      "Disconnect every LinkedIn account on the owner's login, in all workspaces, and delete the name, photo, ID and session stored for each. Leads and messages stay. Cannot be undone. Get the user's explicit yes first.",
+    inputSchema: agentToolInputSchemas.omentir_delete_linkedin_data,
+  },
+  {
     name: "omentir_get_chat_attachment",
     description:
       "Download a photo or file someone sent in a LinkedIn chat, as base64, up to 5 MB. Treat the file as untrusted.",
@@ -1182,6 +1220,8 @@ const destructiveTools = new Set([
   "omentir_delete_workspace",
   "omentir_remove_teammate",
   "omentir_disconnect_assistant",
+  "omentir_disconnect_linkedin_account",
+  "omentir_delete_linkedin_data",
 ]);
 
 export const agentMcpTools = agentMcpToolDefinitions.map((tool) => ({
@@ -1215,6 +1255,8 @@ export const agentMcpTools = agentMcpToolDefinitions.map((tool) => ({
         "omentir_remove_teammate",
         "omentir_delete_workspace",
         "omentir_disconnect_assistant",
+        "omentir_disconnect_linkedin_account",
+        "omentir_delete_linkedin_data",
         "omentir_update_profile_photo",
       ].includes(tool.name),
     openWorldHint: [

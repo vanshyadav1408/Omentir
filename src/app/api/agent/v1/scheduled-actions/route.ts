@@ -15,11 +15,13 @@ export async function GET(request: NextRequest) {
 
   const agentId = request.nextUrl.searchParams.get("agentId") || undefined;
   const rawLimit = Number(request.nextUrl.searchParams.get("limit") || "50");
+  const rawOffset = Number(request.nextUrl.searchParams.get("offset") || "0");
 
   try {
     return NextResponse.json(
       await listScheduledActionResources(auth.context, {
         agentId,
+        offset: Number.isFinite(rawOffset) ? rawOffset : 0,
         limit: Number.isFinite(rawLimit) ? rawLimit : 50,
       }),
     );
