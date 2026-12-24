@@ -212,20 +212,41 @@ test("a company name and a perfect title match cannot substitute for a product",
 });
 
 test("a weak event is remembered only for the same product and evidence", async () => {
-  events = [funding()];
+  events = [{ ...funding(), trigger: "hiring", text: "Acme is hiring SDRs" }];
   people = [person("buyer")];
   product = { useCases: ["Track stock"] } as ProductProfile;
-  await discover("funding");
-  await discover("funding");
+  await discover("hiring");
+  await discover("hiring");
   expect(saved).toEqual([]);
   expect(claims).toEqual([false]);
   events[0].evidence = ["We are adding sales reps to automate follow-ups."];
-  await discover("funding");
+  await discover("hiring");
   expect(claims).toEqual([false, false]);
   product.useCases = ["Automate outreach"];
-  await discover("funding");
+  await discover("hiring");
   expect(claims).toEqual([false, false, true]);
   expect(saved[0].intent?.evidence).toBe(events[0].evidence[0]);
+});
+
+test("a turned-down person costs one profile view per event, not one per run", async () => {
+  // A LinkedIn account gets 75 views a day, shared by every agent on it.
+  const hiring = { ...funding(), trigger: "hiring" as const, text: "Acme is hiring SDRs" };
+  events = [hiring];
+  product = { useCases: ["Track stock"] } as ProductProfile;
+  for (const name of ["verified", "moved"]) {
+    viewed.length = 0;
+    people = [person(name)];
+    await discover("hiring");
+    // The model may quote the same ad differently tomorrow. It is still the same ad.
+    events = [{ ...hiring, evidence: ["Own outbound for the region."] }];
+    await discover("hiring");
+    expect(viewed).toEqual([name]);
+  }
+  events = [{ ...hiring, url: "https://jobs.example.org/2" }];
+  people = [person("verified")];
+  viewed.length = 0;
+  await discover("hiring");
+  expect(viewed).toEqual(["verified"]);
 });
 
 test("only the event behind the selected passage gets attributed and promoted", async () => {

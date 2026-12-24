@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { conflictingExecutives, MIN_INTENT_SCORE, scoreIntent, type IntentEvidence } from "./intent-scoring";
+import { conflictingExecutives, scoreIntent, type IntentEvidence } from "./intent-scoring";
 
 const now = Date.parse("2026-12-23T00:00:00Z");
 const daysAgo = (days: number) => new Date(now - days * 86_400_000).toISOString();
@@ -14,8 +14,30 @@ const answers = { need: rating(4), authority: rating(4) };
 test("neither authority nor need alone can qualify a lead", () => {
   for (const key of ["need", "authority"]) {
     const result = scoreIntent({ ...answers, [key]: rating(1) }, [item], true, now);
-    expect(result.intent.score).toBeLessThan(MIN_INTENT_SCORE);
+    expect(result.qualified).toBe(false);
   }
+});
+
+test("a raise or a new role is reason enough for a decision maker, but still ranks below proven need", () => {
+  const generic = { ...answers, need: rating(1) };
+  for (const type of ["funding", "new_job"] as const) {
+    const event = scoreIntent(generic, [{ ...item, type }], true, now);
+    expect(event.qualified).toBe(true);
+    expect(event.intent.score).toBeLessThan(scoreIntent(answers, [item], true, now).intent.score);
+    // Someone who cannot decide, or old news, is still not worth writing to.
+    expect(scoreIntent({ ...generic, authority: rating(1) }, [{ ...item, type }], true, now).qualified).toBe(false);
+    expect(scoreIntent(generic, [{ ...item, type, observedAt: daysAgo(15) }], true, now).qualified).toBe(false);
+  }
+  for (const type of ["hiring", "topic_post", "post_comment"] as const) {
+    expect(scoreIntent(generic, [{ ...item, type }], true, now).qualified).toBe(false);
+  }
+});
+
+test("a weak post does not cost someone the raise that qualifies them", () => {
+  const raise = { ...item, signalIndex: 1, type: "funding" as const, passage: "We raised $5M." };
+  const result = scoreIntent({ ...answers, need: rating(1), proof: { type: "choice", choice: "s0", confidence: 1 } },
+    [{ ...item, type: "topic_post" }, raise], true, now);
+  expect(result).toMatchObject({ qualified: true, signalIndex: 1, intent: { evidence: raise.passage } });
 });
 
 test("use the selected event for the excerpt, age and role confidence", () => {

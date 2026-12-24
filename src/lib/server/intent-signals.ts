@@ -5,6 +5,7 @@ import {
   companyNameKey,
   couldBeSameCompany,
   linkedInProfileUrl,
+  withoutPostComments,
   type IntentSignalEvent,
   type SignalPerson,
   type SignalSearch,
@@ -86,11 +87,12 @@ export async function findSignalEvents(
   industries: string[],
   daySlot: number,
 ): Promise<IntentSignalEvent[]> {
-  // Older answers held only headlines. Cache public evidence, never a workspace's judgment.
-  const key = `search:v2:${JSON.stringify([daySlot, search.trigger, search.query, search.days, industries])}`;
+  // v2 answers could quote people who commented under a post. Cache public evidence, never a workspace's judgment.
+  const key = `search:v3:${JSON.stringify([daySlot, search.trigger, search.query, search.days, industries])}`;
   const cached = await readSignalCache<IntentSignalEvent[]>(key, SEARCH_TTL_MS);
   if (cached) return cached;
 
+  const isPost = search.trigger === "new_job" || search.trigger === "topic_post";
   const results = (
     await exaSearch({
       query: search.query,
@@ -105,7 +107,7 @@ export async function findSignalEvents(
     title: text(result.title),
     author: text(result.author),
     publishedDate: text(result.publishedDate),
-    text: text(result.text),
+    text: isPost ? withoutPostComments(text(result.text)) : text(result.text),
   }));
   const extracted = await readIntentSignals({
     trigger: search.trigger,

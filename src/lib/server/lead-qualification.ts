@@ -4,7 +4,7 @@ import { createHash } from "crypto";
 import { consumeDailyQuota } from "./data";
 import { claimWorkspaceLead } from "./workspace-lead-history";
 import { expandedTargetTitles, matchesTargetTitle } from "./ai";
-import { intentProduct, intentQuestions, MIN_INTENT_SCORE, scoreIntent, type IntentEvidence } from "./intent-scoring";
+import { intentProduct, intentQuestions, scoreIntent, type IntentEvidence } from "./intent-scoring";
 import {
   buildLeadFitQuestions,
   leadFitFromAnswers,
@@ -122,6 +122,8 @@ export function leadQualificationContext(profile: ProductProfile | null, agent: 
 export type LeadScore = {
   fitScore: number;
   intent?: Lead["intent"];
+  // Whether the signal justifies writing. Set only for signals agents.
+  qualified?: boolean;
   signalIndex?: number;
   scoreReasons: string[];
   summary: string;
@@ -294,7 +296,7 @@ export async function scoreLeadForProduct(
     const verdict = leadFitFromAnswers(answers, context.basis);
     const assessment = signals ? scoreIntent(answers, signals.evidence, signals.roleChecked, Date.now()) : undefined;
     // Weak evidence today must not blacklist this person for a different event.
-    await finish(!assessment || assessment.intent.score >= MIN_INTENT_SCORE);
+    await finish(!assessment || assessment.qualified);
     // questionKey marks a real Jev verdict. Callers remember rejections only
     // when it is present, so an outage or a missing key never blacklists anyone.
     return {

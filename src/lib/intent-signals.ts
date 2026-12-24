@@ -278,6 +278,15 @@ export function linkedInPostAuthor(result: Pick<SignalSearchResult, "url" | "aut
   return { name, headline, linkedInUrl: `https://www.linkedin.com/in/${slug}/` };
 }
 
+/**
+ * A LinkedIn post result without the comments and reaction counts the search
+ * provider adds under it, so nobody else's words can pass as the author's.
+ */
+export function withoutPostComments(text: string) {
+  const end = text.search(/^## (?:Comments(?: \(.*\))?|Engagement)[ \t]*$/m);
+  return end < 0 ? text : text.slice(0, end).trim();
+}
+
 /** The post itself, without the title and byline the search result puts in front. */
 export function linkedInPostBody(text: string) {
   const parts = text.split(/\n?---\s/);

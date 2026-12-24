@@ -5,12 +5,16 @@ mock.module("server-only", () => ({}));
 let picked = -1;
 let pickCalls = 0;
 let kept: Array<Record<string, unknown>> = [];
+let readTexts: string[] = [];
 mock.module("./ai", () => ({
   pickSignalCompany: async () => {
     pickCalls += 1;
     return picked;
   },
-  readIntentSignals: async () => kept,
+  readIntentSignals: async ({ results }: { results: Array<{ text: string }> }) => {
+    readTexts = results.map((result) => result.text);
+    return kept;
+  },
 }));
 const stored = new Map<string, unknown>();
 mock.module("./data", () => ({
@@ -155,6 +159,21 @@ describe("findSignalEvents", () => {
     expect(second).toEqual(first);
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ category: "news", numResults: 10 });
+  });
+
+  test("a commenter's words are never read or quoted as the author's", async () => {
+    // The quote goes into a message to the author as their own words.
+    const comment = "We desperately need a new sales tool";
+    answers = [["## Comments (4 shown of 90 reported)", "## Comments", "## Engagement"].map((heading, index) => ({
+      url: `https://www.linkedin.com/posts/sam-${index}_new-role`,
+      publishedDate: "2026-12-15T00:00:00.000Z",
+      text: `**Sam Rivera**: Head of Sales.\n\n---\n\nI joined Acme to build outbound.\n\n${heading}\n\n**Kim Lee**\n> ${comment}`,
+    }))];
+    kept = [0, 1, 2].map((index) => ({ index, evidence: [comment, "I joined Acme to build outbound."] }));
+    const found = await findSignalEvents({ ...search, trigger: "new_job" }, [], 20_000);
+    expect(found).toHaveLength(3);
+    expect(JSON.stringify([found, readTexts])).not.toContain(comment);
+    expect(found[0].evidence).toEqual(["I joined Acme to build outbound."]);
   });
 
   test("a failed search is an error, not an empty day", async () => {

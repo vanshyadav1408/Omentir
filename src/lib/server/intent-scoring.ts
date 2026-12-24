@@ -3,7 +3,14 @@ import { STEAL_MAX_POST_AGE_MS } from "@/lib/competitor-engagement";
 import type { JevAnswers } from "./lead-fit";
 import type { Lead, ProductProfile } from "./types";
 
-export const MIN_INTENT_SCORE = 50;
+const MIN_INTENT_SCORE = 50;
+
+// The event itself is the reason to write. News of a raise or a new role almost
+// never spells out a need for one product, so need ranks these leads and does
+// not decide them. Fit, authority and freshness do.
+function isEventSignal(type: IntentEvidence["type"]) {
+  return type === "funding" || type === "new_job";
+}
 
 // The people index sometimes shows a predecessor and successor as current.
 // Require a live profile in that case. Shared titles such as founder and VP
@@ -88,22 +95,29 @@ export function scoreIntent(answers: JevAnswers, evidence: IntentEvidence[], rol
   const proof = answers.proof;
   const index = evidence.length === 1 ? 0 : evidence.findIndex((_, i) =>
     proof?.type === "choice" && proof.choice === `s${i}`);
-  const item = evidence[index];
-  if (!item) throw new Error("Missing intent evidence selection.");
+  const chosen = evidence[index];
+  if (!chosen) throw new Error("Missing intent evidence selection.");
+  const strength = points("need");
+  const authority = points("authority");
+  // A weak post or job ad must not cost someone the event that qualifies them.
+  const item = strength < 50 && !isEventSignal(chosen.type)
+    ? evidence.find(({ type }) => isEventSignal(type)) || chosen
+    : chosen;
   const windowMs = isWebSignalTrigger(item.type) ? SIGNAL_WINDOW_DAYS[item.type] * 86_400_000 : STEAL_MAX_POST_AGE_MS;
   const age = now - Date.parse(item.observedAt);
   const fresh = age >= 0 && age <= windowMs;
   const freshness = fresh ? Math.round(100 * (1 - age / windowMs)) : 0;
-  const strength = points("need");
-  const authority = points("authority");
   // A cited passage and a checked current role are independent evidence.
   // Even a perfect title cannot rescue an unrelated event or a bare like.
   const supported = fresh && /^https?:\/\//i.test(item.url) && !!item.passage && item.type !== "post_reaction";
   const confidence = supported ? (roleChecked ? 100 : 60) : 0;
   const weighted = Math.round((6 * strength + 2 * authority + freshness + confidence) / 10);
   // Level 2 means a concrete task and at least a user of the product.
-  const score = !supported ? 0 : strength < 50 || authority < 50 ? Math.min(strength, authority) : weighted;
+  const event = isEventSignal(item.type);
+  const proven = authority >= 50 && (event || strength >= 50);
+  const score = !supported ? 0 : proven ? weighted : Math.min(strength, authority);
   return {
+    qualified: supported && proven && (event || score >= MIN_INTENT_SCORE),
     signalIndex: item.signalIndex,
     intent: { score, strength, authority, freshness, confidence, evidence: item.passage },
   };

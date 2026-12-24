@@ -101,7 +101,7 @@ import {
   type SignalSearch,
 } from "../intent-signals";
 import { findSignalCompanyPeople, findSignalEvents } from "./intent-signals";
-import { conflictingExecutives, intentProduct, MIN_INTENT_SCORE, type IntentEvidence } from "./intent-scoring";
+import { conflictingExecutives, intentProduct, type IntentEvidence } from "./intent-scoring";
 
 // 65 matches scoreLeadForProduct's "clear functional buyer" band so people
 // whose job needs the product are not discarded for imperfect title wording.
@@ -1905,14 +1905,32 @@ export async function runPeopleEngineForAgent(input: {
       }
     }
 
+    // The same article or post comes back every run for up to two weeks. Once a
+    // profile view has turned this person down for it, do not spend another
+    // unless the event, the product or the agent's targeting changes.
+    const viewKey = signalAgent ? JSON.stringify([
+      input.agent.id, candidate.personKey, product, input.agent.prompt, input.agent.filters,
+      targetLocations, [...blockedCountries.countries].sort(),
+      candidate.signals.map((signal) => `${signal.signalType} ${signal.signalUrl}`).sort(),
+    ]) : "";
+    if (viewKey && wasRejected(viewKey)) {
+      knownRejected += 1;
+      continue;
+    }
+
     // Signals above are already persisted; bound the costly part (live profile
     // views) so a high-candidate run can't rack up account-risking view counts.
     let enrichedLead: Partial<Lead>;
     let roleChecked = false;
+    let viewed = false;
+    const rememberView = () => {
+      if (viewKey && viewed) newRejections.set(viewKey, "viewed");
+    };
     if (enrichments >= enrichmentLimit) continue;
     enrichments += 1;
     try {
       const profile = await lookupLeadProfile(input.account, candidate.lead);
+      viewed = Boolean(profile);
       roleChecked = Boolean(profile?.title && profile.company);
       enrichedLead = profile ? mergeLead(candidate.lead, profile) : candidate.lead;
     } catch (error) {
@@ -1939,6 +1957,7 @@ export async function runPeopleEngineForAgent(input: {
     const primary = primarySignal(candidate);
     if (!primary) {
       unconfirmedEmployers += 1;
+      rememberView();
       continue;
     }
 
@@ -1950,6 +1969,7 @@ export async function runPeopleEngineForAgent(input: {
       !matchesTargetTitle(enrichedLead.title, matchTitles, roleVocabulary)
     ) {
       titleFiltered += 1;
+      rememberView();
       continue;
     }
 
@@ -1957,6 +1977,7 @@ export async function runPeopleEngineForAgent(input: {
     // placeholder; drop it here so an uncontactable lead is never saved.
     if (isAnonymousLinkedInProfile(enrichedLead)) {
       anonymousDropped += 1;
+      rememberView();
       continue;
     }
 
@@ -1967,6 +1988,7 @@ export async function runPeopleEngineForAgent(input: {
       isLocationBlocked(enrichedLead.location, blockedCountries)
     ) {
       outOfRegionCandidates += 1;
+      rememberView();
       continue;
     }
 
@@ -2031,8 +2053,11 @@ export async function runPeopleEngineForAgent(input: {
     }
 
     if (score.fitScore < QUALIFIED_SCORE_THRESHOLD ||
-        (signalAgent && (!score.intent || score.intent.score < MIN_INTENT_SCORE))) {
-      if (score.questionKey) newRejections.set(signalKey || candidate.personKey, score.questionKey);
+        (signalAgent && !score.qualified)) {
+      if (score.questionKey) {
+        newRejections.set(signalKey || candidate.personKey, score.questionKey);
+        rememberView();
+      }
       lowScoreCandidates += 1;
       continue;
     }
