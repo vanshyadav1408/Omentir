@@ -16,6 +16,38 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    date: "2026-12-24",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "Backfeed learns from your own results and adjusts your outreach. It can invite the kinds of leads who accept most first, shape new AI messages and pick better follow-up times. It changes nothing until your results are clear enough. It's on by default, and you can turn it off in Settings > Automations.",
+        ],
+      },
+      {
+        label: "Changed",
+        items: [
+          "Pipeline on Overview now counts people who replied, not accepted connections. Your number may be lower than before.",
+          "When your assistant creates an agent with AI outreach, the AI now replies until a meeting is booked if you have a booking link saved.",
+        ],
+      },
+      {
+        label: "Improved",
+        items: [
+          "Leads from Intent Signals agents now show an intent score, with the product need, authority and freshness behind it. It's in the CSV export too.",
+          "Intent Signals agents no longer turn down people with funding or new job news just because the news doesn't mention a need for your product.",
+        ],
+      },
+      {
+        label: "Fixed",
+        items: [
+          "Leads who accepted or replied still count in your totals after you message them yourself.",
+          "Editing a sequence through your assistant no longer stops outreach for waiting leads.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-23",
     sections: [
       {
