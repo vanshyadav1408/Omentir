@@ -192,6 +192,26 @@ describe("events built from what the model read", () => {
       { index: 1, company: "Perk Inc.", role: "SDR - US" },
     ]);
     expect(events).toHaveLength(1);
+    expect(events[0].url).toBe(results[1].url);
+  });
+
+  test("a headline cannot crowd out a verifiable report about the same company", () => {
+    const text = "Acme raised a new seed round.";
+    const results = [article("2026-12-16"), { ...article("2026-12-15"), text }];
+    const events = buildSignalEvents({ trigger: "funding", subject: "B2B" }, results, [
+      { index: 0, company: "Acme", evidence: [text] },
+      { index: 1, company: "Acme Inc.", evidence: [text] },
+    ]);
+    expect(events.map((event) => event.url)).toEqual([results[1].url]);
+    expect(events[0].evidence).toEqual([text]);
+  });
+
+  test("the latest post wins when search ranks an older post by the same author first", () => {
+    const results = ["2026-12-10", "2026-12-15"].map((date) =>
+      post("alan", "**Alan O**: Head of Sales.", "Our outbound plans for " + date, date));
+    const events = buildSignalEvents({ trigger: "topic_post", subject: "outbound" }, results,
+      [{ index: 0 }, { index: 1 }]);
+    expect(events.map((event) => event.quote)).toEqual(["Our outbound plans for 2026-12-15"]);
   });
 
   test("a new job post becomes an event about its author, with their own words kept for the message", () => {
@@ -219,6 +239,14 @@ describe("events built from what the model read", () => {
       [{ index: 0 }],
     );
     expect(events).toEqual([]);
+  });
+
+  test("a byline without a post body is never a quote from the author", () => {
+    const byline = "**Sam Lee**: Looking for outbound software.";
+    const result = post("sam", byline, "");
+    const found = buildSignalEvents({ trigger: "topic_post", subject: "outbound" },
+      [{ ...result, text: byline }], [{ index: 0, evidence: ["Looking for outbound software."] }]);
+    expect(found).toEqual([]);
   });
 
   test("an index the model made up is ignored", () => {

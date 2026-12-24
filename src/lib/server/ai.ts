@@ -1327,7 +1327,8 @@ ${JSON.stringify(
     { deadlineAt: Date.now() + 45_000 },
   );
   const text = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 300) : "");
-  return (Array.isArray(parsed.kept) ? parsed.kept : [])
+  if (!Array.isArray(parsed?.kept)) throw new Error("The model returned an invalid signal list.");
+  return parsed.kept
     .filter((item) => Number.isInteger(item?.index) && input.results[item.index as number])
     .map((item) => ({
       index: item.index as number,
@@ -1361,11 +1362,14 @@ Which of these company records is that same company? Judge by what each one does
 ${JSON.stringify(input.candidates.map((candidate, index) => ({ index, ...candidate, description: candidate.description.slice(0, 400) })))}
 
 Return only JSON: {"match": <index>}. Use -1 when no record is clearly the same company.`,
-    { match: -1 },
+    {},
     { deadlineAt: Date.now() + 30_000 },
   );
-  const match = Number(parsed.match);
-  return Number.isInteger(match) && input.candidates[match] ? match : -1;
+  const match = parsed?.match;
+  if (typeof match !== "number" || !Number.isInteger(match) || (match !== -1 && !input.candidates[match])) {
+    throw new Error("The model returned an invalid company match.");
+  }
+  return match;
 }
 
 export async function draftAgentSetup(profile: ProductProfile | null) {

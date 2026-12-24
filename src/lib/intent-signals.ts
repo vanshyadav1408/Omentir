@@ -290,7 +290,7 @@ export function withoutPostComments(text: string) {
 /** The post itself, without the title and byline the search result puts in front. */
 export function linkedInPostBody(text: string) {
   const parts = text.split(/\n?---\s/);
-  return (parts.length > 1 ? parts.slice(1).join(" ") : text).replace(/\s+/g, " ").trim();
+  return parts.slice(1).join(" ").replace(/\s+/g, " ").trim();
 }
 
 function excerpt(text: string, max: number) {
@@ -350,8 +350,18 @@ export function buildSignalEvents(
   results: SignalSearchResult[],
   extracted: ExtractedSignal[],
 ): IntentSignalEvent[] {
-  const events: IntentSignalEvent[] = [];
-  const seen = new Set<string>();
+  // Search order is relevance, not time. Keep the newest usable source for
+  // each company or author, even if a headline ranked ahead of it.
+  const events = new Map<string, IntentSignalEvent>();
+  const supported = (event: IntentSignalEvent) => Boolean(event.quote || event.evidence?.length);
+  function keep(key: string, event: IntentSignalEvent) {
+    const previous = events.get(key);
+    if (!previous || (supported(event) === supported(previous)
+      ? event.observedAt > previous.observedAt
+      : supported(event))) {
+      events.set(key, event);
+    }
+  }
   for (const item of extracted) {
     const result = results[item.index];
     if (!result?.url) continue;
@@ -371,8 +381,7 @@ export function buildSignalEvents(
       if (!company) continue;
       if (search.trigger === "hiring" && !role) continue;
       const key = companyNameKey(company);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
+      if (!key) continue;
       const amount = (item.amount || "").trim();
       const round = (item.round || "").trim();
       const raised = amount
@@ -380,7 +389,7 @@ export function buildSignalEvents(
         : round
           ? `raised a ${round} round`
           : "raised new funding";
-      events.push({
+      keep(key, {
         trigger: search.trigger,
         ...(evidence.length ? { evidence } : {}),
         text: search.trigger === "funding" ? `${company} ${raised}` : `${company} is hiring: ${role}`,
@@ -397,23 +406,21 @@ export function buildSignalEvents(
     }
 
     const author = linkedInPostAuthor(result);
-    if (!author) continue;
-    if (seen.has(author.linkedInUrl)) continue;
-    seen.add(author.linkedInUrl);
-    events.push({
+    if (!author || !source) continue;
+    keep(author.linkedInUrl, {
       trigger: search.trigger,
       ...(evidence.length ? { evidence } : {}),
       text:
         search.trigger === "new_job"
           ? `Started a new role${role ? `: ${role}` : ""}${company ? ` at ${company}` : ""}`
           : `Posted about ${search.subject}`,
-      quote: excerpt(linkedInPostBody(result.text), 280),
+      quote: excerpt(source, 280),
       url: result.url,
       observedAt: when,
       person: { name: author.name, title: author.headline, linkedInUrl: author.linkedInUrl },
     });
   }
-  return events.sort((left, right) => right.observedAt.localeCompare(left.observedAt));
+  return [...events.values()].sort((left, right) => right.observedAt.localeCompare(left.observedAt));
 }
 
 /**

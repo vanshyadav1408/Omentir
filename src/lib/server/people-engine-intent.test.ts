@@ -14,6 +14,9 @@ let product: ProductProfile | null;
 const rejected = new Set<string>();
 const claims: boolean[] = [];
 const viewed: string[] = [];
+const companyLookups = mock(async () => people);
+const reactions = mock(async ({ postId }: { postId: string }) => [{ profile: person(postId) }]);
+const errors: string[] = [];
 const originalFetch = globalThis.fetch;
 const originalKey = process.env.TYPESAFE_API_KEY;
 process.env.TYPESAFE_API_KEY = "test";
@@ -49,7 +52,9 @@ mock.module("./data", () => ({
   listLinkedInAccounts: async () => [],
   consumeDailyQuota: async () => true,
   loadWorkspaceLeadRejections: async () => (key: string) => rejected.has(key),
-  logAutomationRun: async () => {},
+  logAutomationRun: async ({ status, message }: { status: string; message: string }) => {
+    if (status === "error") errors.push(message);
+  },
   markLeadSignalPromoted: async (id: string) => promoted.push(id),
   saveDiscoveryBacklog: async () => 0,
   saveLeadRejections: async (_agent: Agent, keys: Map<string, string>) => {
@@ -70,7 +75,7 @@ mock.module("./workspace-lead-history", () => ({
 }));
 mock.module("./intent-signals", () => ({
   findSignalEvents: async ({ trigger }: { trigger: string }) => events.filter((event) => event.trigger === trigger),
-  findSignalCompanyPeople: async () => people,
+  findSignalCompanyPeople: companyLookups,
 }));
 mock.module("./linkedin", () => ({
   getLinkedInPostCreatedAt: () => postDate,
@@ -90,7 +95,7 @@ mock.module("./linkedin", () => ({
   listLinkedInPostComments: async () => [
     { profile: person("commenter"), text: "How do you automate outbound follow-ups for a new sales team?" },
   ],
-  listLinkedInPostReactions: async ({ postId }: { postId: string }) => [{ profile: person(postId) }],
+  listLinkedInPostReactions: reactions,
   normalizeLinkedInActor: (profile: SignalPerson) => profile,
   retrieveLinkedInProfile: async ({ identifier }: { identifier: string }) => {
     viewed.push(identifier);
@@ -123,6 +128,9 @@ beforeEach(() => {
   product = { useCases: ["Automate outreach"] } as ProductProfile;
   claims.length = 0;
   viewed.length = 0;
+  companyLookups.mockClear();
+  reactions.mockClear();
+  errors.length = 0;
   rejected.clear();
   events = [];
   people = [];
@@ -143,6 +151,19 @@ test("only buyers who could qualify should use a company's three places", async 
   await discover("funding");
   expect(saved.map((lead) => lead.name)).toEqual(["buyer"]);
   expect(saved[0]).toMatchObject({ signalType: "funding", signalUrl: events[0].url, signalObservedAt: events[0].observedAt });
+});
+
+test("one company lookup failure is reported without losing the rest of the search", async () => {
+  events = [
+    { ...funding(), company: { name: "Other", website: "", description: "" }, url: "https://news.example.org/other" },
+    funding(),
+  ];
+  companyLookups.mockRejectedValueOnce(new Error("Search timed out"));
+  people = [person("buyer")];
+  await discover("funding");
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain("Search timed out");
+  expect(saved.map((lead) => lead.name)).toEqual(["buyer"]);
 });
 
 test("a live change of employer invalidates the previous company's hiring signal", async () => {
@@ -179,12 +200,15 @@ test("only a dated substantive comment qualifies, never the bare like on the sam
   for (postDate of [ago(120), "", ago(-2), ago(1)]) await discover("competitor_engagement");
   expect(saved.map((lead) => lead.name)).toEqual(["commenter"]);
   expect(viewed).not.toContain("rival");
+  // A failure reading likes must not cost us comments we already have.
+  expect(reactions).not.toHaveBeenCalled();
 });
 
 test("a company headline without source evidence spends no profile views", async () => {
   events = [{ ...funding(), evidence: [] }];
   people = [person("buyer")];
   await discover("funding");
+  expect(companyLookups).not.toHaveBeenCalled();
   expect(viewed).toEqual([]);
   expect(saved).toEqual([]);
 });

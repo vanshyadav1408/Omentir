@@ -2,18 +2,21 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { IntentSignalEvent } from "@/lib/intent-signals";
 
 mock.module("server-only", () => ({}));
-let picked = -1;
-let pickCalls = 0;
-let kept: Array<Record<string, unknown>> = [];
-let readTexts: string[] = [];
-mock.module("./ai", () => ({
-  pickSignalCompany: async () => {
-    pickCalls += 1;
-    return picked;
-  },
-  readIntentSignals: async ({ results }: { results: Array<{ text: string }> }) => {
-    readTexts = results.map((result) => result.text);
-    return kept;
+const previousModel = process.env.CLAUDE_MODEL;
+const previousKey = process.env.ANTHROPIC_API_KEY;
+process.env.CLAUDE_MODEL = "test";
+process.env.ANTHROPIC_API_KEY = "test";
+let picked: number | null = -1;
+let kept: Array<Record<string, unknown>> | null = [];
+const prompts: string[] = [];
+mock.module("@anthropic-ai/sdk", () => ({
+  default: class {
+    messages = {
+      create: async ({ messages }: { messages: { content: string }[] }) => {
+        prompts.push(messages[0].content);
+        return { content: [{ type: "text", text: JSON.stringify({ kept, match: picked }) }] };
+      },
+    };
   },
 }));
 const stored = new Map<string, unknown>();
@@ -37,7 +40,7 @@ beforeEach(() => {
   answers = [];
   requests = [];
   picked = -1;
-  pickCalls = 0;
+  prompts.length = 0;
   kept = [];
   globalThis.fetch = (async (_url: string, init: RequestInit) => {
     requests.push(JSON.parse(String(init.body)));
@@ -47,6 +50,10 @@ beforeEach(() => {
 
 afterAll(() => {
   globalThis.fetch = realFetch;
+  if (previousModel === undefined) delete process.env.CLAUDE_MODEL;
+  else process.env.CLAUDE_MODEL = previousModel;
+  if (previousKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+  else process.env.ANTHROPIC_API_KEY = previousKey;
   if (realKey === undefined) delete process.env.EXA_API_KEY;
   else process.env.EXA_API_KEY = realKey;
 });
@@ -114,7 +121,7 @@ describe("findSignalCompanyPeople", () => {
       ["Founder"],
     );
     expect(people).toHaveLength(1);
-    expect(pickCalls).toBe(0);
+    expect(prompts).toHaveLength(0);
   });
 
   test("a company that cannot be proven gets nobody, and no people search is paid for", async () => {
@@ -124,11 +131,19 @@ describe("findSignalCompanyPeople", () => {
     expect(requests).toHaveLength(1);
   });
 
+  test("an invalid match cannot send outreach to the first namesake or poison the company cache", async () => {
+    answers = [[company(NAMESAKE, "Aleph", "https://alephholding.com", "Digital ads")]];
+    picked = null;
+    await expect(findSignalCompanyPeople(event, ["Founder"])).rejects.toThrow("company");
+    expect(requests).toHaveLength(1);
+    expect(stored.size).toBe(0);
+  });
+
   test("a record under another name is never offered as the company", async () => {
     answers = [[company(NAMESAKE, "Novaplan", "https://getnovaplan.com", "FP&A")]];
     picked = 0;
     expect(await findSignalCompanyPeople(event, ["Founder"])).toEqual([]);
-    expect(pickCalls).toBe(0);
+    expect(prompts).toHaveLength(0);
   });
 
   test("a second agent asking about the same company reuses the answers", async () => {
@@ -151,7 +166,7 @@ describe("findSignalEvents", () => {
   };
 
   test("a day's search is paid for once, however many runs ask it", async () => {
-    answers = [[{ url: "https://news.example.com/a", title: "Acme raises", publishedDate: "2026-12-15T00:00:00.000Z", text: "" }]];
+    answers = [[{ url: "https://news.example.com/a", title: "Acme raises", publishedDate: new Date().toISOString(), text: "" }]];
     kept = [{ index: 0, company: "Acme", amount: "$2M" }];
     const first = await findSignalEvents(search, [], 20_000);
     const second = await findSignalEvents(search, [], 20_000);
@@ -161,24 +176,51 @@ describe("findSignalEvents", () => {
     expect(requests[0]).toMatchObject({ category: "news", numResults: 10 });
   });
 
+  test("future and expired articles cannot displace today's verified funding report", async () => {
+    answers = [[-1, 15, 1].map((days) => ({
+      url: `https://news.example.com/${days}`,
+      publishedDate: new Date(Date.now() - days * 86_400_000).toISOString(),
+      text: "Acme raised a seed round.",
+    }))];
+    kept = [{ index: 0, company: "Acme", evidence: ["Acme raised a seed round."] }];
+    const found = await findSignalEvents(search, [], 20_000);
+    expect(found.map((event) => event.url)).toEqual(["https://news.example.com/1"]);
+  });
+
   test("a commenter's words are never read or quoted as the author's", async () => {
     // The quote goes into a message to the author as their own words.
     const comment = "We desperately need a new sales tool";
     answers = [["## Comments (4 shown of 90 reported)", "## Comments", "## Engagement"].map((heading, index) => ({
       url: `https://www.linkedin.com/posts/sam-${index}_new-role`,
-      publishedDate: "2026-12-15T00:00:00.000Z",
+      publishedDate: new Date().toISOString(),
       text: `**Sam Rivera**: Head of Sales.\n\n---\n\nI joined Acme to build outbound.\n\n${heading}\n\n**Kim Lee**\n> ${comment}`,
     }))];
     kept = [0, 1, 2].map((index) => ({ index, evidence: [comment, "I joined Acme to build outbound."] }));
     const found = await findSignalEvents({ ...search, trigger: "new_job" }, [], 20_000);
     expect(found).toHaveLength(3);
-    expect(JSON.stringify([found, readTexts])).not.toContain(comment);
+    expect(JSON.stringify([found, prompts])).not.toContain(comment);
     expect(found[0].evidence).toEqual(["I joined Acme to build outbound."]);
   });
 
   test("a failed search is an error, not an empty day", async () => {
     globalThis.fetch = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
     await expect(findSignalEvents(search, [], 20_000)).rejects.toThrow("status 500");
+  });
+
+  test("a malformed search response is retried on the next run, a valid empty result is cached", async () => {
+    answers = [{}, []];
+    await expect(findSignalEvents(search, [], 20_000)).rejects.toThrow("results");
+    expect(stored.size).toBe(0);
+    expect(await findSignalEvents(search, [], 20_000)).toEqual([]);
+    expect(await findSignalEvents(search, [], 20_000)).toEqual([]);
+    expect(requests).toHaveLength(2);
+  });
+
+  test("an invalid extraction must not be cached as a day without events", async () => {
+    answers = [[{ url: "https://news.example.com/a", publishedDate: new Date().toISOString(), text: "Acme raised $2M." }]];
+    kept = null;
+    await expect(findSignalEvents(search, [], 20_000)).rejects.toThrow("signal");
+    expect(stored.size).toBe(0);
   });
 
   test("without a search key it says so instead of finding nothing", async () => {

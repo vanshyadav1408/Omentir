@@ -244,6 +244,12 @@ function TextInput({
   );
 }
 
+function withDraftValue(values: string[], draft: string) {
+  const next = draft.trim();
+  if (!next || values.some((value) => value.toLowerCase() === next.toLowerCase())) return values;
+  return [...values, next];
+}
+
 /**
  * Multi-value field: one standard TextField + plain list below (no nested tag box).
  * Optional suggestions dropdown for ICP fields.
@@ -268,12 +274,9 @@ function MultiValueField({
   const [highlight, setHighlight] = useState(0);
 
   function addValue(raw?: string) {
-    const next = (raw ?? draft).trim();
-    if (!next || values.some((value) => value.toLowerCase() === next.toLowerCase())) {
-      if (!raw) setDraft("");
-      return;
-    }
-    setValues([...values, next]);
+    setFocused(false);
+    const next = withDraftValue(values, raw ?? draft);
+    if (next !== values) setValues(next);
     setDraft("");
     setHighlight(0);
   }
@@ -303,16 +306,12 @@ function MultiValueField({
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
+            setFocused(true);
             setHighlight(0);
           }}
           onFocus={() => setFocused(true)}
-          onBlur={() => {
-            // Commit typed text when leaving; delay so suggestion mousedown can run first.
-            setTimeout(() => {
-              addValue();
-              setFocused(false);
-            }, 120);
-          }}
+          // Adding a chip during a click can move the button under the pointer.
+          onBlur={() => setTimeout(() => addValue(), 120)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
@@ -1115,12 +1114,12 @@ export default function AgentSetup({
 
   // What the ticked signals still need. Competitors are picked on their own
   // step, so the Signals step itself does not ask for them.
-  const signalsProblem = (withCompetitors: boolean) =>
+  const signalsProblem = (withCompetitors: boolean, roles = hiringRoles, topics = signalKeywords) =>
     signalsAgent
       ? intentSignalSetupError({
           triggers: signalTriggers,
-          hiringRoles,
-          keywords: signalKeywords,
+          hiringRoles: roles,
+          keywords: topics,
           competitorUrls: withCompetitors ? competitorUrls : ["chosen on the next step"],
           founderUrls,
         })
@@ -1157,9 +1156,18 @@ export default function AgentSetup({
         setSetupStepError("Select at least one competitor to continue.");
         return;
       }
-      if (step === "signals" && signalsProblem(false)) {
-        setSetupStepError(signalsProblem(false));
-        return;
+      if (step === "signals") {
+        // A click on Continue can submit before the field's blur timer fires.
+        const form = new FormData(event.currentTarget);
+        const roles = withDraftValue(hiringRoles, String(form.get("hiringRolesDraft") || ""));
+        const topics = withDraftValue(signalKeywords, String(form.get("signalKeywordsDraft") || ""));
+        const problem = signalsProblem(false, roles, topics);
+        if (problem) {
+          setSetupStepError(problem);
+          return;
+        }
+        setHiringRoles(roles);
+        setSignalKeywords(topics);
       }
       setSetupStepError("");
       if (step === "leads") {

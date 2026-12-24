@@ -534,11 +534,11 @@ async function collectPostEngagers(input: {
 }) {
   const stealMode = Boolean(input.stealMode);
   const productKeywords = input.productKeywords || [];
-  // Reactions are low-intent global noise on keyword posts. Only pull them for
-  // competitor/founder pages where the thread itself is the targeting signal.
+  // A reaction cannot supply the passage Intent Signals needs. Fetching likes
+  // would also lose the comments above it if that separate request failed.
   const sourceLabel = input.sourceLabel;
   const allowReactions =
-    !stealMode &&
+    !stealMode && !agentSignalTriggers(input.agent).length &&
     (sourceLabel.startsWith("competitor ") ||
       sourceLabel.startsWith("founder ") ||
       sourceLabel.startsWith("employee/founder ") ||
@@ -1084,9 +1084,14 @@ async function collectFromIntentSignals(input: {
       for (const event of events) {
         if (event.person) add(event, event.person);
       }
-      for (const event of companyEventsForDay(events, input.daySlot)) {
+      // Unsupported headlines must not spend one of the day's company lookups.
+      const supported = events.filter((event) => event.evidence?.length);
+      for (const event of companyEventsForDay(supported, input.daySlot)) {
         if (!hasRunTime(input.deadline)) break;
-        const people = await findSignalCompanyPeople(event, input.titles);
+        const people = await findSignalCompanyPeople(event, input.titles).catch(async (error) => {
+          await logSourceError(input.agent, `Signal "${INTENT_SIGNAL_LABELS[search.trigger]}" (${event.company?.name})`, error);
+          return [];
+        });
         const conflicts = conflictingExecutives(people);
         const buyers = people
           .filter((person) => matchesTargetTitle(person.title, input.matchTitles, input.roleVocabulary))

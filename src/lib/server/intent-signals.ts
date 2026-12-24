@@ -11,6 +11,7 @@ import {
   type SignalSearch,
 } from "@/lib/intent-signals";
 import { websiteHost } from "@/lib/competitor-pages";
+import { isRecentEnough } from "@/lib/competitor-engagement";
 import { pickSignalCompany, readIntentSignals } from "./ai";
 import { readSignalCache, writeSignalCache } from "./data";
 
@@ -76,7 +77,8 @@ async function exaSearch(body: Record<string, unknown>) {
   }
   if (!response.ok) throw new Error(`Signal search failed with status ${response.status}.`);
   const payload = (await response.json()) as { results?: ExaResult[] };
-  return Array.isArray(payload.results) ? payload.results : [];
+  if (!Array.isArray(payload?.results)) throw new Error("Signal search returned invalid results.");
+  return payload.results;
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -87,8 +89,8 @@ export async function findSignalEvents(
   industries: string[],
   daySlot: number,
 ): Promise<IntentSignalEvent[]> {
-  // v2 answers could quote people who commented under a post. Cache public evidence, never a workspace's judgment.
-  const key = `search:v3:${JSON.stringify([daySlot, search.trigger, search.query, search.days, industries])}`;
+  // v3 could keep an unverified headline instead of a newer, supported event.
+  const key = `search:v4:${JSON.stringify([daySlot, search.trigger, search.query, search.days, industries])}`;
   const cached = await readSignalCache<IntentSignalEvent[]>(key, SEARCH_TTL_MS);
   if (cached) return cached;
 
@@ -102,13 +104,15 @@ export async function findSignalEvents(
       ...(search.includeDomains ? { includeDomains: search.includeDomains } : {}),
       contents: { text: { maxCharacters: 5000 } },
     })
-  ).map((result) => ({
-    url: text(result.url),
-    title: text(result.title),
-    author: text(result.author),
-    publishedDate: text(result.publishedDate),
-    text: isPost ? withoutPostComments(text(result.text)) : text(result.text),
-  }));
+  )
+    .filter((result) => isRecentEnough(text(result.publishedDate), search.days * DAY_MS))
+    .map((result) => ({
+      url: text(result.url),
+      title: text(result.title),
+      author: text(result.author),
+      publishedDate: text(result.publishedDate),
+      text: isPost ? withoutPostComments(text(result.text)) : text(result.text),
+    }));
   const extracted = await readIntentSignals({
     trigger: search.trigger,
     subject: search.subject,
