@@ -11,17 +11,54 @@ import type { CampaignStep } from "./types";
 // (never go backwards, never repeat a completed step); if nothing after it
 // survives, the enrollment is past the new end and is treated as complete
 // (index === newSteps.length, which runEnrollment stops as "complete").
+//
+// Ids are not always stable. An edit through the API or MCP that leaves them
+// out gets generated ones ("connect-0", "message-1"). Matching by id alone then
+// found nothing and ended outreach for every waiting lead. So a step whose id
+// exists on one side only is paired by its place in the sequence instead.
 export function remapStepIndex(
   oldSteps: CampaignStep[],
   newSteps: CampaignStep[],
   currentStepIndex: number,
 ): number {
   const newIndexById = new Map(newSteps.map((step, index) => [step.id, index]));
+  const oldIds = new Set(oldSteps.map((step) => step.id));
+  const oldSlots = sequenceSlots(oldSteps);
+  // Only new steps with an unknown id. A known id is a step that moved, and
+  // pairing it by place could hand a lead a message it already received.
+  const newIndexBySlot = new Map<string, number>();
+  sequenceSlots(newSteps).forEach((slot, index) => {
+    if (!oldIds.has(newSteps[index].id)) newIndexBySlot.set(slot, index);
+  });
 
   for (let i = currentStepIndex; i < oldSteps.length; i += 1) {
-    const target = newIndexById.get(oldSteps[i].id);
+    const target = newIndexById.get(oldSteps[i].id) ?? newIndexBySlot.get(oldSlots[i]);
     if (target !== undefined) return target;
   }
 
   return newSteps.length;
+}
+
+// A step's place: the nth connect or the nth message. A wait takes the place of
+// the step it leads to, so "the wait before the second message" stays that.
+function sequenceSlots(steps: CampaignStep[]) {
+  const seen = { connect: 0, message: 0 };
+  const slots: string[] = [];
+  let waits: number[] = [];
+  steps.forEach((step, index) => {
+    if (step.type === "wait") {
+      waits.push(index);
+      return;
+    }
+    const slot = `${step.type}-${seen[step.type]++}`;
+    slots[index] = slot;
+    waits.forEach((waitIndex, order) => {
+      slots[waitIndex] = `wait-${order}-before-${slot}`;
+    });
+    waits = [];
+  });
+  waits.forEach((waitIndex, order) => {
+    slots[waitIndex] = `wait-${order}-at-end`;
+  });
+  return slots;
 }
