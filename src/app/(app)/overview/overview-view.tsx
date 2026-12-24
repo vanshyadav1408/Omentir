@@ -340,12 +340,6 @@ export default function OverviewView({
           href="/api-keys"
           className="m3-card m3-card-outlined m3-state-layer mt-5 flex min-w-0 items-center gap-2.5 px-3.5 py-3 sm:px-5"
         >
-          <span
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--google-primary-container)] text-[var(--site-primary-hover)]"
-            aria-hidden="true"
-          >
-            <span className="material-symbols-outlined ms-size-20">smart_toy</span>
-          </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
               Connect an assistant
@@ -401,8 +395,7 @@ export default function OverviewView({
                 <HotLeadSkeletonRows />
               ) : hotLeads.length === 0 ? (
                 <li className="flex flex-col items-center justify-center px-6 py-10 text-center">
-                  <span className="material-symbols-outlined text-3xl text-[var(--md-sys-color-on-surface-variant)]">local_fire_department</span>
-                  <p className="mt-3 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                  <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
                     No hot leads yet
                   </p>
                   <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">
@@ -462,8 +455,7 @@ export default function OverviewView({
               <ReplySkeletonRows />
             ) : recentReplies.length === 0 ? (
               <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-                <span className="material-symbols-outlined text-3xl text-[var(--md-sys-color-on-surface-variant)]">forum</span>
-                <p className="mt-3 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+                <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
                   No unseen replies
                 </p>
                 <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">

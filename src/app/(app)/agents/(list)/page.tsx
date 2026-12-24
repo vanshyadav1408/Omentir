@@ -31,10 +31,7 @@ export default async function AgentsPage() {
   const agents = await listAgents(workspace.id);
   if (!agents.length) {
     return (
-      <CompleteSetupPrompt
-        icon="smart_toy"
-        message="Finish the 4 steps on Overview, then start an AI agent."
-      />
+      <CompleteSetupPrompt message="Finish the 4 steps on Overview, then start an AI agent." />
     );
   }
 

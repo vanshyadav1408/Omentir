@@ -43,27 +43,17 @@ function AgentLimitReached({ limit }: { limit: number }) {
     <div className="app-x flex h-full min-h-0 min-w-0 flex-col">
       <div className="mx-auto flex w-full max-w-xl flex-1 items-center justify-center py-10">
         <section className="w-full rounded-md border border-zinc-200 bg-white px-6 py-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <div className="flex items-start gap-3">
-            <span
-              className="material-symbols-outlined text-xl font-light leading-none text-[#ba3871]"
-              aria-hidden="true"
-            >
-              model_training
-            </span>
-            <div className="min-w-0">
-              <h1
-                style={{ fontFamily: "var(--font-varta)" }}
-                className="text-xl font-semibold tracking-tight text-zinc-950"
-              >
-                You&apos;ve reached your agent limit
-              </h1>
-              <p className="mt-2 text-sm leading-6 text-zinc-600">
-                Your current plan includes up to {formatPlanLimit(limit)} agent
-                {limit === 1 ? "" : "s"}. Upgrade your plan or remove an existing agent before
-                creating another one.
-              </p>
-            </div>
-          </div>
+          <h1
+            style={{ fontFamily: "var(--font-varta)" }}
+            className="text-xl font-semibold tracking-tight text-zinc-950"
+          >
+            You&apos;ve reached your agent limit
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-zinc-600">
+            Your current plan includes up to {formatPlanLimit(limit)} agent
+            {limit === 1 ? "" : "s"}. Upgrade your plan or remove an existing agent before
+            creating another one.
+          </p>
           <div className="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-100 pt-4">
             <Link
               href="/agents"
@@ -105,10 +95,7 @@ export default async function NewAgentPage({
   ]);
   if (!hasActiveSubscription(workspace) || !linkedInAccounts.length) {
     return (
-      <CompleteSetupPrompt
-        icon="smart_toy"
-        message="Finish the 4 steps on Overview, then start an AI agent."
-      />
+      <CompleteSetupPrompt message="Finish the 4 steps on Overview, then start an AI agent." />
     );
   }
 

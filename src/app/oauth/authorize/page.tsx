@@ -19,9 +19,9 @@ export const metadata = createPageMetadata({
 });
 
 const GRANTS = [
-  { icon: "group", text: "Read your leads, lead groups, and conversations" },
-  { icon: "smart_toy", text: "Create and manage lead finders" },
-  { icon: "send", text: "Reply to leads on your behalf" },
+  "Read your leads, lead groups, and conversations",
+  "Create and manage lead finders",
+  "Reply to leads on your behalf",
 ];
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -103,8 +103,7 @@ export default async function OAuthAuthorizePage({
 
   return (
     <Shell>
-      <span className="material-symbols-outlined text-[26px] leading-none text-[#ba3871]">hub</span>
-      <h1 className="mt-2 text-xl font-semibold tracking-tight text-zinc-950">
+      <h1 className="text-xl font-semibold tracking-tight text-zinc-950">
         Connect {client.clientName} to Omentir
       </h1>
       <span className="mt-1.5 block h-0.5 w-8 rounded-full bg-[#ba3871]/60" />
@@ -115,11 +114,8 @@ export default async function OAuthAuthorizePage({
 
       <ul className="mt-4 space-y-2 rounded-md border border-zinc-200 bg-[#fbfaf6] px-3 py-3">
         {GRANTS.map((grant) => (
-          <li key={grant.text} className="flex items-start gap-2 text-[13px] leading-relaxed text-zinc-800">
-            <span className="material-symbols-outlined mt-px text-[16px] leading-none text-[#ba3871]">
-              {grant.icon}
-            </span>
-            {grant.text}
+          <li key={grant} className="text-[13px] leading-relaxed text-zinc-800">
+            {grant}
           </li>
         ))}
       </ul>

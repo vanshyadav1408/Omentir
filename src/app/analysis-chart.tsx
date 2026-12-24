@@ -150,8 +150,7 @@ export default function AnalysisChart(props: AnalysisChartProps) {
       <div className="analysis-chart">
         {props.heading}
         <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-          <span className="material-symbols-outlined text-3xl text-[var(--md-sys-color-text-medium)]">monitoring</span>
-          <p className="mt-3 text-sm font-semibold text-[var(--md-sys-color-text-high)]">
+          <p className="text-sm font-semibold text-[var(--md-sys-color-text-high)]">
             No activity yet
           </p>
           <p className="mt-1 max-w-sm text-xs font-normal leading-5 text-[var(--md-sys-color-text-medium)]">

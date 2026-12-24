@@ -808,8 +808,7 @@ export default function MessagesView({
         ) : threads.length === 0 ? (
           <ContentReveal className="grid flex-1 place-items-center px-6 py-10 text-center">
             <div>
-              <span className="material-symbols-outlined text-3xl text-zinc-400">chat_bubble</span>
-              <h2 className="mt-3 text-sm font-semibold text-zinc-900">No conversations yet</h2>
+              <h2 className="text-sm font-semibold text-zinc-900">No conversations yet</h2>
               <p className="mx-auto mt-1 max-w-sm text-xs text-zinc-500">
                 Connect LinkedIn to show conversations here. Replies will also appear after a lead
                 responds.

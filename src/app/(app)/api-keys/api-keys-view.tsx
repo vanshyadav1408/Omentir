@@ -30,7 +30,6 @@ const ENDPOINTS = [
 
 type ConnectStep = { text: string; code?: string };
 type ConnectMethod = {
-  icon: string;
   title: string;
   blurb: string;
   steps: ConnectStep[];
@@ -39,7 +38,6 @@ type ConnectMethod = {
 
 const CONNECT_METHODS: ConnectMethod[] = [
   {
-    icon: "bolt",
     title: "Claude, ChatGPT, Grok & other chat apps",
     blurb: "No API key needed.",
     steps: [
@@ -57,7 +55,6 @@ const CONNECT_METHODS: ConnectMethod[] = [
     ],
   },
   {
-    icon: "terminal",
     title: "Claude Code, Cursor & other MCP clients",
     blurb: "Needs a key from the API Keys tab.",
     steps: [
@@ -83,7 +80,6 @@ const CONNECT_METHODS: ConnectMethod[] = [
     ],
   },
   {
-    icon: "smart_toy",
     title: "OpenClaw, Hermes & autonomous agents",
     blurb: "Needs a key from the API Keys tab.",
     steps: [
@@ -98,7 +94,6 @@ const CONNECT_METHODS: ConnectMethod[] = [
     ],
   },
   {
-    icon: "code",
     title: "Scripts & the REST API",
     blurb: "Needs a key from the API Keys tab.",
     steps: [
@@ -178,15 +173,9 @@ function KeysLockOverlay() {
   return (
     <div className="absolute inset-0 z-10 grid place-items-center px-4">
       <div className="w-full max-w-sm rounded-md border border-zinc-200 bg-white/95 p-5 text-center shadow-[0_10px_40px_rgba(15,23,42,0.12)] backdrop-blur-sm">
-        <span
-          className="material-symbols-outlined text-[26px] leading-none text-[#ba3871]"
-          aria-hidden="true"
-        >
-          lock
-        </span>
         <h3
           style={{ fontFamily: "var(--font-varta)" }}
-          className="mt-2 text-[15px] font-semibold text-zinc-950"
+          className="text-[15px] font-semibold text-zinc-950"
         >
           API keys need an active paid plan
         </h3>
@@ -357,31 +346,23 @@ export default function ApiKeysView({
                             key={agent.name}
                             className="flex flex-col items-start justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center"
                           >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <span
-                                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-zinc-100 text-zinc-700"
-                                aria-hidden="true"
+                            <div className="min-w-0">
+                              <div
+                                style={{ fontFamily: "var(--font-varta)" }}
+                                className="text-[14px] font-semibold text-zinc-950"
                               >
-                                <span className="material-symbols-outlined text-[18px]! leading-none">smart_toy</span>
-                              </span>
-                              <div className="min-w-0">
-                                <div
-                                  style={{ fontFamily: "var(--font-varta)" }}
-                                  className="text-[14px] font-semibold text-zinc-950"
-                                >
-                                  {agent.name}
-                                </div>
-                                <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
-                                  {agent.lastUsedAt
-                                    ? `Last active ${formatZonedDate(agent.lastUsedAt, timeZone)}`
-                                    : "Never used"}
-                                  {" "}· Connected {formatZonedDate(agent.connectedAt, timeZone)} ·{" "}
-                                  {agent.keys.length > 1 ? (
-                                    `${agent.keys.length} keys`
-                                  ) : (
-                                    <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px]">{agent.keys[0].tokenPrefix}...</code>
-                                  )}
-                                </div>
+                                {agent.name}
+                              </div>
+                              <div className="mt-0.5 text-[13px] font-medium text-zinc-700">
+                                {agent.lastUsedAt
+                                  ? `Last active ${formatZonedDate(agent.lastUsedAt, timeZone)}`
+                                  : "Never used"}
+                                {" "}· Connected {formatZonedDate(agent.connectedAt, timeZone)} ·{" "}
+                                {agent.keys.length > 1 ? (
+                                  `${agent.keys.length} keys`
+                                ) : (
+                                  <code className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px]">{agent.keys[0].tokenPrefix}...</code>
+                                )}
                               </div>
                             </div>
                             <button
@@ -397,8 +378,7 @@ export default function ApiKeysView({
                         </ContentReveal>
                       ) : (
                         <ContentReveal className="grid place-items-center px-4 py-8 text-center">
-                          <span className="material-symbols-outlined text-3xl text-zinc-400">smart_toy</span>
-                          <h2 className="mt-3 text-sm font-semibold text-zinc-900">No assistants connected yet</h2>
+                          <h2 className="text-sm font-semibold text-zinc-900">No assistants connected yet</h2>
                           <p className="mt-1 text-xs text-zinc-500">The steps are in the How to Connect tab.</p>
                         </ContentReveal>
                       )}
@@ -437,20 +417,12 @@ export default function ApiKeysView({
                 <div>
                   {[CONNECT_METHODS[selectedMethod]].map((method) => (
                     <div key={method.title} className="rounded-md border border-zinc-200 bg-white p-4">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="material-symbols-outlined text-[18px]! leading-none text-[#ba3871]"
-                          aria-hidden="true"
-                        >
-                          {method.icon}
-                        </span>
-                        <h3
-                          style={{ fontFamily: "var(--font-varta)" }}
-                          className="text-[14px] font-semibold text-zinc-950"
-                        >
-                          {method.title}
-                        </h3>
-                      </div>
+                      <h3
+                        style={{ fontFamily: "var(--font-varta)" }}
+                        className="text-[14px] font-semibold text-zinc-950"
+                      >
+                        {method.title}
+                      </h3>
                       <p className="mt-1 text-[13px] font-medium leading-relaxed text-zinc-700">
                         {method.blurb}
                       </p>
@@ -479,11 +451,8 @@ export default function ApiKeysView({
                           </summary>
                           <ul className="mt-1.5 space-y-1.5">
                             {method.troubleshooting.map((item) => (
-                              <li key={item} className="flex gap-2 text-[13px] font-medium leading-relaxed text-zinc-700">
-                                <span className="material-symbols-outlined ms-size-16 mt-px shrink-0 self-start text-zinc-500" aria-hidden="true">
-                                  help
-                                </span>
-                                <span>{item}</span>
+                              <li key={item} className="text-[13px] font-medium leading-relaxed text-zinc-700">
+                                {item}
                               </li>
                             ))}
                           </ul>

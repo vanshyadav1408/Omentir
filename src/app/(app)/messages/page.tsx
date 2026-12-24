@@ -34,7 +34,7 @@ export default async function MessagesPage() {
   const linkedInAccounts = await listLinkedInAccounts(workspace);
   if (!linkedInAccounts.length) {
     return (
-      <CompleteSetupPrompt icon="inbox" message="Connect LinkedIn on Overview to see messages." />
+      <CompleteSetupPrompt message="Connect LinkedIn on Overview to see messages." />
     );
   }
 

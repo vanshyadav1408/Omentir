@@ -27,7 +27,7 @@ export default async function LeadsPage() {
   // the LinkedIn connection, which put seconds on every visit to this page.
   if (!(await hasAnyAgent(workspace.id))) {
     return (
-      <CompleteSetupPrompt icon="identity_platform" message="Start an AI agent on Overview first." />
+      <CompleteSetupPrompt message="Start an AI agent on Overview first." />
     );
   }
 

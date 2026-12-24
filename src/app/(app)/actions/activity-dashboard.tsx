@@ -266,8 +266,7 @@ export default function ActionsDashboard({ items, serverNow, timezone }: { items
 
       {!leads.length ? (
         <div className="m3-card m3-card-outlined m3-card-lg border-dashed py-16 text-center">
-          <span className="material-symbols-outlined text-3xl text-zinc-400">event_available</span>
-          <h2 className="mt-3 text-sm font-semibold text-zinc-900">Nothing scheduled</h2>
+          <h2 className="text-sm font-semibold text-zinc-900">Nothing scheduled</h2>
           <p className="mt-1 text-xs text-zinc-500">
             {groupId === ALL_GROUPS
               ? "Leads from active campaigns will appear here."

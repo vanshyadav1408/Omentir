@@ -27,7 +27,6 @@ export default async function ApiKeysPage() {
   if (role !== "owner") {
     return (
       <CompleteSetupPrompt
-        icon="model_training"
         message="Only the workspace owner can connect AI assistants to this workspace."
       />
     );

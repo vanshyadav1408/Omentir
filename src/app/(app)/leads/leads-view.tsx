@@ -824,8 +824,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                       "No leads with this signal yet."
                     ) : (
                       <div>
-                        <span className="material-symbols-outlined text-3xl text-zinc-400">person_search</span>
-                        <h2 className="mt-3 text-sm font-semibold text-zinc-900">No leads yet</h2>
+                        <h2 className="text-sm font-semibold text-zinc-900">No leads yet</h2>
                         <p className="mt-1 text-xs font-normal text-zinc-500">Leads your agents find will appear here.</p>
                       </div>
                     )}
