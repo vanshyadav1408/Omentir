@@ -38,8 +38,16 @@ function half(counts: BackfeedLearnerRow["treated"]) {
   return `${ratio(counts.accepted, counts.invites)} of ${formatNumber(counts.invites)}, ${formatNumber(counts.interested)} interested, ${formatNumber(counts.negative)} negative`;
 }
 
-// What Backfeed, the invite-order learner, last found and did in each
-// workspace that switched it on. Not tied to the selected period.
+function messageSummary(row: BackfeedLearnerRow) {
+  if (row.mode === "off" || row.mode === "paused") return LEARNER_MODE[row.mode];
+  if (row.lastError) return "Last run failed";
+  if (row.messageError) return row.messageError;
+  const counts = row.messagePreferences;
+  if (!counts || !(counts.copy || counts.timing || counts.stopped)) return "Watching";
+  return `${counts.copy} for copy, ${counts.timing} for timing, ${counts.stopped} stopped`;
+}
+
+// Latest daily run for each workspace, independent of the selected period.
 function BackfeedLearnerCard({ rows }: { rows: BackfeedLearnerRow[] }) {
   if (!rows.length) return null;
   return (
@@ -52,7 +60,7 @@ function BackfeedLearnerCard({ rows }: { rows: BackfeedLearnerRow[] }) {
         <table className="stats-table">
           <thead>
             <tr>
-              <th>Workspace</th><th>State</th><th>Why</th><th>Learned from</th><th>Back-test</th><th>Waiting</th>
+              <th>Workspace</th><th>Message preferences</th><th>Invite order</th><th>Why</th><th>Learned from</th><th>Back-test</th><th>Waiting</th>
               <th>Moved (last run / total)</th><th>Ranked half accepted</th><th>Other half accepted</th>
               <th>Chance ranked half accepts more</th><th>Last run</th>
             </tr>
@@ -61,6 +69,7 @@ function BackfeedLearnerCard({ rows }: { rows: BackfeedLearnerRow[] }) {
             {rows.map((r) => (
               <tr key={r.id}>
                 <td>{r.workspace}{r.sub && <span className="stats-row-sub">{r.sub}</span>}</td>
+                <td>{messageSummary(r)}</td>
                 <td>{LEARNER_MODE[r.mode]}</td>
                 <td>{learnerReason(r)}</td>
                 <td>{r.counted ? `${formatNumber(r.counted)} invites, ${formatPercent(r.accepted / r.counted)} accepted` : "N/A"}</td>

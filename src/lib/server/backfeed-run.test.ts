@@ -45,12 +45,18 @@ const reference = (key: string) => ({
   },
   set: async (patch: Document) => merge(key, patch),
 });
-function query(name: string, filters: [string, unknown][], limit = Infinity) {
+function query(name: string, filters: [string, string, unknown][], limit = Infinity) {
   const matches = () => [...documents.keys()]
-    .filter((key) => key.startsWith(`${name}/`) && filters.every(([field, value]) => documents.get(key)![field] === value))
+    .filter((key) => key.startsWith(`${name}/`) && filters.every(([field, op, value]) => {
+      const actual = documents.get(key)![field] as string;
+      if (op === "in") return (value as string[]).includes(actual);
+      if (op === ">=") return actual >= (value as string);
+      if (op === "<=") return actual <= (value as string);
+      return actual === value;
+    }))
     .slice(0, limit);
   return {
-    where: (field: string, _operator: string, value: unknown) => query(name, [...filters, [field, value]]),
+    where: (field: string, op: string, value: unknown) => query(name, [...filters, [field, op, value]]),
     select: () => query(name, filters),
     limit: (n: number) => query(name, filters, n),
     count: () => ({ get: async () => ({ data: () => ({ count: matches().length }) }) }),
@@ -266,6 +272,47 @@ test("trades once a day: the good leads take the next slots, and a second tick t
   expect(await runBackfeed(live)).toBe(0);
   expect(swaps.length).toBe(6);
   expect(transactions).toBe(3);
+});
+
+function seedMessages() {
+  const at = iso(Date.now() - 10 * DAY);
+  for (let i = 0; i < 60; i++) {
+    const leadKey = String(i);
+    const base = { at, workspaceId: "ws", leadKey, senderKey: "account" };
+    documents.set(`outreachEvents/send-${i}`, {
+      ...base, kind: "outbound", source: "sequence_ai", messageKey: "send-" + i, enrollmentKey: leadKey,
+      step: 1, revisionKey: "v1", priorSends: 0, priorReplies: 0, words: i < 30 ? 15 : 32,
+    });
+    if (i >= 15) continue;
+    documents.set(`outreachEvents/reply-${i}`, {
+      ...base, kind: "inbound", messageKey: "reply-" + i, previousOutboundKey: "send-" + i,
+    });
+    documents.set(`outreachEvents/label-${i}`, {
+      ...base, kind: "classified", messageKey: "reply-" + i, replyIntent: "hot", interested: true,
+    });
+  }
+}
+
+test("the daily claim learns from messages even while invite ranking watches, and switching off clears the advice", async () => {
+  documents.delete("backfeedState/ws");
+  seedMessages();
+  expect(await runBackfeed(live)).toBe(0);
+  expect(state()).toMatchObject({ mode: "watching", messagePreferences: [{ short: true }] });
+  const spent = documents.get("automationLocks/backfeed-reads-ranking")!.used;
+  expect(await runBackfeed(live)).toBe(0);
+  expect(documents.get("automationLocks/backfeed-reads-ranking")!.used).toBe(spent);
+  switchOff();
+  await undoBackfeed("ws");
+  expect(state()!.messagePreferences).toBeUndefined();
+});
+
+test("a collection gap disables message advice without breaking proven invite ordering", async () => {
+  seedMessages();
+  documents.set("automationLocks/gap", { backfeedGapMonth: iso(Date.now()).slice(0, 7) });
+  expect(await runBackfeed(live)).toBe(6);
+  expect(state()!.messageError).toContain("gap");
+  expect(state()!.messagePreferences).toEqual([]);
+  expect(state()!.lastError).toBeUndefined();
 });
 
 test("two server processes on the same tick: the one that claims the day second does nothing", async () => {

@@ -1,6 +1,15 @@
 {
   "indexes": [
     {
+      "collectionGroup": "outreachEvents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "workspaceId", "order": "ASCENDING" },
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "at", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "campaignEnrollments",
       "queryScope": "COLLECTION",
       "fields": [

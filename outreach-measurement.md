@@ -1,6 +1,6 @@
 # Backfeed Data
 
-Backfeed can change the order of waiting invites in workspaces that enable it. Backfeed Data is the internal outreach report.
+Backfeed is on by default. It can reorder waiting invites, guide new AI drafts and adjust follow-up times. A workspace can switch it off in Settings. Backfeed Data is the internal outreach report.
 
 [Open the dashboard](https://stats.omentir.com/?view=backfeed&period=30d) or read the [aggregate JSON](https://stats.omentir.com/api/stats?section=backfeed&period=30d) in an authorized Stats session. Both use the existing verified email allowlist in production. The API accepts the usual Stats periods and offsets. An assistant needs the same authorized access to read the report.
 
@@ -8,17 +8,28 @@ Backfeed can change the order of waiting invites in workspaces that enable it. B
 
 - Opening the report, changing dates or clicking Refresh loads the data. Leaving the tab open makes no further requests. Matching requests share a result within a five-minute window unless you click Refresh.
 - Each server process loads one report at a time, up to 50,000 events including outcomes up to 21 days after the selected period. A range over the limit returns HTTP 429. The server does not display partial totals.
-- All processes share two daily allowances in Firestore, with 250,000 reads for reports including workspace rows and 350,000 for ranking enrollments, leads and threads. A restart keeps the totals. Reservations reset at midnight UTC and count even if a scan fails.
+- All processes share two daily allowances in Firestore, with 250,000 reads for reports including workspace rows and 350,000 for ranking and message history. A restart keeps the totals. Reservations reset at midnight UTC and count even if a scan fails.
 - The daily job checks each eligible workspace once per local day. It reserves enough reads for each enrollment, its lead and its conversation, plus a small margin for new enrollments. If the budget is too low or the workspace has over 50,000 enrollments, it skips ranking and records the reason. The read-only preview checks the allowance without reserving it.
 - Hosted production can record up to 200,000 live events per UTC month across all workspaces, even with ranking off. Servers reserve small blocks in Firestore. A restart can leave some credits unused. If a whole batch no longer fits, analytics pauses until next month and the report flags affected months, including outcome windows. Customer outreach continues. Missing events are not queued for replay. A lead held for the same reason on every retry is recorded once, until the reason or step changes or the server restarts.
 - At [Iowa Standard prices](https://cloud.google.com/firestore/pricing), 31 days of scan allowances cost up to $5.58. Live writes with a lead lookup each add up to $0.24. Historical imports with `--apply` have a separate $0.12 allowance. That leaves $4.06 of a $10 target for storage, extra queries, reservations, manual previews, swaps, undo and retries. Backfeed makes no model or LinkedIn calls.
-- The [index configuration](firestore.indexes.json) keeps automatic indexes on `outreachEvents` only for `at`, `workspaceId` and `leadKey`, which serve the report and deletion queries. Applying these rules requires a Firestore index deployment. Event storage accumulates over time.
+- The [index configuration](firestore.indexes.json) keeps single-field indexes on `outreachEvents` for `at`, `workspaceId` and `leadKey`. The daily message scan needs the composite index on `workspaceId`, `kind` and `at`. Deploy the indexes before enabling message learning. Event storage accumulates over time.
 
 ## Invite scheduling
 
 - Scores need at least eight sender-weeks containing both accepted and unanswered invites, with at least 20 pairs across those weeks that use each invite at most once. A missed, failed or unfinished day breaks the 14-day streak.
 - Each swap checks that the run is still current, the switch is on, outreach is active and both campaigns and invitations are still eligible. Switching off cancels the current run even if the owner immediately switches it back on.
 - Undo restores all affected slots for a sender together. A conflict leaves those slots and markers intact. The scheduler retries a failed switch-off restore after ten minutes, then every six hours if the failure persists. New ranking waits until the restore finishes.
+
+## Message preferences
+
+The daily job checks message results separately from invite acceptance. A workspace can learn a preference while invite ranking is still watching. The report counts preferences by sender, campaign revision, step and A/B version. One group can have both copy and timing preferences.
+
+- Backfeed compares live sequence sends from the past 90 days after each has had seven days for a reply. It excludes reconstructed events, edits, manual sends, Run now and conversations that already had a reply. Each lead contributes once per comparison.
+- A positive result means strong interest or an inferred booking without a negative reply. Each side needs 20 sends and the favored side needs at least five positive results. The estimated chance of a higher positive rate must reach 99%, even counting unclassified replies in the other group's favor. A higher negative rate or strong evidence of fewer bookings blocks the change. These comparisons show associations.
+- For AI drafts, Backfeed compares lengths above and below 25 words and whether follow-ups ask a question. The writer receives only style preferences. The owner's rules still apply. Manual text, saved drafts, A/B assignments and replies stay as they were.
+- For follow-ups, Backfeed compares three-hour periods starting at 9 am, noon and 3 pm on the recipient's clock. It can delay a new slot up to four hours on the same local and quota day. The configured wait, send window, spacing and caps still apply. Unknown locations keep their ordinary times.
+- Half of enrollments keep the original writer and timing for comparison. Backfeed stops a preference if the changed half shows strong evidence of fewer positive replies or bookings, or more negative replies. If invite ranking stops itself, message adjustments stop too. Switching Backfeed off clears the preferences and leaves existing drafts and scheduled message times alone.
+- A scan skips message learning when it would exceed 20,000 events or the remaining read allowance, or when the period overlaps a known gap in event collection. A failed scan or a result older than 36 hours leaves the normal writer and scheduler in charge.
 
 ## Where outreach gets stuck
 

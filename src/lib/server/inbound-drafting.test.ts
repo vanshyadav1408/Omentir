@@ -1,5 +1,5 @@
 import { afterAll, expect, mock, test } from "bun:test";
-import type { Lead, LinkedInAccount } from "./types";
+import type { Campaign, Lead, LinkedInAccount } from "./types";
 
 mock.module("server-only", () => ({}));
 
@@ -38,7 +38,8 @@ mock.module("./data", () => ({
   updateEnrollment: async () => undefined,
   updateLead,
 }));
-mock.module("./ai", () => ({ classifyReplyIntent: async () => ({}), draftCampaignMessage: async () => "" }));
+const draftCampaignMessage = mock<(input: unknown) => Promise<string>>(async () => "Would Friday work?");
+mock.module("./ai", () => ({ classifyReplyIntent: async () => ({}), draftCampaignMessage }));
 mock.module("./email", () => ({
   emailWasSkipped: () => false,
   sendInterestedLeadNotification: async () => ({}),
@@ -56,7 +57,7 @@ mock.module("./linkedin", () => ({
 mock.module("./lead-avatar-cache", () => ({ leadAvatarBytes: async () => null }));
 mock.module("@/lib/posthog-server", () => ({ capturePostHogEvent: () => undefined }));
 
-const { refreshLeadProfileForDrafting } = await import("./inbound");
+const { draftUpcomingMessagePreview, refreshLeadProfileForDrafting } = await import("./inbound");
 
 afterAll(() => {
   mock.restore();
@@ -86,4 +87,24 @@ test("invite notes can use posts and company details without bypassing the profi
   expect(retrieveLinkedInProfile).toHaveBeenLastCalledWith(expect.objectContaining({ ignoreViewBudget: false }));
   expect(refreshed.profileContext?.recentPosts).toEqual(["Our new property opened."]);
   expect(refreshed.profileContext?.experience).toContain("LinkedIn industry: Hotels");
+});
+
+test("Backfeed reaches the draft the owner can review, while per-lead edits still bypass the writer", async () => {
+  const campaign = {
+    workspaceId: lead.workspaceId, draftRevision: "rev", writingInstructions: "Stay brief.",
+    steps: [
+      { id: "m1", type: "message", messageTemplate: "" },
+      { id: "m2", type: "message", messageTemplate: "", writingRules: { requireClosingQuestion: true } },
+    ],
+  } as Campaign;
+  const backfeed = { key: "group", since: "2026-10-01", short: true };
+  const input = { campaign, lead, account, fromStepIndex: 1, enrollmentId: "row", backfeed };
+  expect(await draftUpcomingMessagePreview(input)).toMatchObject({
+    stepIndex: 1, body: "Would Friday work?", draftRevision: "rev", rulesReviewed: true,
+  });
+  expect(draftCampaignMessage).toHaveBeenCalledWith(expect.objectContaining({
+    backfeed, writingInstructions: "Stay brief.", writingRules: { requireClosingQuestion: true },
+  }));
+  expect(await draftUpcomingMessagePreview({ ...input, messageEdits: { m2: "Owner edit" } })).toBeUndefined();
+  expect(draftCampaignMessage).toHaveBeenCalledTimes(1);
 });

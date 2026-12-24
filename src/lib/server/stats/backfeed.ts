@@ -3,13 +3,12 @@ import "server-only";
 import { BACKFEED_STATE_COLLECTION, type BackfeedState } from "../backfeed";
 import { DAILY_READS, reserveBackfeedReads } from "../backfeed-budget";
 import { getDb } from "../firebase";
-import { OUTREACH_COLLECTION, type OutreachEvent } from "../outreach-events";
+import { MESSAGE_DAYS, OUTREACH_COLLECTION, outreachTimeline, sameSender, type OutreachEvent } from "../outreach-events";
 import type { BackfeedData, BackfeedLearnerRow, BackfeedRow } from "@/lib/stats-types";
 
 type Range = { from: Date; to: Date };
 const DAY = 86_400_000;
 const ACCEPT_DAYS = 21;
-const MESSAGE_DAYS = 7;
 const unknown = "Unknown";
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -66,15 +65,6 @@ function dimensions(event: OutreachEvent, mode?: OutreachEvent["mode"]) {
   return groups;
 }
 
-function within(start: OutreachEvent, next: OutreachEvent, days: number) {
-  const delay = Date.parse(next.at) - Date.parse(start.at);
-  return delay >= 0 && delay <= days * DAY;
-}
-
-function sameSender(a: OutreachEvent, b: OutreachEvent) {
-  return !a.senderKey || !b.senderKey || a.senderKey === b.senderKey;
-}
-
 function tally(values: string[]) {
   const counts = new Map<string, number>();
   for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
@@ -89,43 +79,8 @@ export function summarizeOutreach(events: OutreachEvent[], range: Range, now: nu
   const period = events.filter((e) => e.at >= from && e.at < to);
   const ofKind = (kind: OutreachEvent["kind"]) => period.filter((e) => e.kind === kind);
   const uniqueLeads = (items: OutreachEvent[]) => new Set(items.map((e) => e.leadKey)).size;
-  const labels = new Map<string, OutreachEvent>();
-  const timeline = new Map<string, OutreachEvent[]>();
-  const modes = new Map<string, OutreachEvent["mode"]>();
-  for (const event of events) {
-    if (event.kind === "classified" && event.messageKey) {
-      labels.set(event.messageKey, event);
-      continue;
-    }
-    if (event.mode && event.sourceAgentKey) modes.set(event.sourceAgentKey, event.mode);
-    const lead = timeline.get(event.leadKey) ?? [];
-    lead.push(event);
-    timeline.set(event.leadKey, lead);
-  }
-  const replies = new Map<string, OutreachEvent[]>();
-  for (const lead of timeline.values()) {
-    lead.sort((a, b) => a.at.localeCompare(b.at));
-    let lastSend: OutreachEvent | undefined;
-    for (const event of lead) {
-      if (event.kind === "outbound") lastSend = event;
-      if (event.kind !== "inbound") continue;
-      // Native LinkedIn and file-only sends have no entry in the text transcript.
-      const outsideTranscript = lastSend?.source === "linkedin" || (lastSend?.attachments && !lastSend.characters);
-      const target = lastSend && outsideTranscript && sameSender(lastSend, event)
-        ? lastSend.messageKey : event.previousOutboundKey;
-      if (!target) continue;
-      const group = replies.get(target) ?? [];
-      group.push(event);
-      replies.set(target, group);
-    }
-  }
-
+  const { modes, following, matching, labelFor } = outreachTimeline(events);
   const mature = (e: OutreachEvent, days: number) => Date.parse(e.at) + days * DAY <= now;
-  const following = (e: OutreachEvent, days: number) =>
-    (timeline.get(e.leadKey) ?? []).filter((next) => within(e, next, days));
-  const matching = (e: OutreachEvent, days: number) =>
-    (replies.get(e.messageKey || "") ?? []).filter((r) => sameSender(e, r) && within(e, r, days));
-  const labelFor = (e: OutreachEvent) => labels.get(e.messageKey || "");
   const accepted = (e: OutreachEvent) => following(e, ACCEPT_DAYS).find((n) =>
     n.kind === "accepted" && e.enrollmentKey && n.enrollmentKey === e.enrollmentKey);
   const stage = (label: string, items: OutreachEvent[], days: number, outcome: (e: OutreachEvent) => OutreachEvent | undefined) => {
@@ -254,11 +209,18 @@ async function loadBackfeedLearner(limit: number): Promise<BackfeedLearnerRow[]>
     .map((doc): BackfeedLearnerRow => {
       const state = doc.data() as Partial<BackfeedState>;
       const label = labels.get(doc.id);
+      const preferences = state.messagePreferences ?? [];
       return {
         id: doc.id,
         workspace: label?.workspace ?? doc.id,
         ...(label?.sub ? { sub: label.sub } : {}),
         mode: state.mode ?? "watching",
+        messagePreferences: {
+          copy: preferences.filter((p) => p.short !== undefined || p.question !== undefined).length,
+          timing: preferences.filter((p) => p.hour !== undefined).length,
+          stopped: preferences.filter((p) => p.stopped).length,
+        },
+        ...(state.messageError ? { messageError: state.messageError } : {}),
         reason: state.reason ?? "",
         provenDays: state.provenDays ?? 0,
         counted: state.counted ?? 0,

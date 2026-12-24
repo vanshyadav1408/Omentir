@@ -111,7 +111,7 @@ import {
 } from "./inbound";
 import { matchLeadsToProviderIdentities } from "../linkedin-identity";
 import { agentTargetLocations, matchesTargetLocation } from "./geo";
-import { sendWindowTimeZoneForLead } from "./lead-time-zone";
+import { resolveLeadTimeZone, sendWindowTimeZoneForLead } from "./lead-time-zone";
 import {
   agentUsesPeopleEngine,
   enrichLinkedInLead,
@@ -152,6 +152,7 @@ import { inviteRateLimitPause, localDayAndHour, nextInviteLimitRetryAt } from ".
 import {
   inviteCooldownPark,
   isWithinSendWindow,
+  sendSlotRetryAt,
   SPACING_MINUTES,
   type ReservedSend,
   type SendActionKind,
@@ -160,6 +161,7 @@ import { listActiveOwnSessionAccountIds } from "./linkedin-own/session-store";
 import { hasActiveSubscription } from "./subscription";
 import { runInviteWithdrawals } from "./linkedin-health";
 import { MISSING_ACCOUNT_ERROR } from "./backfeed";
+import { messagePreferenceForStep } from "./backfeed-messages";
 import { runBackfeed } from "./backfeed-run";
 import { shouldMarkBillingExpired, shouldPurgeLinkedInAccounts } from "@/lib/linkedin-billing-purge";
 import { isIdleLinkedInAccount } from "@/lib/linkedin-poll-cadence";
@@ -298,9 +300,6 @@ const UNRESOLVED_RECIPIENT_ERROR_MARKER = "LinkedIn provider id is required";
 // the planner: that is what parked them behind the send window and the queue.
 const PACING_MIN_PER_TICK = 1;
 const PACING_MAX_PER_TICK = 3;
-// Only used when the planner itself fails (Firestore error); a short defer so
-// the enrollment retries rather than stranding.
-const PACING_FALLBACK_MINUTES = 10;
 
 // A cannot_resend_yet rejection is treated as being about the recipient (a
 // previous invite to the same person is pending or was withdrawn - LinkedIn
@@ -435,6 +434,7 @@ async function reserveSendSlot(input: {
   enrollmentId: string;
   kind: SendActionKind;
   earliestAt?: number;
+  preferredHour?: number;
   // The recipient's zone, so the slot lands inside THEIR window. Undefined
   // falls back to the workspace's zone inside the planner.
   timezone?: string;
@@ -458,21 +458,21 @@ async function reserveSendSlot(input: {
           kind: input.kind,
           earliestAt: input.earliestAt ?? Date.now(),
           timezone: input.timezone,
+          preferredHour: input.preferredHour,
         },
       ],
     });
     const slot = plan.get(input.enrollmentId);
-    if (slot === undefined) return addMinutes(PACING_FALLBACK_MINUTES);
+    if (slot === undefined) return sendSlotRetryAt(input.earliestAt);
     budget.slotsPlannedThisTick.push({ id: input.enrollmentId, at: slot, kind: input.kind });
     return new Date(slot).toISOString();
   } catch (error) {
-    // Planning is a read-heavy path; a Firestore hiccup must not strand the
-    // enrollment. Fall back to the old fixed defer so it retries soon.
+    // A failed read must not strand the enrollment or shorten a wait.
     console.warn(
       "[automation] send-slot planning failed; using fallback defer:",
       error instanceof Error ? error.message : error,
     );
-    return addMinutes(PACING_FALLBACK_MINUTES);
+    return sendSlotRetryAt(input.earliestAt);
   }
 }
 
@@ -1277,6 +1277,10 @@ async function runEnrollment(
   }
 
   if (step.type === "wait") {
+    const nextIndex = enrollment.currentStepIndex + 1;
+    const backfeed = await messagePreferenceForStep(
+      workspace.settings.backfeedEnabled, campaign, enrollment, nextIndex, account.id,
+    );
     // Draft the message this wait leads up to right now (i.e. the moment the
     // connection was accepted, for the connect→wait→message shape) so the user
     // can review it on the Actions page for the whole wait window.
@@ -1284,7 +1288,8 @@ async function runEnrollment(
       campaign,
       lead,
       account,
-      fromStepIndex: enrollment.currentStepIndex + 1,
+      fromStepIndex: nextIndex,
+      backfeed,
       messageEdits: enrollment.messageEdits,
       enrollmentId: enrollment.id,
       inviteNote: enrollment.connectionNote,
@@ -1294,7 +1299,7 @@ async function runEnrollment(
     // window. This is what stops a connection accepted at 03:04 from firing
     // its "15 minutes later" message at 03:19.
     await updateCurrentEnrollment({
-      currentStepIndex: enrollment.currentStepIndex + 1,
+      currentStepIndex: nextIndex,
       nextActionAt: await reserveSendSlot({
         budget,
         workspace,
@@ -1304,6 +1309,8 @@ async function runEnrollment(
         timezone: leadTimeZone,
         kind: "message",
         earliestAt: Date.now() + step.delayMinutes * 60 * 1000,
+        preferredHour: backfeed?.hour && enrollment.status === "message_sent" && resolveLeadTimeZone(lead.location)
+          ? backfeed.hour : undefined,
       }),
       ...(nextMessageDraft ? { nextMessageDraft } : {}),
     });
@@ -1738,6 +1745,9 @@ async function runEnrollment(
         conversation: messages,
         campaignGoal: campaign.campaignGoal,
         messageTone: campaign.messageTone,
+        backfeed: await messagePreferenceForStep(
+          workspace.settings.backfeedEnabled, campaign, latestEnrollment ?? enrollment, enrollment.currentStepIndex, account.id,
+        ),
         ...activeWritingRules(campaign, step.writingRules),
         inviteNote: (latestEnrollment ?? enrollment).connectionNote,
       }));

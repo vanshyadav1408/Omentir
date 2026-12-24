@@ -38,6 +38,7 @@ import {
   type BackfeedWaiting,
 } from "./backfeed";
 import { reserveBackfeedReads } from "./backfeed-budget";
+import { loadMessagePreferences } from "./backfeed-messages";
 import { getExclusionKeys } from "./blacklist";
 import {
   claimSystemTask,
@@ -493,6 +494,8 @@ export async function undoBackfeed(workspaceId: string) {
       movedLastRun: 0,
       arms: null,
       actingSince: FieldValue.delete(),
+      messagePreferences: FieldValue.delete(),
+      messageError: FieldValue.delete(),
       provenDays: FieldValue.delete(),
       lastRunDay: FieldValue.delete(),
       lastError: FieldValue.delete(),
@@ -536,6 +539,19 @@ async function runBackfeedDay(workspace: Workspace, state: Partial<BackfeedState
   // Back to watching with no moved invite left waiting: this stretch of
   // trading is over, and the next one is compared from its own first trade.
   const stretchOver = run.mode === "watching" && run.stillMoved === 0;
+  let messagePreferences: BackfeedState["messagePreferences"] = [];
+  let messageError: string | undefined;
+  if (!restored) {
+    try {
+      messagePreferences = await loadMessagePreferences(workspace.id, nowMs, state.messagePreferences);
+    } catch (error) {
+      console.warn(`[backfeed] Message history unavailable in ${workspace.id}:`, error);
+      messageError = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+      // Retain the comparison start and any stops, but do not use these
+      // preferences until a complete scan succeeds.
+      messagePreferences = state.messagePreferences ?? [];
+    }
+  }
   const now = nowIso();
   const saved = await finishRun(workspace.id, runId, {
     workspaceId: workspace.id,
@@ -543,6 +559,8 @@ async function runBackfeedDay(workspace: Workspace, state: Partial<BackfeedState
     reason: run.reason,
     lastRunAt: now,
     lastError: FieldValue.delete(),
+    messagePreferences,
+    messageError: messageError ?? FieldValue.delete(),
     ...(stretchOver
       ? { actingSince: FieldValue.delete() }
       : run.moved && !state.actingSince

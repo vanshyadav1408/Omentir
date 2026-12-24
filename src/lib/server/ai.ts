@@ -31,6 +31,7 @@ import { fetchWebsitePages, WebsiteUnreachableError } from "./website";
 import { isTransientAIError } from "@/lib/ai-retry";
 import type { ExtractedSignal, SignalSearchResult, WebSignalTrigger } from "@/lib/intent-signals";
 import { intentSignalForDrafting, isWebSignalTrigger } from "@/lib/intent-signals";
+import type { MessagePreference } from "./backfeed";
 import type {
   Agent,
   CampaignReplyHandling,
@@ -1862,6 +1863,7 @@ export async function draftCampaignMessage(input: {
   messageTone?: string;
   writingInstructions?: string;
   writingRules?: WritingRules;
+  backfeed?: Pick<MessagePreference, "short" | "question">;
   // The note the connection request carried, if any. LinkedIn shows it in the
   // thread but it is never stored as a conversation message, so the first
   // message must be told about it to build on it instead of re-introducing.
@@ -1945,6 +1947,20 @@ Start with "Hi," and no name. Aim for 120 to 220 characters.`;
 Give them one new, concrete reason this could matter to them: a use case, proof point, or detail from the sender facts that fits their role or company, said as a plain fact. One clause, never a list. You may end with one easy question, but not the question you already asked in other words, and never one about their problems or mistakes. ${demoGoal ? "You may offer a short call as a light option, once, only if the reason before it is concrete." : "Don't ask for a call, demo, or meeting."}
 
 Start with the point, no greeting. Aim for 80 to 180 characters.`;
+  }
+
+  // Only fixed style choices reach the writer. No other lead's text, and
+  // nothing that changes a live reply or the owner's writing rules.
+  if (!leadHasReplied && input.backfeed) {
+    const { short, question } = input.backfeed;
+    const preferences = [
+      short === undefined ? "" : short ? "Prefer 25 words or fewer." : "Prefer more than 25 words if the detail helps.",
+      isFirstMessage || input.writingRules?.requireClosingQuestion || question === undefined ? ""
+        : question ? "Prefer one easy question." : "Prefer a statement without a question.",
+    ].filter(Boolean);
+    if (preferences.length) {
+      situation += `\n\nOnly if consistent with the owner's instructions, examples and the limits above, use these style preferences. ${preferences.join(" ")}`;
+    }
   }
 
   const facts = `${campaignIntentForDrafting(input)}

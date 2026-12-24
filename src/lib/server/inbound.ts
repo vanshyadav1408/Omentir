@@ -1,6 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { recordOutreach } from "./outreach-events";
+import type { MessagePreference } from "./backfeed";
+import { messagePreferenceForStep } from "./backfeed-messages";
 
 // Shared handling for provider events about a lead: an accepted connection
 // request and an inbound reply. Both are found by the tick's provider sync
@@ -175,6 +177,7 @@ export async function draftUpcomingMessagePreview(input: {
   fromStepIndex: number;
   messageEdits?: CampaignEnrollment["messageEdits"];
   enrollmentId: string;
+  backfeed?: MessagePreference;
   // The note the connection request carried, so message 1 builds on it.
   inviteNote?: string;
 }): Promise<CampaignEnrollment["nextMessageDraft"]> {
@@ -209,6 +212,7 @@ export async function draftUpcomingMessagePreview(input: {
       conversation: conversation?.messages || [],
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
+      backfeed: input.backfeed,
       ...activeWritingRules(campaign, messageStep.writingRules),
       inviteNote: input.inviteNote,
     });
@@ -246,7 +250,7 @@ async function planFirstAvailableSlot(input: {
   // next opening of THEIR window, not the workspace's.
   leadLocation: string | undefined;
 }) {
-  const fallback = new Date(input.earliestAt).toISOString();
+  const fallback = { nextActionAt: new Date(input.earliestAt).toISOString(), backfeedEnabled: false };
   if (!input.campaign) return fallback;
 
   try {
@@ -265,7 +269,10 @@ async function planFirstAvailableSlot(input: {
       ],
     });
     const slot = plan.get(input.enrollmentId);
-    return slot === undefined ? fallback : new Date(slot).toISOString();
+    return {
+      nextActionAt: slot === undefined ? fallback.nextActionAt : new Date(slot).toISOString(),
+      backfeedEnabled: workspace.settings?.backfeedEnabled === true,
+    };
   } catch (error) {
     console.error(
       `[automation] slot planning failed for enrollment ${input.enrollmentId}:`,
@@ -296,7 +303,7 @@ export async function applyConnectionAccepted(input: {
   // without the planner a 3am acceptance produced a 3:15am first message.
   const earliestAt =
     Date.now() + (currentStep?.type === "wait" ? currentStep.delayMinutes * 60 * 1000 : 0);
-  const nextActionAt = await planFirstAvailableSlot({
+  const { nextActionAt, backfeedEnabled } = await planFirstAvailableSlot({
     workspaceId,
     campaign,
     linkedInAccountId: campaign ? enrollmentSenderId(campaign, enrollment) : undefined,
@@ -350,6 +357,9 @@ export async function applyConnectionAccepted(input: {
       fromStepIndex: draftFromStepIndex,
       messageEdits: enrollment.messageEdits,
       enrollmentId: enrollment.id,
+      backfeed: await messagePreferenceForStep(
+        backfeedEnabled, campaign, enrollment, findNextScheduledStepIndex(campaign.steps, draftFromStepIndex), campaignAccount.id,
+      ),
       inviteNote: enrollment.connectionNote,
     });
 

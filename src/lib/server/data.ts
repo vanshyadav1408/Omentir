@@ -26,7 +26,7 @@ import {
   zonedParts,
   zonedTimeToUtc,
   type ReservedSend,
-  type SendActionKind,
+  type PlannedAction,
 } from "./send-schedule";
 import { remapStepIndex } from "./enrollment-remap";
 import { sendWindowTimeZoneForLead } from "./lead-time-zone";
@@ -117,6 +117,8 @@ const DEFAULT_SETTINGS: WorkspaceSettings = {
   aiFollowUpDelayMinutes: 30,
   dailyDigestEmailEnabled: DEFAULT_DAILY_DIGEST_EMAIL_ENABLED,
   dailyDigestHour: DEFAULT_DAILY_DIGEST_HOUR,
+  // On for everyone. A workspace that switched it off has false stored.
+  backfeedEnabled: true,
 };
 
 function collection<T>(name: string) {
@@ -466,8 +468,6 @@ export async function createOwnedWorkspace(
     settings: {
       ...withDefaultSettings(primary.settings),
       dailyDigestEmailEnabled: DEFAULT_DAILY_DIGEST_EMAIL_ENABLED,
-      // Backfeed is switched on per workspace, never inherited.
-      backfeedEnabled: false,
     },
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -877,7 +877,8 @@ export async function getBackfeedMode(workspaceId: string) {
   return !mode || mode === "off" ? "watching" : mode;
 }
 
-// Workspaces with Backfeed switched on in Settings, as stored.
+// Workspaces with Backfeed on, as stored. The default is stored the first time
+// a workspace is loaded, so one missing here has nothing running yet.
 export async function listBackfeedWorkspaces() {
   const snap = await collection<Workspace>("workspaces")
     .where("settings.backfeedEnabled", "==", true)
@@ -3278,12 +3279,7 @@ export async function planActionSlots(input: {
   campaign: Campaign;
   // `timezone` is the recipient's, for the send window. Callers derive it with
   // sendWindowTimeZoneForLead; omitting it means "use the workspace's zone".
-  actions: {
-    id: string;
-    kind: SendActionKind;
-    earliestAt: number;
-    timezone?: string;
-  }[];
+  actions: PlannedAction[];
   // Extra sends planned earlier in the same tick that are not yet persisted.
   additionalReserved?: ReservedSend[];
   // Pre-fetched context, to avoid re-reading it per enrollment.

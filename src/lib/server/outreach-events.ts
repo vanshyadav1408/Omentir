@@ -20,6 +20,23 @@ export function outreachLeadKey(workspaceId: string, leadId: string) {
   return key(workspaceId, "lead", leadId);
 }
 
+export function outreachEnrollmentKey(workspaceId: string, id: string) {
+  return key(workspaceId, "enrollment", id);
+}
+
+export function outreachSenderKey(workspaceId: string, id: string) {
+  return key(workspaceId, "sender", id);
+}
+
+export function outreachCampaignKeys(workspaceId: string, campaign: Campaign) {
+  return {
+    revisionKey: key(workspaceId, campaign.id, campaign.draftRevision || campaign.updatedAt),
+    toneKey: campaign.messageTone ? key(workspaceId, "tone", campaign.messageTone) : null,
+    goal: campaign.campaignGoal ?? null,
+    window: campaign.sendWindow ?? "always",
+  };
+}
+
 export type MessageContext = {
   lead?: Lead;
   campaign?: Campaign;
@@ -142,7 +159,7 @@ export function buildOutreachEvent(input: OutreachInput) {
   const at = Number.isFinite(providerTime) && providerTime <= Date.parse(recordedAt)
     ? new Date(providerTime).toISOString() : recordedAt;
   const leadKey = outreachLeadKey(workspaceId, leadId);
-  const enrollmentKey = enrollment ? key(workspaceId, "enrollment", enrollment.id) : null;
+  const enrollmentKey = enrollment ? outreachEnrollmentKey(workspaceId, enrollment.id) : null;
   const campaignId = campaign?.id || input.campaignId || enrollment?.campaignId;
   const sender = input.accountId || enrollment?.linkedInAccountId || campaign?.linkedInAccountId;
   const messageKey = (id: string) => key(leadKey, "message", id);
@@ -159,7 +176,7 @@ export function buildOutreachEvent(input: OutreachInput) {
     version: 1, kind, at, workspaceId, leadKey, enrollmentKey,
     historical: Boolean(input.historical),
     campaignKey: campaignId && !input.ambiguousCampaign ? key(workspaceId, "campaign", campaignId) : null,
-    senderKey: sender ? key(workspaceId, "sender", sender) : null,
+    senderKey: sender ? outreachSenderKey(workspaceId, sender) : null,
     messageKey: input.messageId ? messageKey(input.messageId) : null,
     ...(lead && lead.id === leadId && lead.workspaceId === workspaceId ? leadFeatures(lead, at) : {}),
     ...(agent && { mode: agent.mode, leadsOnly: Boolean(agent.leadsOnly) }),
@@ -172,8 +189,7 @@ export function buildOutreachEvent(input: OutreachInput) {
       sinceInviteSec: secondsSince(at, enrollment.connectionSentAt),
     }),
     ...(campaign && {
-      goal: campaign.campaignGoal ?? null,
-      window: campaign.sendWindow ?? "always",
+      ...outreachCampaignKeys(workspaceId, campaign),
       handling: campaign.replyHandling ?? "ai",
       customRules: campaign.writingRulesEnabled !== false && Boolean(campaign.writingInstructions?.trim() ||
         (input.source === "ai_reply" ? campaign.replyWritingRules : step && step.type !== "wait" && step.writingRules)),
@@ -181,8 +197,6 @@ export function buildOutreachEvent(input: OutreachInput) {
       rotating: (campaign.senderAccountIds?.length ?? 0) > 1,
       stepCount: campaign.steps.length,
       stepType: step?.type ?? null,
-      revisionKey: key(workspaceId, campaign.id, campaign.draftRevision || campaign.updatedAt),
-      toneKey: campaign.messageTone ? key(workspaceId, "tone", campaign.messageTone) : null,
     }),
     ...(profile && {
       hasPricing: Boolean(profile.pricingDetails),
@@ -223,6 +237,59 @@ export function buildOutreachEvent(input: OutreachInput) {
 }
 
 export type OutreachEvent = ReturnType<typeof buildOutreachEvent>["event"];
+
+export const MESSAGE_DAYS = 7;
+
+function within(start: OutreachEvent, next: OutreachEvent, days: number) {
+  const delay = Date.parse(next.at) - Date.parse(start.at);
+  return delay >= 0 && delay <= days * 86_400_000;
+}
+
+export function sameSender(a: OutreachEvent, b: OutreachEvent) {
+  return !a.senderKey || !b.senderKey || a.senderKey === b.senderKey;
+}
+
+// Keep the report and Backfeed on the same attribution rules. A later
+// message or a different sender must not inherit credit for a reply.
+export function outreachTimeline(events: OutreachEvent[]) {
+  const labels = new Map<string, OutreachEvent>();
+  const timeline = new Map<string, OutreachEvent[]>();
+  const modes = new Map<string, OutreachEvent["mode"]>();
+  for (const event of events) {
+    if (event.kind === "classified" && event.messageKey) {
+      labels.set(event.messageKey, event);
+      continue;
+    }
+    if (event.mode && event.sourceAgentKey) modes.set(event.sourceAgentKey, event.mode);
+    const lead = timeline.get(event.leadKey) ?? [];
+    lead.push(event);
+    timeline.set(event.leadKey, lead);
+  }
+  const replies = new Map<string, OutreachEvent[]>();
+  for (const lead of timeline.values()) {
+    lead.sort((a, b) => a.at.localeCompare(b.at));
+    let lastSend: OutreachEvent | undefined;
+    for (const event of lead) {
+      if (event.kind === "outbound") lastSend = event;
+      if (event.kind !== "inbound") continue;
+      // Native LinkedIn and file-only sends have no entry in the text transcript.
+      const outsideTranscript = lastSend?.source === "linkedin" || (lastSend?.attachments && !lastSend.characters);
+      const target = lastSend && outsideTranscript && sameSender(lastSend, event)
+        ? lastSend.messageKey : event.previousOutboundKey;
+      if (!target) continue;
+      const group = replies.get(target) ?? [];
+      group.push(event);
+      replies.set(target, group);
+    }
+  }
+
+  const following = (e: OutreachEvent, days: number) =>
+    (timeline.get(e.leadKey) ?? []).filter((next) => within(e, next, days));
+  const matching = (e: OutreachEvent, days: number) =>
+    (replies.get(e.messageKey || "") ?? []).filter((r) => sameSender(e, r) && within(e, r, days));
+  const labelFor = (e: OutreachEvent) => labels.get(e.messageKey || "");
+  return { modes, following, matching, labelFor };
+}
 
 // The last decision recorded per enrollment in this process. The tick retries a
 // held row again and again: only a new reason or a new step is worth an event.

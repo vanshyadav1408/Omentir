@@ -802,7 +802,7 @@ export type BackfeedArms = {
   worse: "" | BackfeedOutcome;
 };
 
-function plainRate(hits: number, trials: number): BackfeedEstimate {
+export function plainRate(hits: number, trials: number): BackfeedEstimate {
   return {
     mean: (hits + 1) / (trials + 2),
     variance: betaVariance(hits + 1, trials - hits + 1),
@@ -929,6 +929,15 @@ export type BackfeedReason =
   | "worse_interested"
   | "worse_negative";
 
+export type MessagePreference = {
+  key: string;
+  since: string;
+  short?: boolean;
+  question?: boolean;
+  hour?: number;
+  stopped?: boolean;
+};
+
 // The document in BACKFEED_STATE_COLLECTION, keyed by workspace id.
 export type BackfeedState = {
   workspaceId: string;
@@ -940,6 +949,9 @@ export type BackfeedState = {
   runId?: string;
   lastRunAt?: string;
   lastError?: string;
+  // Message evidence is independent of whether invite scores are proven.
+  messagePreferences?: MessagePreference[];
+  messageError?: string;
   // When it first traded slots in the stretch it is in. The two halves are
   // compared on invites sent from here. Cleared once Backfeed is back to
   // watching and no invite it moved still waits.

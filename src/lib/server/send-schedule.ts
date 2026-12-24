@@ -30,6 +30,16 @@ import type { Campaign, CampaignEnrollment, SendWindow } from "./types";
 // the same line, which is what makes collisions possible and this planner
 // necessary.
 export const SPACING_MINUTES = 5;
+
+// A failed plan can be retried in ten minutes, but advancing past a wait
+// step also consumes it. The next tick must still honor its full delay.
+export function sendSlotRetryAt(earliestAt?: number, nowMs = Date.now()) {
+  const retry = nowMs + 10 * 60_000;
+  return new Date(Math.max(earliestAt || 0, retry)).toISOString();
+}
+
+export const FOLLOW_UP_HOURS = [9, 12, 15];
+
 // Random pause after each inbound so consecutive AI replies are not a metronome.
 export const REPLY_DELAY_MIN_MINUTES = 2;
 export const REPLY_DELAY_MAX_MINUTES = 15;
@@ -326,6 +336,8 @@ export type PlannedAction = {
   // Not schedulable before this: a wait step's target, an invite's ladder
   // position, or the random 2-15 minute pause after inbound for a reply.
   earliestAt: number;
+  // Backfeed can prefer a three-hour local window for a new follow-up.
+  preferredHour?: number;
   // The recipient's zone, which the send window is measured in. Omitted when
   // the lead's location doesn't resolve to one, in which case the window falls
   // back to the workspace zone below - the behaviour every action had before
@@ -530,6 +542,24 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
         continue;
       }
 
+      // Start with the slot the message would have received anyway. Only
+      // delay into a better time if it fits on both the same recipient day
+      // and the same quota day, with all existing reservations intact.
+      const hour = action.preferredHour;
+      if (action.kind === "message" && hour !== undefined && FOLLOW_UP_HOURS.includes(hour)) {
+        const local = zonedParts(windowZone, candidate);
+        if (local.hour < hour) {
+          const start = zonedTimeToUtc(windowZone, { ...local, hour, minute: 0 });
+          const later = clearOfReservedSlots(blocking, start, spacingMs);
+          const target = zonedParts(windowZone, later);
+          if (later > candidate && later - candidate <= 4 * 3_600_000 &&
+              target.dayKey === local.dayKey && target.hour >= hour && target.hour < hour + 3 &&
+              zonedParts(input.timezone, later).dayKey === dayKey &&
+              isWithinSendWindow(input.window, windowZone, later)) {
+            candidate = later;
+          }
+        }
+      }
       used.set(dayKey, { ...dayUsed, [quotaKind]: dayUsed[quotaKind] + 1 });
       settled = true;
       break;

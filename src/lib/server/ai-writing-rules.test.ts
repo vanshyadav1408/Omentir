@@ -68,6 +68,29 @@ test("exhausting both batches must hold a follow-up for retry", async () => {
   expect(prompts).toHaveLength(2);
 });
 
+test("Backfeed guides the writer and reviewer without displacing the owner's closing question", async () => {
+  responses.push({ candidates: [valid] }, { choice: 1, approved: true });
+  expect(await draftCampaignMessage({
+    ...input, sequencePosition: 2, backfeed: { short: true, question: false },
+  })).toBe(valid);
+  expect(prompts).toHaveLength(2);
+  for (const prompt of prompts) {
+    expect(prompt).toContain("Prefer 25 words or fewer");
+    expect(prompt).toContain("Always finish with one relevant");
+    expect(prompt).not.toContain("Prefer a statement");
+  }
+});
+
+test("a style that worked before any reply must not steer a live conversation", async () => {
+  responses.push({ candidates: [valid] }, { choice: 1, approved: true });
+  await draftCampaignMessage({
+    ...input, sequencePosition: 2, backfeed: { short: true },
+    conversation: [{ direction: "inbound", senderName: "Adrian", id: "1", body: "What do you mean?", createdAt: "" }],
+  });
+  expect(prompts).toHaveLength(2);
+  for (const prompt of prompts) expect(prompt).not.toContain("Prefer 25 words or fewer");
+});
+
 test("the reply writer also filters banned phrases before selecting a reply", async () => {
   responses.push({ candidates: ["Happy to connect?", valid] }, { choice: 1, approved: true });
   expect(await draftCampaignReplyMessage({ ...input, conversation: [] })).toBe(valid);

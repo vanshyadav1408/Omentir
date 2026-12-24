@@ -42,7 +42,7 @@ export default function BackfeedSwitch({
       description={
         on && stopped
           ? "Stopped itself after worse results. Switch it off and on to restart."
-          : "Sends invites first to the kinds of leads that accept most."
+          : "Uses acceptances and interested replies to adjust invite order, AI drafts and follow-up times."
       }
       enabled={on}
       onChange={toggle}

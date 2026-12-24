@@ -20,8 +20,8 @@ export type WorkspaceSettings = {
   // and AI reply for the workspace, whatever its agents and campaigns say.
   // Lead finding and reply syncing keep running. Unset means outreach is on.
   outreachPaused?: boolean;
-  // Backfeed: once a day, waiting invites of the kinds of leads that accept
-  // more trade places with ones that accept less. Unset means off.
+  // Backfeed uses invite acceptances and message outcomes to guide invite
+  // order, new AI drafts and follow-up times. On by default.
   backfeedEnabled?: boolean;
 };
 

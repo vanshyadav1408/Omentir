@@ -485,7 +485,7 @@ export const agentToolInputSchemas = {
       backfeedEnabled: {
         type: "boolean",
         description:
-          "True turns on Backfeed: once a day Omentir moves waiting connection invites so the kinds of leads that accept most go first. It does not change who is invited, how many invites go out, or any message. It moves nothing until the workspace's own answered invites have told kinds apart on 14 daily runs in a row, so at first it only watches. It stops itself if the half of the invites it ranks does worse than the half it leaves alone, and omentir_get_context then returns workspace.backfeedMode \"paused\". False turns it off and puts moved invites back. Set false, then true, to start it again after it stopped. Off unless set.",
+          "Backfeed is on by default. It ranks waiting invites by likely acceptance after 14 consecutive daily checks support the ranking. Separately, strong interest and inferred bookings can guide new AI drafts and delay new follow-ups by up to four hours within the send window. It keeps manual copy, saved drafts and A/B splits intact. workspace.backfeedMode tracks invite ranking. If ranking hurts results, paused stops both. False turns Backfeed off and restores moved invites. Switch off and on to restart.",
       },
       inviteWithdrawAfterDays: {
         type: "integer",
@@ -919,7 +919,7 @@ const agentMcpToolDefinitions = [
   {
     name: "omentir_update_settings",
     description:
-      "Update workspace settings: the outreach on/off switch, Backfeed (invite ordering), daily connection-request and message limits, first-message delay, AI follow-up behaviour, daily summary email, old-invite withdrawal, app color theme, and the workspace time zone that daily limit resets are measured in. Only provided fields change.",
+      "Update the outreach switch, Backfeed (invite order, AI drafts and follow-up timing), daily connection-request and message limits, first-message delay, AI follow-up behaviour, daily summary email, old-invite withdrawal, app color theme and workspace time zone for daily limits. Only provided fields change.",
     inputSchema: agentToolInputSchemas.omentir_update_settings,
   },
   {

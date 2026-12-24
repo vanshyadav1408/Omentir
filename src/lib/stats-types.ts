@@ -152,8 +152,7 @@ export type BackfeedRow = {
 
 type BackfeedHalf = { invites: number; accepted: number; interested: number; negative: number };
 
-// Backfeed, the invite-order learner, in one workspace that switched it on:
-// what its last daily run found and did.
+// What Backfeed's last daily run found and did in each workspace.
 export type BackfeedLearnerRow = {
   // The workspace id. Two workspaces of one owner share an email.
   id: string;
@@ -161,6 +160,8 @@ export type BackfeedLearnerRow = {
   // The workspace's name, when the label above is the owner's email.
   sub?: string;
   mode: "off" | "watching" | "acting" | "paused";
+  messagePreferences?: { copy: number; timing: number; stopped: number };
+  messageError?: string;
   reason: string;
   // Daily runs in a row on which the scores were proven. It acts from the 14th.
   provenDays: number;

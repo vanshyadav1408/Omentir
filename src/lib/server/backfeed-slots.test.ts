@@ -47,7 +47,7 @@ function snapshot(key: string, fields?: string[]) {
   const stored = documents.get(key);
   const data =
     stored && fields ? Object.fromEntries(Object.entries(stored).filter(([field]) => fields.includes(field))) : stored;
-  return { id: key.split("/")[1], data: () => data, ref: reference(key), updateTime: versions.get(key) };
+  return { id: key.split("/")[1], exists: Boolean(stored), data: () => data, ref: reference(key), updateTime: versions.get(key) };
 }
 function query(name: string, filters: [string, unknown][], fields?: string[]) {
   return {
@@ -79,12 +79,17 @@ mock.module("./firebase", () => ({
     },
     runTransaction: async <T>(fn: (transaction: {
       get: (ref: { key: string }) => Promise<ReturnType<typeof snapshot>>;
+      set: (ref: { key: string }, value: Document) => void;
       update: (ref: { key: string }, patch: Document) => void;
     }) => Promise<T>) =>
-      fn({ get: async (ref) => snapshot(ref.key), update: (ref, patch) => write(ref.key, patch) }),
+      fn({
+        get: async (ref) => snapshot(ref.key),
+        set: (ref, value) => write(ref.key, value),
+        update: (ref, patch) => write(ref.key, patch),
+      }),
   }),
 }));
-const { createOwnedWorkspace, getBackfeedMode, restoreBackfeedSlots, swapBackfeedSlots, updateWorkspaceSettings } =
+const { createOwnedWorkspace, ensureWorkspace, getBackfeedMode, restoreBackfeedSlots, swapBackfeedSlots, updateWorkspaceSettings } =
   await import("./data");
 
 const at = (day: number) => `2026-12-${String(day).padStart(2, "0")}T10:00:00.000Z`;
@@ -344,16 +349,29 @@ test("undo touches only this workspace", async () => {
   expect(row("theirs")).toMatchObject({ nextActionAt: at(20), backfeed: { from: at(28) } });
 });
 
-test("a new workspace starts with Backfeed off, whatever the owner's first workspace has", async () => {
-  // A new workspace copies its owner's settings. Backfeed reorders a live
-  // queue, so it must be switched on in each workspace by someone who means it.
+test("Backfeed is on for every workspace that never chose, and stored so the daily run finds it", async () => {
+  const stored = (id: string) => (documents.get(`workspaces/${id}`)!.settings as { backfeedEnabled?: boolean }).backfeedEnabled;
+  // Older workspaces have no value. The daily run looks up the stored one.
+  write("workspaces/older", { id: "older", settings: { dailyInviteLimit: 17 } });
+  expect((await ensureWorkspace("older")).settings).toMatchObject({ dailyInviteLimit: 17, backfeedEnabled: true });
+  expect(stored("older")).toBe(true);
+  expect((await ensureWorkspace("brand-new")).settings.backfeedEnabled).toBe(true);
+  expect(stored("brand-new")).toBe(true);
+  // Someone who switched it off keeps it off, on every later load and save.
+  write("workspaces/opted-out", { id: "opted-out", settings: { backfeedEnabled: false } });
+  expect((await ensureWorkspace("opted-out")).settings.backfeedEnabled).toBe(false);
+  await updateWorkspaceSettings("opted-out", { dailyInviteLimit: 5 });
+  expect(stored("opted-out")).toBe(false);
+});
+
+test.each([[undefined, true], [false, false]])("a new workspace follows the owner's choice (%p)", async (choice, expected) => {
   write("workspaces/owner", {
     id: "owner", ownerId: "owner", name: "Acme", billing: { status: "active", plan: "solo" },
-    settings: { dailyInviteLimit: 17, backfeedEnabled: true },
+    settings: { dailyInviteLimit: 17, ...(choice === undefined ? {} : { backfeedEnabled: choice }) },
   });
   const created = await createOwnedWorkspace("owner", { name: "Beta" });
-  expect(created.settings.backfeedEnabled).toBe(false);
-  expect((documents.get(`workspaces/${created.id}`)!.settings as { backfeedEnabled: boolean }).backfeedEnabled).toBe(false);
+  expect(created.settings.backfeedEnabled).toBe(expected);
+  expect((documents.get(`workspaces/${created.id}`)!.settings as { backfeedEnabled: boolean }).backfeedEnabled).toBe(expected);
   // The rest of the settings are inherited.
   expect(created.settings.dailyInviteLimit).toBe(17);
 });

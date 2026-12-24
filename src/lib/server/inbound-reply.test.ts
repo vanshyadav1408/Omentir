@@ -20,7 +20,8 @@ let outcomeClaimFree = false;
 // Stands in for the per-reply lock: the first claim for a reply wins.
 const ownerRequestClaims = new Set<string>();
 const recordOutreach = mock(async () => {});
-mock.module("./outreach-events", () => ({ recordOutreach }));
+const analytics = await import("./outreach-events");
+mock.module("./outreach-events", () => ({ ...analytics, recordOutreach }));
 const createConversationMessage = mock(async () => true);
 const setConversationReplyIntent = mock(async () => undefined);
 const classifyReplyIntent = mock(async () => ({ intent: "negative", confidence: 0.95, reason: "asked to stop", nextStepHint: "", ownerRequest: "" }));
