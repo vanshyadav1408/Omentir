@@ -281,7 +281,7 @@ export const agentToolInputSchemas = {
       replyHandling: {
         enum: ["handoff", "ai_until_interest", "ai_until_booked"],
         description:
-          "When a lead replies: handoff = stop after first reply and email you; ai_until_interest = AI answers until qualified interest then email you; ai_until_booked = AI continues, shares booking link after interest, emails you when a meeting is confirmed. Requires setupOutreach (or implies it).",
+          "When a lead replies: handoff = stop after first reply and email you; ai_until_interest = AI answers until qualified interest then email you; ai_until_booked = AI continues, shares booking link after interest, emails you when a meeting is confirmed. Requires setupOutreach (or implies it). Leave it out unless the user picks a mode: AI-written outreach then uses ai_until_booked when a booking link is saved (bookingLink or the product profile schedulingLink), and ai_until_interest when none is or when a step has a hand-written message.",
       },
       bookingLink: {
         type: "string",
@@ -418,7 +418,7 @@ export const agentToolInputSchemas = {
       replyHandling: {
         enum: ["handoff", "ai_until_interest", "ai_until_booked"],
         description:
-          "When a lead replies: handoff = stop after first reply and email you; ai_until_interest = AI answers until qualified interest then email you; ai_until_booked = AI continues, shares booking link after interest, emails you when a meeting is confirmed. Applies to every sequence on this agent's lead group.",
+          "When a lead replies: handoff = stop after first reply and email you; ai_until_interest = AI answers until qualified interest then email you; ai_until_booked = AI continues, shares booking link after interest, emails you when a meeting is confirmed. Applies to every sequence on this agent's lead group. Left out, an agent with outreach keeps its mode, and outreach attached for the first time gets the same default as omentir_create_agent.",
       },
       bookingLink: {
         type: "string",
@@ -481,6 +481,11 @@ export const agentToolInputSchemas = {
         type: "boolean",
         description:
           "True stops every automated invite, message and AI reply in the workspace, whatever its agents say. Agents keep finding leads. False turns outreach back on.",
+      },
+      backfeedEnabled: {
+        type: "boolean",
+        description:
+          "True turns on Backfeed: once a day Omentir moves waiting connection invites so the kinds of leads that accept most go first. It does not change who is invited, how many invites go out, or any message. It moves nothing until the workspace's own answered invites have told kinds apart on 14 daily runs in a row, so at first it only watches. It stops itself if the half of the invites it ranks does worse than the half it leaves alone, and omentir_get_context then returns workspace.backfeedMode \"paused\". False turns it off and puts moved invites back. Set false, then true, to start it again after it stopped. Off unless set.",
       },
       inviteWithdrawAfterDays: {
         type: "integer",
@@ -914,7 +919,7 @@ const agentMcpToolDefinitions = [
   {
     name: "omentir_update_settings",
     description:
-      "Update workspace settings: the outreach on/off switch, daily connection-request and message limits, first-message delay, AI follow-up behaviour, daily summary email, old-invite withdrawal, app color theme, and the workspace time zone that daily limit resets are measured in. Only provided fields change.",
+      "Update workspace settings: the outreach on/off switch, Backfeed (invite ordering), daily connection-request and message limits, first-message delay, AI follow-up behaviour, daily summary email, old-invite withdrawal, app color theme, and the workspace time zone that daily limit resets are measured in. Only provided fields change.",
     inputSchema: agentToolInputSchemas.omentir_update_settings,
   },
   {

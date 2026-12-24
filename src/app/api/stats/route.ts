@@ -8,6 +8,7 @@ import {
   resolveStatsRange,
 } from "@/lib/stats-periods";
 import { STATS_REFRESH_MS, type StatsSection } from "@/lib/stats-types";
+import { BackfeedReportLimit, loadBackfeedData } from "@/lib/server/stats/backfeed";
 import { statsAccess } from "@/lib/server/stats/access";
 import { statsBackendConfigured, type StatsPropertyFilter } from "@/lib/server/stats/posthog-query";
 import { STATS_FILTER_KEYS } from "@/lib/server/stats/queries";
@@ -18,7 +19,7 @@ import { loadAi, loadBreakdown, loadGoals, loadOverview } from "@/lib/server/sta
 
 export const dynamic = "force-dynamic";
 
-const SECTIONS = new Set<StatsSection>(["overview", "sources", "pages", "location", "tech", "goals", "ai", "product", "product-app", "mcp", "mcp-lists", "search", "search-tables"]);
+const SECTIONS = new Set<StatsSection>(["overview", "sources", "pages", "location", "tech", "goals", "ai", "product", "product-app", "mcp", "mcp-lists", "search", "search-tables", "backfeed"]);
 // Stats update every 5 minutes, on the clock (:00, :05, :10, ...). Results are
 // cached per window; the page refetches when a new window starts. The refresh
 // button (?fresh=1) is the only way to get newer numbers inside a window.
@@ -70,16 +71,18 @@ export async function GET(request: NextRequest) {
   const access = await statsAccess();
   if (access === "signed-out") return NextResponse.json({ error: "Sign in required." }, { status: 401 });
   if (access !== "allowed") return NextResponse.json({ error: "Not found." }, { status: 404 });
-  if (!statsBackendConfigured()) {
+  const params = request.nextUrl.searchParams;
+  const section = params.get("section") as StatsSection;
+  if (section !== "backfeed" && !statsBackendConfigured()) {
     return NextResponse.json({ error: "POSTHOG_PERSONAL_API_KEY is not set on this server." }, { status: 503 });
   }
 
-  const params = request.nextUrl.searchParams;
-  const section = params.get("section") as StatsSection;
   if (!SECTIONS.has(section)) return NextResponse.json({ error: "Unknown section." }, { status: 400 });
   const periodParam = params.get("period");
-  const period = isStatsPeriod(periodParam) ? periodParam : DEFAULT_STATS_PERIOD;
-  const offset = Math.min(Math.max(Number(params.get("offset")) || 0, 0), 500);
+  const period = isStatsPeriod(periodParam) ? periodParam : section === "backfeed" ? "30d" : DEFAULT_STATS_PERIOD;
+  const backfeed = section === "backfeed";
+  const rawOffset = Math.min(Math.max(Number(params.get("offset")) || 0, 0), 500);
+  const offset = backfeed ? (period === "all" ? 0 : Math.floor(rawOffset)) : rawOffset;
   const window = Math.floor(Date.now() / STATS_REFRESH_MS);
   const range = resolveStatsRange(period, offset, window * STATS_REFRESH_MS);
   const requested = params.get("interval");
@@ -89,13 +92,14 @@ export async function GET(request: NextRequest) {
   const mcp = section === "mcp" || section === "mcp-lists";
   const search = section === "search" || section === "search-tables";
   // Google has nothing finer than hours.
-  const interval = search && picked === "minute" ? "hour" : picked;
+  const interval = backfeed ? defaultInterval(period) : search && picked === "minute" ? "hour" : picked;
   const every = search ? SEARCH_REFRESH_MS : STATS_REFRESH_MS;
-  const filters = product || search ? [] : parseFilters(params.get("filters"), mcp ? MCP_FILTER_KEYS : STATS_FILTER_KEYS);
+  const filters = product || search || backfeed ? [] : parseFilters(params.get("filters"), mcp ? MCP_FILTER_KEYS : STATS_FILTER_KEYS);
 
   const key = JSON.stringify([section, period, offset, interval, filters]);
   const load = () =>
-    section === "product" ? loadProductOverview(range, interval)
+    backfeed ? loadBackfeedData(range)
+    : section === "product" ? loadProductOverview(range, interval)
     : section === "product-app" ? loadProductApp(range, interval)
     : section === "mcp" ? loadMcpOverview(range, interval, filters)
     : section === "mcp-lists" ? loadMcpLists(range, filters)
@@ -109,13 +113,20 @@ export async function GET(request: NextRequest) {
   const hit = cache.get(key);
   if (hit && params.get("fresh") !== "1") {
     if (hit.window === Math.floor(Date.now() / every)) return NextResponse.json(hit.body);
-    refreshSection(key, load, range, interval, every).catch((error) => console.error("[stats] background refresh failed", section, error));
-    return NextResponse.json({ ...hit.body, stale: true });
+    // A stale response starts a polling loop. A failed Backfeed scan would
+    // keep spending the read budget on each poll.
+    if (!backfeed) {
+      refreshSection(key, load, range, interval, every).catch((error) => console.error("[stats] background refresh failed", section, error));
+      return NextResponse.json({ ...hit.body, stale: true });
+    }
   }
 
   try {
     return NextResponse.json(await refreshSection(key, load, range, interval, every));
   } catch (error) {
+    if (backfeed && error instanceof BackfeedReportLimit) {
+      return NextResponse.json({ error: error.message }, { status: 429 });
+    }
     console.error("[stats] query failed", section, error);
     // Only the allowlisted owner reaches this point, so the real reason is safe to show.
     const reason = error instanceof Error ? error.message : String(error);

@@ -39,8 +39,8 @@ export default async function StatsPage({
   }
   const params = await searchParams;
   const initialQuery = parseStatsQuery((name) => {
-    const value = params[name];
+    const value = params[name] ?? (name === "period" && params.view === "backfeed" ? "30d" : undefined);
     return Array.isArray(value) ? value[0] : value;
   });
-  return <StatsDashboard initialQuery={initialQuery} initialView={params.view === "product" || params.view === "mcp" || params.view === "search" ? params.view : "web"} />;
+  return <StatsDashboard initialQuery={initialQuery} initialView={params.view === "product" || params.view === "mcp" || params.view === "search" || params.view === "backfeed" ? params.view : "web"} />;
 }

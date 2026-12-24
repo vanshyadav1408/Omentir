@@ -98,7 +98,7 @@ Authorization: Bearer <omentir_agent_token>
 3. If LinkedIn is not connected, stop and ask the customer to connect it in Omentir.
 4. Call \`omentir_list_agents\` before creating anything so retries do not create duplicate agents (includes classic lead finders and Steal Customers / \`steal_customers\`).
 5. Call \`omentir_create_agent\`:
-   - **Classic lead finder:** complete \`prompt\` plus at least one title, industry, location, and keyword. Pass \`setupOutreach: true\` and \`replyHandling\` to start messaging immediately.
+   - **Classic lead finder:** complete \`prompt\` plus at least one title, industry, location, and keyword. Pass \`setupOutreach: true\` to start messaging immediately. Add \`replyHandling\` only when the user picks a reply mode.
    - **Intent Signals:** a classic lead finder plus \`signalSources.triggers\`. The agent then saves only people who carry a signal: \`funding\` (their company raised money), \`hiring\` (their company posted a job, needs \`signalSources.hiringRoles\`), \`new_job\` (they started one of your target titles), \`topic_post\` (they posted about one of \`signalSources.keywords\`), \`competitor_engagement\` (they commented on or liked a competitor's post, needs \`signalSources.competitorUrls\`). Each lead comes back with \`signalType\`, \`leadReason\`, \`signalUrl\`, and \`signalObservedAt\`.
    - **Steal Customers:** \`mode: "steal_customers"\` plus \`signalSources.competitorUrls\` and/or \`founderUrls\` (company pages, founders, or employees who post). No ICP. Workspace must already be set. AI outreach is attached automatically.
 6. Use the returned \`leadGroup.id\` with \`omentir_list_leads\` (and \`omentir_get_lead\` for full post + comment context on Steal Customers leads). Discovery is scheduled, so an empty first response can mean the first run is still pending.
@@ -125,6 +125,8 @@ By default a classic lead finder discovers and scores leads only. To also start 
 - \`handoff\`: stop after the first reply and email the user (same as "Stop after the first reply" / manual handoff in the app). Optional \`notifyOnReply\` (default true).
 - \`ai_until_interest\`: AI answers ordinary replies; email the user when qualified interest is detected.
 - \`ai_until_booked\`: AI continues the conversation, shares the scheduling link after interest, and emails the user when the lead confirms a meeting. Requires an https booking link via \`bookingLink\` or the product profile \`schedulingLink\`.
+
+Leave \`replyHandling\` out and Omentir picks the mode. AI-written outreach gets \`ai_until_booked\` when a booking link is saved, the same as a new agent in the app. It gets \`ai_until_interest\` when no link is saved or when a step has a hand-written message. An agent that already has outreach keeps its mode.
 
 \`omentir_update_agent\` can change \`mode\`, \`prompt\`, \`filters\`, \`signalSources\`, \`replyHandling\`, \`bookingLink\`, \`notifyOnReply\`, and \`sendWindow\` on existing agents, or create the default sequence if the agent has none yet. \`omentir_list_agents\` reports each agent's \`mode\`, \`outreach.configured\`, \`replyHandling\`, and \`bookingLink\`. Pause, resume, and delete work for every mode including \`steal_customers\`.
 
@@ -186,7 +188,6 @@ Example create payload (MCP tool or \`POST /api/agent/v1/agents\`):
     "competitorUrls": ["https://www.linkedin.com/company/example-competitor"],
     "founderUrls": ["https://www.linkedin.com/in/example-founder-or-employee"]
   },
-  "replyHandling": "ai_until_interest",
   "sendWindow": "extended"
 }
 \`\`\`
@@ -207,6 +208,7 @@ Edit with \`omentir_update_agent\` (same \`agentId\`): change \`signalSources\`,
 - \`omentir_add_restrictions\` takes LinkedIn profile links, company names, company links, and countries. If one entry cannot be read, nothing is saved and the response names it. Leads that match are never contacted.
 - \`omentir_edit_scheduled_message\` rewrites a queued message. Use the \`id\` and \`editableMessage.stepId\` from \`omentir_list_scheduled_actions\`. An empty \`body\` goes back to the template or AI draft.
 - \`omentir_update_settings\` with \`outreachPaused: true\` stops every automated invite, message, and AI reply in the workspace. Agents keep finding leads. This setting wins over every agent.
+- \`omentir_update_settings\` with \`backfeedEnabled: true\` turns on Backfeed. Once a day it moves waiting invites so the kinds of leads that accept most go first. It does not change who is invited, how many invites go out, or any message. It moves nothing until the workspace's own answered invites have told kinds apart on 14 daily runs in a row, so at first it only watches. It stops itself if the half of the invites it ranks does worse than the half it leaves alone. \`omentir_get_context\` then returns \`workspace.backfeedMode: "paused"\`. \`false\` turns it off and puts moved invites back. Set \`false\`, then \`true\`, to start it again after it stopped.
 
 ## Workspaces and Team
 

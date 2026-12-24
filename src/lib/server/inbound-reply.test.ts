@@ -19,6 +19,8 @@ const listCampaignEnrollmentsWithStatus = mock(async (_workspaceId: string, stat
 let outcomeClaimFree = false;
 // Stands in for the per-reply lock: the first claim for a reply wins.
 const ownerRequestClaims = new Set<string>();
+const recordOutreach = mock(async () => {});
+mock.module("./outreach-events", () => ({ recordOutreach }));
 const createConversationMessage = mock(async () => true);
 const setConversationReplyIntent = mock(async () => undefined);
 const classifyReplyIntent = mock(async () => ({ intent: "negative", confidence: 0.95, reason: "asked to stop", nextStepHint: "", ownerRequest: "" }));
@@ -98,6 +100,7 @@ beforeEach(() => {
   outcomeClaimFree = false;
   ownerRequestClaims.clear();
   createConversationMessage.mockClear();
+  recordOutreach.mockClear();
   setConversationReplyIntent.mockClear();
   classifyReplyIntent.mockClear();
   sendOwnerRequestNotification.mockClear();
@@ -215,6 +218,22 @@ test("reply sync reading the same reply again does not email the owner twice", a
   };
   await processInboundMessage(YES_PLEASE);
   expect(sendOwnerRequestNotification).toHaveBeenCalledTimes(1);
+});
+
+test("a retried provider reply cannot borrow the latest turn's intent for analytics", async () => {
+  aiRunThread();
+  asksFor("", "hot", 0.94);
+  await processInboundMessage(YES_PLEASE);
+  expect(recordOutreach).toHaveBeenCalledWith(expect.objectContaining({
+    kind: "classified", messageId: YES_PLEASE.providerMessageId, intent: "hot", confidence: 0.94,
+  }));
+  createConversationMessage.mockImplementationOnce(async () => false);
+  conversation = {
+    messages: [storedReply(YES_PLEASE.providerMessageId, "Yes please!", "2026-11-24T08:09:00Z")],
+    replyIntent: "negative", replyIntentConfidence: 1,
+  };
+  await processInboundMessage(YES_PLEASE);
+  expect(recordOutreach).toHaveBeenCalledTimes(1);
 });
 
 test("a reply that asks for nothing sends no owner email, so the email keeps meaning something", async () => {

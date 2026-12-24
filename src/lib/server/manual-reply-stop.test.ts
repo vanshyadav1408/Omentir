@@ -5,6 +5,9 @@ import { OWNER_MESSAGED_OUTREACH_ERROR } from "./reply-automation-policy";
 mock.module("server-only", () => ({}));
 mock.module("./lead-avatar-cache", () => ({ queueLeadAvatarPersist: () => undefined }));
 const firebase = await import("./firebase");
+const analytics = await import("./outreach-events");
+const recordOutreach = mock<typeof analytics.recordOutreach>(async () => {});
+mock.module("./outreach-events", () => ({ ...analytics, recordOutreach }));
 type Document = Record<string, unknown>;
 type Ref = { key: string; get: () => Promise<ReturnType<typeof snapshot>> };
 const documents = new Map<string, Document>();
@@ -41,6 +44,7 @@ const input = {
 };
 beforeEach(() => {
   documents.clear();
+  recordOutreach.mockClear();
   documents.set("leads/lead", { id: "lead", workspaceId: "workspace", outreachStatus: "messaged" });
   documents.set("campaignEnrollments/sequence", {
     workspaceId: "workspace", leadId: "lead", status: "message_sent", pendingAction: { kind: "message" },
@@ -75,4 +79,19 @@ test("a retried manual reply still ensures outreach is stopped without duplicati
   expect(await createConversationMessage(input)).toBe(true);
   expect(await createConversationMessage(input)).toBe(false);
   expect(documents.get("campaignEnrollments/sequence")?.status).toBe("stopped");
+});
+
+test("one confirmed send creates one observation and the next reply links to the committed message", async () => {
+  const send = { ...input, outboundSource: "automation" as const, analytics: { source: "ai_reply" as const } };
+  await createConversationMessage(send);
+  await createConversationMessage(send);
+  await createConversationMessage({ ...input, direction: "inbound", providerMessageId: "reply" });
+  expect(recordOutreach).toHaveBeenCalledTimes(2);
+  const [outbound, inbound] = recordOutreach.mock.calls.map(([event]) => analytics.buildOutreachEvent(
+    Array.isArray(event) ? event[0] : event,
+  ).event);
+  expect(outbound.source).toBe("ai_reply");
+  expect(inbound.previousOutboundKey).toBe(outbound.messageKey);
+  expect(inbound.priorSends).toBe(1);
+  expect(documents.get("conversations/workspace-lead")).not.toHaveProperty("analytics");
 });

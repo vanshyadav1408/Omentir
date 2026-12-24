@@ -28,7 +28,9 @@ const record = (name: string) => (...args: unknown[]) => {
 let workspaces: { id: string; ownerId: string; name: string }[];
 let campaigns: Campaign[];
 let agent: Record<string, unknown>;
+let profile: { description: string; schedulingLink?: string };
 let savedSignalSources: unknown;
+let backfeedMode: string;
 const accounts = [
   { id: "acc-1", accountId: "li-1", status: "connected" },
   { id: "acc-2", accountId: "li-2", status: "connected" },
@@ -49,7 +51,7 @@ mock.module("./data", () => ({
   listLinkedInAccounts: async () => accounts,
   getLinkedInAccountForWorkspace: async (_ws: string, id?: string) =>
     id ? (accounts.find((account) => account.id === id) ?? null) : accounts[0],
-  getProductProfile: async () => ({ description: "Hotels" }),
+  getProductProfile: async () => profile,
   getAgent: async () => agent,
   createAgent: async () => agent,
   updateAgent: async (_ws: string, _id: string, patch: { signalSources?: unknown }) => {
@@ -74,6 +76,13 @@ mock.module("./data", () => ({
     return patch;
   },
   updateOwnerAppTheme: async (owner: string, theme: string) => record("theme")(owner, theme),
+  listGroups: async () => [],
+  listLeads: async () => [],
+  getDailyQuotaUsage: async () => ({}),
+  getBackfeedMode: async (workspaceId: string) => {
+    record("backfeedMode")(workspaceId);
+    return backfeedMode;
+  },
 }));
 const blacklist = await import("./blacklist");
 mock.module("./blacklist", () => ({
@@ -88,6 +97,12 @@ const actions = await import("./workspace-actions");
 mock.module("./workspace-actions", () => ({
   ...actions,
   deleteWorkspaceAndTeam: async (_owner: string, id: string) => record("deleteWorkspace")(id),
+}));
+// The real undo reads and rewrites waiting invites.
+const backfeedRun = await import("./backfeed-run");
+mock.module("./backfeed-run", () => ({
+  ...backfeedRun,
+  undoBackfeed: async (workspaceId: string) => record("undoBackfeed")(workspaceId),
 }));
 const linkedin = await import("./linkedin");
 let file: Uint8Array;
@@ -110,6 +125,7 @@ beforeEach(() => {
   campaigns = [];
   workspaces = [workspace, { id: "ws-2", ownerId: "owner", name: "Beta" }];
   agent = { id: "a", targetGroupId: "group", mode: "signals", linkedInAccountId: "acc-1" };
+  profile = { description: "Hotels" };
   file = new Uint8Array([1, 2, 3]);
 });
 
@@ -193,6 +209,56 @@ test("senders always include the main account, and an empty list goes back to it
   ]);
 });
 
+const finder = {
+  groupName: "Hotel owners",
+  prompt: "Owners of small hotels",
+  filters: { titles: ["Owner"], industries: ["Hospitality"], locations: ["India"], keywords: ["hotel"] },
+  setupOutreach: true,
+};
+const link = "https://cal.com/acme/demo";
+
+// Only "until booked" sends the booking link. An agent made by an assistant
+// used to stop at interest, so its interested leads were never offered a call.
+test("an agent made by an assistant offers the booking link like one made in the app", async () => {
+  profile = { description: "Hotels", schedulingLink: link };
+  const made = (await call("omentir_create_agent", finder)).structuredContent.outreach;
+  expect(made).toMatchObject({ replyHandling: "ai_until_booked", bookingLink: link });
+  expect(campaigns[0]).toMatchObject({ replyHandling: "ai_until_booked", bookingLink: link });
+
+  campaigns = [];
+  const attached = await call("omentir_update_agent", { agentId: "a", setupOutreach: true });
+  expect(attached.structuredContent.outreach).toMatchObject({ replyHandling: "ai_until_booked", created: true });
+});
+
+test("with no booking link to send, the agent still launches and stops at interest", async () => {
+  const made = await call("omentir_create_agent", finder);
+  expect(made.isError).toBe(false);
+  expect(made.structuredContent.outreach).toMatchObject({ replyHandling: "ai_until_interest", bookingLink: null });
+});
+
+test("the default never replaces a reply mode somebody chose", async () => {
+  profile = { description: "Hotels", schedulingLink: link };
+  const picked = await call("omentir_create_agent", { ...finder, replyHandling: "handoff" });
+  expect(picked.structuredContent.outreach.replyHandling).toBe("handoff");
+
+  // An agent that already runs keeps its mode when something else is edited.
+  campaigns = [
+    { id: "c", groupId: "group", linkedInAccountId: "acc-1", steps: [], replyHandling: "ai_until_interest" } as unknown as Campaign,
+  ];
+  const edited = await call("omentir_update_agent", { agentId: "a", messageTone: "direct" });
+  expect(edited.structuredContent.outreach.replyHandling).toBe("ai_until_interest");
+});
+
+test("hand-written messages do not make the AI book meetings, which the app never does for them either", async () => {
+  profile = { description: "Hotels", schedulingLink: link };
+  const steps = [
+    { kind: "connect", mode: "ai" },
+    { kind: "message", mode: "manual", manualMessage: "Hi {{firstName}}", waitValue: 1, waitUnit: "hours" },
+  ];
+  const made = await call("omentir_create_agent", { ...finder, steps });
+  expect(made.structuredContent.outreach.replyHandling).toBe("ai_until_interest");
+});
+
 test("leads only stays leads only on Steal Customers, which otherwise attaches outreach on every edit", async () => {
   agent = {
     ...agent,
@@ -240,6 +306,37 @@ test("the outreach switch and theme save where the Settings screen saves them", 
   expect(calls).toContainEqual(["theme", "owner", "ocean"]);
   // LinkedIn withdrawal only supports the periods the app offers.
   expect(statusOf(await call("omentir_update_settings", { inviteWithdrawAfterDays: 3 }))).toBe(400);
+});
+
+test("an assistant can switch Backfeed like the Settings screen, and off puts moved invites back", async () => {
+  await call("omentir_update_settings", { backfeedEnabled: true });
+  expect(calls).toEqual([["settings", { backfeedEnabled: true }]]);
+  // Leaving the moved invites where they are would keep Backfeed's order in
+  // force after the owner asked for it to stop.
+  await call("omentir_update_settings", { backfeedEnabled: false });
+  expect(calls.slice(1)).toEqual([["settings", { backfeedEnabled: false }], ["undoBackfeed", "ws"]]);
+});
+
+test("an assistant can see that Backfeed stopped itself, which the setting alone cannot show", async () => {
+  const settings = { backfeedEnabled: true, dailyInviteLimit: 10, dailyMessageLimit: 20 };
+  Object.assign(workspace, { settings });
+  try {
+    backfeedMode = "paused";
+    const stopped = (await call("omentir_get_context")).structuredContent;
+    // The switch still reads on. Without this an assistant would report
+    // Backfeed as running and never suggest switching it off and on.
+    expect(stopped.workspace.settings.backfeedEnabled).toBe(true);
+    expect(stopped.workspace.backfeedMode).toBe("paused");
+
+    // A workspace that never switched it on pays for no extra read.
+    settings.backfeedEnabled = false;
+    calls.length = 0;
+    const off = (await call("omentir_get_context")).structuredContent;
+    expect(off.workspace.backfeedMode).toBeUndefined();
+    expect(calls).toEqual([]);
+  } finally {
+    delete (workspace as { settings?: unknown }).settings;
+  }
 });
 
 test("chat files are limited to the workspace's own accounts and never run in a browser", async () => {

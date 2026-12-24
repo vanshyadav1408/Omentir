@@ -1,4 +1,5 @@
 import "server-only";
+import { recordOutreach } from "./outreach-events";
 
 import { wasWorkspaceLeadProcessed } from "./workspace-lead-history";
 import { LeadReplyNotSyncedError, stopForOwnerMessage, stopForOwnerMessageWebhook } from "./owner-message-guard";
@@ -158,6 +159,8 @@ import {
 import { listActiveOwnSessionAccountIds } from "./linkedin-own/session-store";
 import { hasActiveSubscription } from "./subscription";
 import { runInviteWithdrawals } from "./linkedin-health";
+import { MISSING_ACCOUNT_ERROR } from "./backfeed";
+import { runBackfeed } from "./backfeed-run";
 import { shouldMarkBillingExpired, shouldPurgeLinkedInAccounts } from "@/lib/linkedin-billing-purge";
 import { isIdleLinkedInAccount } from "@/lib/linkedin-poll-cadence";
 import { disconnectLegacyLinkedInAccounts, purgeWorkspaceLinkedInAccounts } from "./linkedin-accounts";
@@ -726,7 +729,7 @@ async function runAgents(mode: AutomationSafetyMode) {
           summary: score.summary || enrichedLead.summary,
           sourceAgentId: agent.id,
           outreachStatus: "new",
-        });
+        }, agent);
         if (!savedLead.groupIds.includes(agent.targetGroupId) || savedLead.sourceAgentId !== agent.id) continue;
         leadsAdded += 1;
       }
@@ -788,6 +791,29 @@ async function recordSequenceExhausted(input: {
     status: "completed",
     message: `Sequence finished for ${lead.name} in ${campaign.name} with no reply; outreach stopped for this lead.`,
   });
+}
+
+function recordDecision(enrollment: CampaignEnrollment, result: string, runNow = false) {
+  // A sent action has a separate event with its actual contents and sender.
+  if (["connection", "message", "ai-reply", "awaiting-connection", "action-claimed"].includes(result)) return;
+  // The row already carries this hold from an earlier retry. Thousands of such
+  // rows retry hourly or daily, and recording each one would use up the monthly
+  // event allowance that invites and replies share.
+  if (!runNow && result === "missing-account" && enrollment.lastError === MISSING_ACCOUNT_ERROR) return;
+  if (!runNow && ["agent-paused", "campaign-inactive"].includes(result) && enrollment.pausedDeferredAt) return;
+  return recordOutreach({
+    kind: "decision", workspaceId: enrollment.workspaceId, leadId: enrollment.leadId, enrollment, result, runNow,
+  });
+}
+
+function failureReason(error: unknown) {
+  if (error instanceof UnconfirmedProviderSendError) return "unconfirmed-send";
+  if (error instanceof RequiredNoteMissing) return "required-note-missing";
+  if (error instanceof LinkedInResponseError) {
+    if (error.errorType === "errors/invalid_recipient") return "invalid-recipient";
+    return "provider-rejected";
+  }
+  return isRejectedBeforeDelivery(error) ? "rejected-before-delivery" : "action-error";
 }
 
 async function runEnrollment(
@@ -1156,6 +1182,10 @@ async function runEnrollment(
       body,
       direction: "outbound",
       outboundSource: "automation",
+      analytics: {
+        source: "ai_reply", lead, enrollment, campaign, accountId: account.id,
+        profile, runNow: Boolean(options.ignoreSendWindow), attachments: 0,
+      },
       providerMessageId: sendResult.id,
     });
     // An AI reply is a LinkedIn message like any other, so it counts against
@@ -1193,6 +1223,9 @@ async function runEnrollment(
       enrollment = { ...enrollment, status: "connected" };
       await updateCurrentEnrollment({ status: "connected" });
       await updateLead(enrollment.workspaceId, lead.id, { outreachStatus: "connected" });
+      await recordOutreach({
+        kind: "accepted", workspaceId: enrollment.workspaceId, leadId: lead.id, lead, campaign, enrollment, accountId: account.id,
+      });
       await capturePostHogEvent({
         event: "connection_request_accepted",
         distinctId: enrollment.workspaceId,
@@ -1489,6 +1522,13 @@ async function runEnrollment(
       note,
       requireNote,
     });
+    const connectionSentAt = new Date().toISOString();
+    await recordOutreach({
+      kind: "invite", workspaceId: enrollment.workspaceId, leadId: lead.id, at: connectionSentAt,
+      lead, campaign, enrollment, accountId: account.id, runNow: Boolean(options.ignoreSendWindow),
+      body: sendResult.noteSent || "", noteMode: sendResult.noteSent ? (step.aiNote ? "ai" : "template") : "none",
+      noteDropped: Boolean((step.aiNote || note) && !sendResult.noteSent),
+    });
     // The account provably accepts invites, so any tallied cannot_resend_yet
     // rejections were about their recipients, not an account-wide limit.
     await clearInviteLimitSignals(enrollment.workspaceId, account.id);
@@ -1515,7 +1555,7 @@ async function runEnrollment(
     await updateCurrentEnrollment({
       status: "connection_sent",
       currentStepIndex: enrollment.currentStepIndex + 1,
-      connectionSentAt: new Date().toISOString(),
+      connectionSentAt,
       // The exact note LinkedIn files into the thread once the invite is
       // accepted, so the owner-message checks recognise it as ours.
       ...(sendResult.noteSent ? { connectionNote: sendResult.noteSent } : {}),
@@ -1635,6 +1675,7 @@ async function runEnrollment(
   // messages: a silent lead is not interested, so they are handed to the user
   // by email instead of getting another AI touch.
   let aiStage = 0;
+  let reusedDraft: boolean | undefined;
   // A message the user wrote for this lead goes out exactly as written. Read
   // it fresh: the tick loads every enrollment up front, so an edit saved while
   // the tick works through earlier leads is missing from `enrollment`.
@@ -1680,6 +1721,7 @@ async function runEnrollment(
       draft && draft.stepIndex === enrollment.currentStepIndex && draft.body.trim()
         ? draft.body
         : undefined;
+    reusedDraft = Boolean(storedDraft);
     const leadForDrafting =
       !storedDraft && sequencePosition === 1
         ? await refreshLeadProfileForDrafting(lead, account)
@@ -1725,6 +1767,11 @@ async function runEnrollment(
     body,
     direction: "outbound",
     outboundSource: "automation",
+    analytics: {
+      source: !written ? "sequence_ai" : written.edited ? "sequence_edited" : "sequence_template",
+      lead, enrollment, campaign, accountId: account.id, profile, runNow: Boolean(options.ignoreSendWindow),
+      variant: sentAbVariant, reusedDraft, attachments: 0,
+    },
     providerMessageId: messageSendResult.id,
   });
   await consumeDailyQuota(
@@ -1890,6 +1937,7 @@ export async function executeScheduledActionNow(workspaceId: string, enrollmentI
         // is doing what they can already do in the LinkedIn app.
         { ignoreSendWindow: true, ignoreInviteCooldown: true },
       );
+      await recordDecision(prepared, result, true);
       await safeLogAutomationRun({
         workspaceId,
         kind: "campaign",
@@ -1901,6 +1949,7 @@ export async function executeScheduledActionNow(workspaceId: string, enrollmentI
       }
       return result;
     } catch (error) {
+      await recordDecision(prepared, failureReason(error), true);
       const message = error instanceof Error ? error.message : "Manual action failed";
       const retryMinutes =
         step.type === "connect" ? CONNECTION_SEND_RETRY_MINUTES : ENROLLMENT_RETRY_MINUTES;
@@ -2217,11 +2266,13 @@ async function runCampaigns(mode: AutomationSafetyMode) {
         });
       } else {
         await updateEnrollment(enrollment.workspaceId, enrollment.id, { status: "stopped" });
+        await recordDecision(enrollment, "campaign-deleted");
       }
       continue;
     }
 
     if (isWorkspaceAutomationPaused(mode, enrollment.workspaceId)) {
+      if (!mode.dryRun) await recordDecision(enrollment, "workspace-paused");
       await safeLogAutomationRun({
         workspaceId: enrollment.workspaceId,
         kind: "campaign",
@@ -2259,6 +2310,7 @@ async function runCampaigns(mode: AutomationSafetyMode) {
           nextActionAt: addMinutes(PAUSED_CAMPAIGN_DEFER_MINUTES),
           pausedDeferredAt: new Date().toISOString(),
         });
+        await recordDecision(enrollment, "campaign-inactive");
       }
       continue;
     }
@@ -2288,6 +2340,7 @@ async function runCampaigns(mode: AutomationSafetyMode) {
         await updateEnrollment(enrollment.workspaceId, enrollment.id, {
           nextActionAt: addMinutes(INACTIVE_WORKSPACE_DEFER_MINUTES),
         });
+        await recordDecision(enrollment, "workspace-inactive");
       }
       continue;
     }
@@ -2299,6 +2352,7 @@ async function runCampaigns(mode: AutomationSafetyMode) {
         : await runEnrollment(enrollment, campaign, budgetForAccount, sourceAgentBlock, {
             exclusionCheck,
           });
+      if (!mode.dryRun) await recordDecision(enrollment, result);
       if (result !== "stopped") actions += 1;
       // A parked invite is not news: the breaker logs once when it arms, and a
       // row per parked lead buried the Activity feed in thousands of repeats.
@@ -2318,6 +2372,7 @@ async function runCampaigns(mode: AutomationSafetyMode) {
         await updateEnrollment(enrollment.workspaceId, enrollment.id, { retryCount: 0 });
       }
     } catch (error) {
+      if (!mode.dryRun) await recordDecision(enrollment, failureReason(error));
       const message = error instanceof Error ? error.message : "Enrollment run failed";
       const errorType = error instanceof LinkedInResponseError ? error.errorType : undefined;
 
@@ -2382,6 +2437,7 @@ async function runCampaigns(mode: AutomationSafetyMode) {
             : null;
 
         if (invitePending) {
+          await recordDecision(enrollment, "invite-already-pending");
           await updateLead(enrollment.workspaceId, enrollment.leadId, {
             outreachStatus: "invited",
           });
@@ -2789,6 +2845,8 @@ async function syncInboundReplies(input: {
     if (message.isSender) {
       const stopped = await stopForOwnerMessageWebhook({
         workspaceId: leadWorkspaceId,
+        lead,
+        senderAccountId: account.id,
         leadId: lead.id,
         providerMessageId: message.id,
         body: message.body,
@@ -3400,10 +3458,21 @@ async function runAutomationTickInner(
     console.error("[automation] digest phase failed:", error);
   }
 
+  // Last, and long after the send lock is released: one run reads a
+  // workspace's whole invite history.
+  let backfeedMoved = 0;
+  try {
+    backfeedMoved = await runBackfeed(mode);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "runBackfeed failed";
+    errors.push(`backfeed: ${message}`);
+    console.error("[automation] Backfeed phase failed:", error);
+  }
+
   await safeLogAutomationRun({
     kind: "cron",
     status: errors.length ? "error" : "completed",
-    message: `${mode.dryRun ? "DRY RUN " : ""}Agents: ${agentResult.agents}, signal agents: ${agentResult.signalAgents}, signals: ${agentResult.signalsObserved}, leads: ${agentResult.leadsAdded}, time-expired runs: ${agentResult.timeBudgetExpiredRuns}, newly enrolled: ${campaignResult.newlyEnrolled}, campaign actions: ${campaignResult.actions}${providerSync.sweptAccounts ? `, sweeps: ${providerSync.sweptAccounts} (accepted: ${providerSync.acceptedViaSweep})` : ""}${providerSync.syncedReplies ? `, synced replies: ${providerSync.syncedReplies}` : ""}${invitesWithdrawn ? `, invites withdrawn: ${invitesWithdrawn}` : ""}${linkedInPurge.deleted ? `, LinkedIn accounts purged: ${linkedInPurge.deleted} from ${linkedInPurge.workspaces} workspace${linkedInPurge.workspaces === 1 ? "" : "s"}` : ""}${digestsSent ? `, digests: ${digestsSent}` : ""}${errors.length ? ` | errors: ${errors.join("; ")}` : ""}`,
+    message: `${mode.dryRun ? "DRY RUN " : ""}Agents: ${agentResult.agents}, signal agents: ${agentResult.signalAgents}, signals: ${agentResult.signalsObserved}, leads: ${agentResult.leadsAdded}, time-expired runs: ${agentResult.timeBudgetExpiredRuns}, newly enrolled: ${campaignResult.newlyEnrolled}, campaign actions: ${campaignResult.actions}${providerSync.sweptAccounts ? `, sweeps: ${providerSync.sweptAccounts} (accepted: ${providerSync.acceptedViaSweep})` : ""}${providerSync.syncedReplies ? `, synced replies: ${providerSync.syncedReplies}` : ""}${invitesWithdrawn ? `, invites withdrawn: ${invitesWithdrawn}` : ""}${linkedInPurge.deleted ? `, LinkedIn accounts purged: ${linkedInPurge.deleted} from ${linkedInPurge.workspaces} workspace${linkedInPurge.workspaces === 1 ? "" : "s"}` : ""}${digestsSent ? `, digests: ${digestsSent}` : ""}${backfeedMoved ? `, Backfeed moves: ${backfeedMoved}` : ""}${errors.length ? ` | errors: ${errors.join("; ")}` : ""}`,
   });
 
   return { agentResult, campaignResult, errors, dryRun: mode.dryRun };

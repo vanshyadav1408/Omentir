@@ -46,7 +46,7 @@ export type StatsAiData = {
   rows: { bucket: string; ai: string; kind: string; fetches: number }[];
 };
 
-export type StatsSection = "overview" | "sources" | "pages" | "location" | "tech" | "goals" | "ai" | "product" | "product-app" | "mcp" | "mcp-lists" | "search" | "search-tables";
+export type StatsSection = "overview" | "sources" | "pages" | "location" | "tech" | "goals" | "ai" | "product" | "product-app" | "mcp" | "mcp-lists" | "search" | "search-tables" | "backfeed";
 
 // ------------------------------------------------------------------ Product analytics
 
@@ -136,3 +136,68 @@ export type StatsResponse<T> = {
 
 /** Stats refresh on 5-minute clock boundaries (server cache window and page timer). */
 export const STATS_REFRESH_MS = 5 * 60_000;
+
+export type BackfeedRow = {
+  label: string;
+  workspaces: number;
+  invites: number;
+  accepted: number;
+  sent: number;
+  replied: number;
+  classified: number;
+  interested: number;
+  negative: number;
+  bookings: number;
+};
+
+type BackfeedHalf = { invites: number; accepted: number; interested: number; negative: number };
+
+// Backfeed, the invite-order learner, in one workspace that switched it on:
+// what its last daily run found and did.
+export type BackfeedLearnerRow = {
+  // The workspace id. Two workspaces of one owner share an email.
+  id: string;
+  workspace: string;
+  // The workspace's name, when the label above is the owner's email.
+  sub?: string;
+  mode: "off" | "watching" | "acting" | "paused";
+  reason: string;
+  // Daily runs in a row on which the scores were proven. It acts from the 14th.
+  provenDays: number;
+  // Answered invites it learned from, and how many of them were accepted.
+  counted: number;
+  accepted: number;
+  // How often its scores picked the accepted invite of a pair. 0.5 is a coin flip.
+  auc: number | null;
+  aucLow: number | null;
+  aucHigh: number | null;
+  waiting: number;
+  movedLastRun: number;
+  movedTotal: number;
+  // Invites answered since it began trading slots: the half it ranks and the
+  // half it leaves alone. sure is how likely the ranked half accepts more. It
+  // is a check for harm: a trade changes when a lead is invited, not whether,
+  // so over months both halves hold the same leads and it drifts to 50%.
+  treated: BackfeedHalf | null;
+  control: BackfeedHalf | null;
+  sure: number | null;
+  lastRunAt?: string;
+  lastError?: string;
+};
+
+export type BackfeedData = {
+  collectionLimited?: boolean;
+  // Absent when no workspace ever switched Backfeed on.
+  learner?: BackfeedLearnerRow[];
+  activity: {
+    discovered: number; enrolled: number; invites: number; accepted: number; sent: number; contacted: number;
+    replies: number; replied: number; classified: number; interested: number; inferredBookings: number;
+    manualFollowUps: number; reconstructed: number; workspaces: number;
+  };
+  stages: { label: string; days: number; total: number; eligible: number; converted: number; medianHours: number | null }[];
+  breakdowns: { dimension: string; rows: BackfeedRow[] }[];
+  stalled: { label: string; count: number }[];
+  decisions: { label: string; count: number }[];
+  intents: { label: string; count: number }[];
+  sources: { label: string; count: number }[];
+};

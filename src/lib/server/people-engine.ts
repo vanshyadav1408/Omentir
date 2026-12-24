@@ -2087,7 +2087,7 @@ export async function runPeopleEngineForAgent(input: {
         signalObservedAt: firstSignal.signalObservedAt,
         leadReason: firstSignal.leadReason,
         engagementContext: firstSignal.engagementContext,
-      });
+      }, input.agent);
     } catch (error) {
       // Nested undefined / invalid profileContext from enrichment used to throw
       // Firestore INVALID_ARGUMENT and mark the agent Error with 0 leads saved.

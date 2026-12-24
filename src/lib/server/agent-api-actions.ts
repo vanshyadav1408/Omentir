@@ -245,7 +245,7 @@ export async function importCsvLeadsResource(context: AgentApiContext, payload: 
       summary: `Imported from ${source} for outreach.`,
       leadReason: reason,
       outreachStatus: "new",
-    });
+    }, agent);
   }
 
   invalidateWorkspaceLists(context.workspace.id);
@@ -489,8 +489,14 @@ export async function replyToChatResource(context: AgentApiContext, payload: unk
       body,
       direction: "outbound",
       providerMessageId: result.id,
+      analytics: { source: "api", accountId: account.id, attachments: files.length },
     });
   } else if (parsed.data.leadId) {
+    const { recordOutreach } = await import("@/lib/server/outreach-events");
+    await recordOutreach({
+      kind: "outbound", workspaceId: context.workspace.id, leadId: parsed.data.leadId, body, messageId: result.id || crypto.randomUUID(),
+      source: "api", accountId: account.id, attachments: files.length,
+    });
     const { OWNER_MESSAGED_OUTREACH_ERROR } = await import("./reply-automation-policy");
     await stopLeadOutreach(context.workspace.id, parsed.data.leadId, OWNER_MESSAGED_OUTREACH_ERROR);
   }

@@ -1,4 +1,6 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
+import { recordOutreach } from "./outreach-events";
 
 // Shared handling for provider events about a lead: an accepted connection
 // request and an inbound reply. Both are found by the tick's provider sync
@@ -312,6 +314,10 @@ export async function applyConnectionAccepted(input: {
       : { nextActionAt }),
   });
 
+  await recordOutreach({
+    kind: "accepted", workspaceId, leadId: lead.id, lead, enrollment, campaign,
+    accountId: input.account?.id, scheduledFor: nextActionAt,
+  });
   await capturePostHogEvent({
     event: "connection_request_accepted",
     distinctId: workspaceId,
@@ -600,6 +606,7 @@ export type InboundPersistResult =
       body: string;
       senderName: string;
       providerMessageId?: string;
+      trackingMessageId?: string;
       account?: LinkedInAccount | null;
       campaign?: Campaign;
       campaigns: Campaign[];
@@ -680,7 +687,15 @@ export async function persistInboundReply(
     input.campaignIdHint || leadEnrollments[0]?.campaignId || aiReplyCandidates[0]?.campaignId;
   const campaign = campaigns.find((item) => item.id === campaignId);
 
+  const trackingMessageId = input.providerMessageId || randomUUID();
+  const ambiguousCampaign = !input.campaignIdHint && leadEnrollments.length > 1;
   const inserted = await createConversationMessage({
+    fallbackMessageId: trackingMessageId,
+    analytics: {
+      source: "inbound", lead, accountId: input.account?.id, providerCreatedAt: input.providerCreatedAt,
+      ambiguousCampaign, campaign: ambiguousCampaign ? undefined : campaign,
+      enrollment: ambiguousCampaign ? undefined : leadEnrollments.find((item) => item.campaignId === campaignId),
+    },
     workspaceId,
     leadId: lead.id,
     campaignId,
@@ -782,6 +797,7 @@ export async function persistInboundReply(
     body: input.body,
     senderName: input.senderName,
     providerMessageId: input.providerMessageId,
+    trackingMessageId,
     account: input.account,
     campaign,
     campaigns,
@@ -869,6 +885,14 @@ export async function finishInboundReplyClassification(
   const ownerRequest = (classification.ownerRequest || "").trim();
   const isHotInterest = isHotReply(classification.intent, classification.confidence);
   const meetingBooked = isMeetingBooked(classification.intent, classification.confidence);
+  if (persisted.trackingMessageId && (persisted.inserted || (!persisted.alreadyClassified && !existingConversation?.replyIntent))) {
+    await recordOutreach({
+      kind: "classified", workspaceId, leadId: lead.id, messageId: persisted.trackingMessageId,
+      intent: classification.intent, confidence: classification.confidence, ownerRequest,
+      handoff: handoffEnrollmentIds.length > 0,
+      aiArmed: armedEnrollmentIds.some((id) => !toStopForIntent.some((item) => item.id === id)),
+    });
+  }
   const stoppedAtInterest =
     isHotInterest &&
     (leadEnrollments.length === 0 ||

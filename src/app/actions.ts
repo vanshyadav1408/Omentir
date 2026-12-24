@@ -933,6 +933,25 @@ export async function setOutreachPausedAction(...args: Parameters<typeof setOutr
   return withActionErrors(() => setOutreachPausedActionImpl(...args));
 }
 
+// Saved the moment it is flipped, like the outreach switch. Switching it off
+// puts back every waiting invite Backfeed moved.
+async function setBackfeedEnabledActionImpl(enabled: boolean) {
+  const workspace = await requireWorkspace();
+  await updateWorkspaceSettings(workspace.id, { backfeedEnabled: enabled === true });
+  if (enabled !== true) {
+    const { undoBackfeed } = await import("@/lib/server/backfeed-run");
+    // The tick's Backfeed phase retries an undo that fails here.
+    await undoBackfeed(workspace.id).catch((error) => console.error("[backfeed] undo failed:", error));
+  }
+  revalidatePath("/settings");
+  revalidatePath("/actions");
+  return { backfeedEnabled: enabled === true };
+}
+
+export async function setBackfeedEnabledAction(...args: Parameters<typeof setBackfeedEnabledActionImpl>) {
+  return withActionErrors(() => setBackfeedEnabledActionImpl(...args));
+}
+
 async function uploadProfileImageActionImpl(formData: FormData) {
   const workspace = await requireWorkspace();
   const file = formData.get("image");
@@ -1311,7 +1330,7 @@ async function importLinkedInCsvLeadsActionImpl(formData: FormData) {
       summary: `${reason.replace("Imported by the user", "Imported")} for outreach.`,
       leadReason: reason,
       outreachStatus: "new",
-    });
+    }, agent);
   }
   invalidateWorkspaceLists(workspace.id);
   revalidatePath("/leads");
@@ -1913,8 +1932,14 @@ async function sendLinkedInChatMessageActionImpl(formData: FormData) {
       body,
       direction: "outbound",
       providerMessageId: result.id,
+      analytics: { source: "inbox", accountId: linkedInAccount.id, attachments: attachments.length },
     });
   } else if (leadId) {
+    const { recordOutreach } = await import("@/lib/server/outreach-events");
+    await recordOutreach({
+      kind: "outbound", workspaceId: workspace.id, leadId: leadId, body, messageId: result.id || crypto.randomUUID(),
+      source: "inbox", accountId: linkedInAccount.id, attachments: attachments.length,
+    });
     const { OWNER_MESSAGED_OUTREACH_ERROR } = await import("@/lib/server/reply-automation-policy");
     await stopLeadOutreach(workspace.id, leadId, OWNER_MESSAGED_OUTREACH_ERROR);
   }

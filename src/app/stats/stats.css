@@ -1290,3 +1290,82 @@ body:has(.stats-root) #ph-conversations-widget-container {
 .stats-signin h1 {
   font-family: var(--font-cal-display), var(--font-site-sans), sans-serif;
 }
+
+.stats-backfeed[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+.stats-backfeed .stats-kpis {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+@media (max-width: 1199px) {
+  .stats-backfeed .stats-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .stats-backfeed .stats-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+.stats-backfeed-summary,
+.stats-backfeed .stats-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 12px;
+  color: var(--st-muted);
+}
+
+.stats-backfeed h2 {
+  color: var(--st-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.stats-backfeed select {
+  max-width: 100%;
+  background: var(--st-card);
+  color: var(--st-text);
+}
+
+.stats-backfeed-table {
+  max-height: 480px;
+  overflow: auto;
+  padding: 0 6px 6px;
+  white-space: nowrap;
+}
+
+.stats-backfeed-table :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  background: var(--st-card);
+  min-width: 130px;
+  max-width: 40vw;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The Backfeed card: the owner's email with the workspace name under it. */
+.stats-backfeed-learner :is(th, td):first-child {
+  min-width: 220px;
+}
+
+.stats-backfeed-learner .stats-row-sub {
+  display: block;
+  color: var(--st-muted);
+  font-size: 12px;
+}
+
+.stats-backfeed-table th {
+  z-index: 1;
+}
+
+.stats-backfeed-table th:first-child {
+  z-index: 2;
+}

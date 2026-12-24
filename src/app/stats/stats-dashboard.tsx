@@ -22,6 +22,7 @@ import type {
   ProductOverviewData,
   SearchTablesData,
   SearchOverviewData,
+  BackfeedData,
   StatsAiData,
   StatsBreakdownData,
   StatsFilter,
@@ -46,15 +47,17 @@ import {
 import { StatsMainCard } from "./stats-main-card";
 import { McpView } from "./mcp-view";
 import { ProductView } from "./product-view";
+import { BackfeedView } from "./backfeed-view";
 import { SearchView } from "./search-view";
 
 type Query = StatsQuery;
-export type StatsView = "web" | "product" | "mcp" | "search";
+export type StatsView = "web" | "product" | "mcp" | "search" | "backfeed";
 const VIEWS: { key: StatsView; label: string }[] = [
   { key: "web", label: "Web analytics" },
   { key: "search", label: "Google Search" },
   { key: "product", label: "Product analytics" },
   { key: "mcp", label: "MCP analytics" },
+  { key: "backfeed", label: "Backfeed Data" },
 ];
 // MCP filter keys start with "mcp_" (MCP_FILTER_KEYS on the server). Each view
 // keeps its own filters in the URL and only sends and shows those.
@@ -63,7 +66,7 @@ const isMcpFilter = (filter: StatsFilter) => filter.key.startsWith("mcp_");
 function writeQuery(query: Query, view: StatsView) {
   const params = new URLSearchParams();
   if (view !== "web") params.set("view", view);
-  if (query.period !== DEFAULT_STATS_PERIOD) params.set("period", query.period);
+  if (query.period !== DEFAULT_STATS_PERIOD || view === "backfeed") params.set("period", query.period);
   if (query.offset) params.set("offset", String(query.offset));
   if (query.interval !== defaultInterval(query.period)) params.set("interval", query.interval);
   if (query.filters.length) params.set("filters", JSON.stringify(query.filters));
@@ -99,7 +102,7 @@ function writeSaved(queryKey: string, body: unknown) {
 function useSection<T>(section: StatsSection, query: Query, refresh: number, tick: number, enabled = true): SectionState<T> {
   const queryKey = JSON.stringify([section, query.period, query.offset, query.interval, query.filters.map(({ key, value }) => [key, value])]);
   const requestKey = enabled ? `${queryKey}#${refresh}#${tick}` : "off";
-  const saveable = query.offset === 0 && query.filters.length === 0;
+  const saveable = section !== "backfeed" && query.offset === 0 && query.filters.length === 0;
   const lastRefresh = useRef(refresh);
   const [state, setState] = useState<{ key?: string; data?: StatsResponse<T>; error?: string; stale?: boolean }>({});
   useEffect(() => {
@@ -276,6 +279,9 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
   const location = useSection<StatsBreakdownData>("location", webQuery, refresh, tick, web);
   const tech = useSection<StatsBreakdownData>("tech", webQuery, refresh, tick, web);
   const ai = useSection<StatsAiData>("ai", webQuery, refresh, tick, web);
+  // A Backfeed refresh reads every event in the cohort. Only opening the
+  // report, changing dates or clicking refresh should start one.
+  const backfeed = useSection<BackfeedData>("backfeed", productQuery, refresh, 0, view === "backfeed");
   const product = useSection<ProductOverviewData>("product", productQuery, refresh, tick, view === "product");
   const productApp = useSection<ProductAppData>("product-app", productQuery, refresh, tick, view === "product");
   const mcpOverview = useSection<McpOverviewData>("mcp", mcpQuery, refresh, tick, mcp);
@@ -284,18 +290,21 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
   const searchTables = useSection<SearchTablesData>("search-tables", productQuery, refresh, tick, search);
 
   const buckets = useMemo(() => bucketsBetween(range.from, range.to, interval), [range, interval]);
-  const anyLoading = [overview, sources, pages, location, tech, ai, product, productApp, mcpOverview, mcpLists, searchOverview, searchTables].some((s) => s.loading || s.refreshing);
-  const stamp = web ? overview.data?.updatedAt : mcp ? mcpOverview.data?.updatedAt : search ? searchOverview.data?.updatedAt : product.data?.updatedAt;
+  const anyLoading = [overview, sources, pages, location, tech, ai, product, productApp, mcpOverview, mcpLists, searchOverview, searchTables, backfeed].some((s) => s.loading || s.refreshing);
+  const stamp = web ? overview.data?.updatedAt : mcp ? mcpOverview.data?.updatedAt : search ? searchOverview.data?.updatedAt : view === "backfeed" ? backfeed.data?.updatedAt : product.data?.updatedAt;
   const updatedAt = stamp ? new Date(stamp) : null;
   const periodLabel = STATS_PERIODS.find((p) => p.key === query.period)?.label ?? "";
   // Past windows shorter than a day (Last hour, 4 or 12 hours) need the times, not just the date.
-  const shortWindow = range.to.getTime() - range.from.getTime() < 86_400_000;
+  const loadedRange = view === "backfeed" && !backfeed.loading && !backfeed.error && backfeed.data?.range;
+  const from = loadedRange ? Date.parse(loadedRange.from) : range.from.getTime();
+  const to = loadedRange ? Date.parse(loadedRange.to) : range.to.getTime();
+  const shortWindow = to - from < 86_400_000;
   const rangeLabel =
     query.offset === 0
       ? periodLabel
       : shortWindow
-        ? `${bucketKey(range.from.getTime(), "minute")} to ${bucketKey(range.to.getTime(), "minute").slice(11)} ${STATS_TIMEZONE_LABEL}`
-        : `${bucketKey(range.from.getTime(), "day")} to ${bucketKey(range.to.getTime() - 1, "day")}`;
+        ? `${bucketKey(from, "minute")} to ${bucketKey(to, "minute").slice(11)} ${STATS_TIMEZONE_LABEL}`
+        : `${bucketKey(from, "day")} to ${bucketKey(to - 1, "day")}`;
 
   const live = query.offset === 0 && query.period !== "yesterday";
 
@@ -311,7 +320,13 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
             {(close) =>
               VIEWS.map((v) => (
                 <button key={v.key} type="button" role="menuitemradio" aria-checked={v.key === view}
-                  onClick={() => { setView(v.key); close(); }}>
+                  onClick={() => {
+                    if (v.key === "backfeed" && view !== "backfeed" && query.period === DEFAULT_STATS_PERIOD && !query.offset) {
+                      update({ period: "30d" });
+                    }
+                    setView(v.key);
+                    close();
+                  }}>
                   {v.label}
                 </button>
               ))
@@ -337,7 +352,7 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
             </button>
           </div>
 
-          <Menu className="stats-pill" trigger={<span>{STATS_INTERVALS.find((i) => i.key === interval)?.label}</span>}>
+          {view !== "backfeed" && <Menu className="stats-pill" trigger={<span>{STATS_INTERVALS.find((i) => i.key === interval)?.label}</span>}>
             {(close) =>
               STATS_INTERVALS.map((i) => (
                 <button key={i.key} type="button" role="menuitemradio" aria-checked={i.key === interval}
@@ -346,14 +361,15 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
                 </button>
               ))
             }
-          </Menu>
+          </Menu>}
 
           <button type="button" className={`stats-icon-btn${anyLoading ? " is-spinning" : ""}`} aria-label="Refresh now" title="Refresh now" onClick={() => setRefresh((r) => r + 1)}>
             <span style={{ width: 16, height: 16, display: "inline-flex" }}>{Glyph.refresh}</span>
           </button>
           {updatedAt && (
             <span className="stats-updated">
-              Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: STATS_TIMEZONE })} {STATS_TIMEZONE_LABEL}, refreshes every {search ? 30 : 5} min
+              Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: STATS_TIMEZONE })} {STATS_TIMEZONE_LABEL}
+              {view !== "backfeed" && `, refreshes every ${search ? 30 : 5} min`}
             </span>
           )}
         </div>
@@ -407,6 +423,8 @@ export default function StatsDashboard({ initialQuery, initialView }: { initialQ
             overview={{ data: searchOverview.data, loading: searchOverview.loading, error: searchOverview.error }}
             tables={{ data: searchTables.data?.data, loading: searchTables.loading, error: searchTables.error }}
           />
+        ) : view === "backfeed" ? (
+          <BackfeedView data={backfeed.data?.data} loading={backfeed.loading} error={backfeed.error} />
         ) : (
           <ProductView
             overview={{ data: product.data?.data, loading: product.loading, error: product.error }}

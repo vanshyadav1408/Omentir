@@ -31,6 +31,7 @@ import {
   type LinkedInAccountHealth,
 } from "@/lib/linkedin-health";
 import OutreachSwitch from "@/app/outreach-switch";
+import BackfeedSwitch from "@/app/backfeed-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
 import CancelPlanDialog from "./cancel-plan-dialog";
@@ -55,6 +56,8 @@ type SettingsViewProps = {
   // plan, which the Subscription tab shows instead of the workspace's.
   accountBilling?: Workspace["billing"];
   teammate?: boolean;
+  // Backfeed stopped itself in this workspace while its switch is on.
+  backfeedStopped?: boolean;
 };
 
 const TABS = [
@@ -451,6 +454,7 @@ export default function SettingsView({
   notificationsEnabled = true,
   accountBilling,
   teammate = false,
+  backfeedStopped = false,
 }: SettingsViewProps) {
   const [tab, setTab] = useState<Tab>("Profile");
   const [pending, startTransition] = useTransition();
@@ -838,6 +842,11 @@ export default function SettingsView({
                     description="AI writes to leads who have not replied."
                     enabled={aiFollowUp}
                     onChange={setAiFollowUp}
+                  />
+                  <BackfeedSwitch
+                    key={workspace.id}
+                    initialEnabled={workspace.settings.backfeedEnabled === true}
+                    initialStopped={backfeedStopped}
                   />
                 </div>
               </>

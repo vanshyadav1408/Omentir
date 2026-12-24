@@ -11,7 +11,7 @@ import { resolveActiveWorkspaceAccess } from "@/lib/server/active-workspace";
 import { syncHostedWorkspaceBilling } from "@/lib/server/billing-sync";
 import { createPageMetadata } from "@/app/seo";
 import { isLocalMode } from "@/lib/runtime-mode";
-import { ownerWorkspaceForBilling } from "@/lib/server/data";
+import { getBackfeedMode, ownerWorkspaceForBilling } from "@/lib/server/data";
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
 
 export const metadata = createPageMetadata({
@@ -55,6 +55,9 @@ export default async function SettingsPage() {
   const ownWorkspace = await syncHostedWorkspaceBilling(access.role === "owner" ? access.workspace : access.primary);
   const workspace = teammate ? access.workspace : ownWorkspace;
   const ownerWorkspace = await ownerWorkspaceForBilling(ownWorkspace);
+  // The switch stays on when Backfeed stops itself, so the row has to say so.
+  const backfeedStopped =
+    workspace.settings.backfeedEnabled === true && (await getBackfeedMode(workspace.id)) === "paused";
   const profile = (sessionClaims || {}) as SessionClaimsProfile;
   const userName =
     user?.fullName ||
@@ -85,6 +88,7 @@ export default async function SettingsPage() {
         billingRenewsOnWhop(ownWorkspace.billing) || billingRenewsOnWhop(ownerWorkspace.billing)
       }
       teammate={teammate}
+      backfeedStopped={backfeedStopped}
       accountBilling={ownWorkspace.billing}
       localMode={isLocalMode()}
       notificationsEnabled={

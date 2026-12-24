@@ -13,6 +13,7 @@ import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { loadAgentStatusFacts } from "@/lib/server/agent-status";
 import { listScheduledActions, loadScheduledActionData } from "@/lib/server/scheduled-actions";
+import { enrollmentsBeforeTakeover } from "@/lib/server/takeover-counts";
 import type { Agent, Campaign, CampaignEnrollmentPreview, CampaignStep, Lead, Workspace } from "@/lib/server/types";
 import {
   agentModeLabel,
@@ -210,7 +211,8 @@ async function AgentOverview({
     accountsRead,
     loadScheduledActionData(workspace.id, { agentId: agent.id }),
   ]);
-  const { leads, enrollments: agentEnrollments, campaigns, actions: queue } = data;
+  const { leads, campaigns, actions: queue } = data;
+  const agentEnrollments = await enrollmentsBeforeTakeover(workspace.id, data.enrollments);
   const nowMs = new Date().getTime();
   const formatAt = (iso: string) => formatStatusTime(iso, timezone, nowMs);
 
@@ -583,7 +585,10 @@ async function AgentLeads({ agent, workspaceId, timezone }: { agent: Agent; work
     listCampaignEnrollmentPreviews(workspaceId),
   ]);
   const leadIds = new Set(leads.map((lead) => lead.id));
-  const stageOf = leadStages(agent, enrollments.filter((item) => leadIds.has(item.leadId)));
+  const stageOf = leadStages(
+    agent,
+    await enrollmentsBeforeTakeover(workspaceId, enrollments.filter((item) => leadIds.has(item.leadId))),
+  );
   const shown = [...leads].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, LEADS_SHOWN);
 
   return (

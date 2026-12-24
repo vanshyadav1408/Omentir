@@ -24,6 +24,7 @@ import {
   getCampaign,
   getCampaignEnrollment,
   getConversation,
+  getBackfeedMode,
   getDailyQuotaUsage,
   getLinkedInAccountForWorkspace,
   getProductProfile,
@@ -74,6 +75,7 @@ import {
   syncCampaignBookingLinks,
 } from "./workspace-actions";
 import { SPACING_MINUTES } from "./send-schedule";
+import { enrollmentsBeforeTakeover } from "./takeover-counts";
 import {
   INVALID_SCHEDULING_LINK_MESSAGE,
   normalizeSchedulingLink,
@@ -354,6 +356,8 @@ export const updateSettingsPayloadSchema = z.object({
   dailyDigestHour: z.number().int().min(0).max(23).optional(),
   // The Settings outreach switch. Lead finding keeps running while it is on.
   outreachPaused: z.boolean().optional(),
+  // The Settings Backfeed switch. False also puts moved invites back.
+  backfeedEnabled: z.boolean().optional(),
   inviteWithdrawAfterDays: z.literal([0, ...INVITE_WITHDRAW_AFTER_DAYS_OPTIONS]).optional(),
   // Saved on the owner, not the workspace, like the color picker in Settings.
   appTheme: z.enum(APP_THEMES.map(({ id }) => id) as [AppTheme, ...AppTheme[]]).optional(),
@@ -403,7 +407,7 @@ export const listScheduledActionsPayloadSchema = z.object({
 
 export async function getAgentWorkspaceContext(context: AgentApiContext) {
   const workspaceId = context.workspace.id;
-  const [profile, linkedInAccounts, agents, groups, leads, quotaUsage, workspaces] =
+  const [profile, linkedInAccounts, agents, groups, leads, quotaUsage, workspaces, backfeedMode] =
     await Promise.all([
       getProductProfile(workspaceId),
       listLinkedInAccounts(workspaceId),
@@ -412,6 +416,9 @@ export async function getAgentWorkspaceContext(context: AgentApiContext) {
       listLeads(workspaceId),
       getDailyQuotaUsage(workspaceId, context.workspace.timezone),
       listWorkspaceResources(context),
+      // Read only while the switch is on: "paused" is the one state the
+      // setting itself cannot show.
+      context.workspace.settings.backfeedEnabled === true ? getBackfeedMode(workspaceId) : undefined,
     ]);
 
   const timeZone = resolveTimeZone(context.workspace.timezone);
@@ -439,6 +446,7 @@ export async function getAgentWorkspaceContext(context: AgentApiContext) {
       // renders and counts all of them in this zone, so report times in it.
       timeZone,
       settings: context.workspace.settings,
+      ...(backfeedMode ? { backfeedMode } : {}),
     },
     currentWorkspaceId: workspaces.currentWorkspaceId,
     workspaces: workspaces.workspaces,
@@ -542,7 +550,7 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
   const [profile, leads, enrollments, agents, groups] = await Promise.all([
     getProductProfile(workspaceId),
     listLeads(workspaceId),
-    listCampaignEnrollments(workspaceId),
+    listCampaignEnrollments(workspaceId).then((list) => enrollmentsBeforeTakeover(workspaceId, list)),
     listAgents(workspaceId),
     listGroups(workspaceId),
   ]);
@@ -664,6 +672,23 @@ async function resolveBookingLinkForMode(
     'Continue-until-booked requires a demo booking link. Pass bookingLink, or set schedulingLink on the product profile with omentir_update_product_profile.',
     400,
   );
+}
+
+// The reply mode when the caller names none. The app starts a new agent's AI
+// outreach on "until booked", the only mode that sends the booking link, and an
+// agent made by an assistant used to stop at interest and never send it. That
+// mode needs a link, so without one the earlier default stays. It also stays
+// for hand-written messages, where the app does not let the AI book either.
+async function defaultReplyHandling(
+  workspaceId: string,
+  bookingLink: string | undefined,
+  steps: CampaignStep[] | undefined,
+): Promise<CampaignReplyHandling> {
+  if (steps && sequenceHasManualCopy(steps)) return "ai_until_interest";
+  const profile = await getProductProfile(workspaceId);
+  return resolveBookingLink(bookingLink, profile?.schedulingLink)
+    ? "ai_until_booked"
+    : "ai_until_interest";
 }
 
 function parseOutreachSteps(value: unknown): CampaignStep[] | undefined {
@@ -953,7 +978,9 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
   } | null = null;
 
   if (wantsOutreach) {
-    const replyHandling = input.replyHandling ?? "ai_until_interest";
+    const replyHandling =
+      input.replyHandling ??
+      (await defaultReplyHandling(context.workspace.id, input.bookingLink, customSteps));
     const bookingLink = await resolveBookingLinkForMode(
       context.workspace.id,
       replyHandling,
@@ -1264,10 +1291,12 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     ) {
       throw new AgentApiOperationError("Set up outreach before changing AI writing rules.", 400);
     }
+    // An agent that already has outreach keeps the mode it runs on.
     const replyHandling =
       input.replyHandling ??
-      existing?.replyHandling ??
-      ("ai_until_interest" as CampaignReplyHandling);
+      (existing
+        ? (existing.replyHandling ?? ("ai_until_interest" as CampaignReplyHandling))
+        : await defaultReplyHandling(context.workspace.id, input.bookingLink, customSteps));
     // Only re-resolve the booking link when booking mode is active (or being
     // switched on). Clearing replyHandling away from booked drops the override.
     const bookingLink =
@@ -1424,6 +1453,12 @@ export async function updateWorkspaceSettingsResource(context: AgentApiContext, 
       : Promise.resolve(),
   ]);
 
+  if (patch.backfeedEnabled === false) {
+    const { undoBackfeed } = await import("./backfeed-run");
+    // The tick's Backfeed phase retries an undo that fails here.
+    await undoBackfeed(context.workspace.id).catch((error) => console.error("[backfeed] undo failed:", error));
+  }
+
   return {
     settings,
     timeZone: resolveTimeZone(timeZone || context.workspace.timezone),
@@ -1541,7 +1576,8 @@ export async function getAgentResource(context: AgentApiContext, payload: unknow
     loadAgentStatusFacts(workspace, agent),
     loadScheduledActionData(workspace.id, { agentId: agent.id }),
   ]);
-  const { leads, enrollments, campaigns, actions } = data;
+  const { leads, campaigns, actions } = data;
+  const enrollments = await enrollmentsBeforeTakeover(workspace.id, data.enrollments);
   const facts = statusFacts[agent.id];
   const nextAction = nextQueuedAction(actions, Boolean(facts?.inviteLimitUntil));
   const nowMs = Date.now();
@@ -1755,6 +1791,10 @@ export async function sendReplyToLead(
     workspaceId: workspace.id,
     leadId: lead.id,
     campaignId: conversation.campaignId,
+    analytics: {
+      lead, accountId: account.id, campaign: campaign ?? undefined, enrollment: enrollment ?? undefined,
+      source: options.manual ? "inbox" : "api", attachments: 0,
+    },
     userId: workspace.id,
     senderName: "You",
     body: message,

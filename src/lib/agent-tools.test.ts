@@ -50,7 +50,7 @@ describe("agent MCP tools", () => {
       ]),
     );
     expect(Object.keys(agentToolInputSchemas.omentir_update_settings.properties)).toEqual(
-      expect.arrayContaining(["outreachPaused", "inviteWithdrawAfterDays", "appTheme"]),
+      expect.arrayContaining(["outreachPaused", "backfeedEnabled", "inviteWithdrawAfterDays", "appTheme"]),
     );
   });
 

@@ -62,6 +62,26 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "outreachEvents",
+      "fieldPath": "*",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "outreachEvents",
+      "fieldPath": "at",
+      "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION" }]
+    },
+    {
+      "collectionGroup": "outreachEvents",
+      "fieldPath": "workspaceId",
+      "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION" }]
+    },
+    {
+      "collectionGroup": "outreachEvents",
+      "fieldPath": "leadKey",
+      "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION" }]
+    },
+    {
       "collectionGroup": "rateLimits",
       "fieldPath": "expiresAt",
       "ttl": true,

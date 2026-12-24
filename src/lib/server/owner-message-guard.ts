@@ -1,9 +1,10 @@
 import "server-only";
 
+import { recordOutreach } from "./outreach-events";
 import { getConversation, listLeadEnrollments, stopLeadOutreach } from "./data";
 import { OWNER_MESSAGED_OUTREACH_ERROR } from "./reply-automation-policy";
 import { findMigratedMessage, MIGRATED_REPLY_WINDOW, MIGRATED_SEND_WINDOW } from "./migrated-message-match";
-import type { LinkedInInboxMessage } from "./types";
+import type { Lead, LinkedInInboxMessage } from "./types";
 import {
   findLinkedInChatWithAttendee,
   isLinkedInConfiguredFor,
@@ -42,6 +43,8 @@ export async function stopForOwnerMessageWebhook(input: {
   workspaceId: string;
   leadId: string;
   providerMessageId?: string;
+  lead?: Lead;
+  senderAccountId?: string;
   body?: string;
   // LinkedIn's send time, for recognising messages stored before a switch.
   createdAt?: string;
@@ -67,6 +70,13 @@ export async function stopForOwnerMessageWebhook(input: {
         enrollment.pendingAction?.kind === "reply")) return false;
   }
   await stopLeadOutreach(input.workspaceId, input.leadId, OWNER_MESSAGED_OUTREACH_ERROR);
+  if (!recorded && input.providerMessageId) {
+    await recordOutreach({
+      kind: "outbound", source: "linkedin", workspaceId: input.workspaceId, leadId: input.leadId,
+      lead: input.lead, accountId: input.senderAccountId, messageId: input.providerMessageId,
+      body: input.body, previous: stored, providerCreatedAt: input.createdAt,
+    });
+  }
   return true;
 }
 

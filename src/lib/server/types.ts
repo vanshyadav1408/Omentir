@@ -20,6 +20,9 @@ export type WorkspaceSettings = {
   // and AI reply for the workspace, whatever its agents and campaigns say.
   // Lead finding and reply syncing keep running. Unset means outreach is on.
   outreachPaused?: boolean;
+  // Backfeed: once a day, waiting invites of the kinds of leads that accept
+  // more trade places with ones that accept less. Unset means off.
+  backfeedEnabled?: boolean;
 };
 
 export type WorkspaceBilling = {
@@ -575,6 +578,16 @@ export type CampaignEnrollment = {
     stepIndex: number;
     startedAt: string;
   };
+  // Set when Backfeed traded this waiting invite's slot. from is the slot the
+  // row held before Backfeed moved it, to the one Backfeed gave it, and sender
+  // the LinkedIn account whose line both slots are on. The row still holds a
+  // Backfeed slot only while nextActionAt equals to: any other writer of
+  // nextActionAt wins, and the undo leaves such a row's time alone.
+  backfeed?: { from: string; to: string; sender: string; at: string };
+  // The slot this invite held before Backfeed moved it for the first time. It
+  // outlives the marker above, a re-plan by the tick and an undo, so the limit
+  // on how far a lead may be moved back cannot start over.
+  backfeedFirstSlot?: string;
   createdAt: string;
   updatedAt: string;
 };

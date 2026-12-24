@@ -37,6 +37,7 @@ import { hasActiveSubscription } from "@/lib/server/subscription";
 import { loadAgentStatusFacts } from "@/lib/server/agent-status";
 import { loadLinkedInHealth } from "@/lib/server/linkedin-health";
 import { listLinkedInInbox } from "@/lib/server/linkedin";
+import { enrollmentsBeforeTakeover } from "@/lib/server/takeover-counts";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { loadDurableActivityDays } from "@/lib/server/sidebar-activity-days";
 
@@ -72,6 +73,10 @@ function requestGroups(workspaceId: string, cache: SidebarFetchCache) {
 function requestConversations(workspaceId: string, cache: SidebarFetchCache) {
   cache.conversations ||= listConversations(workspaceId);
   return cache.conversations;
+}
+
+async function countedEnrollments(workspaceId: string) {
+  return enrollmentsBeforeTakeover(workspaceId, await cachedEnrollmentPreviews(workspaceId));
 }
 
 // Warm the persisted avatar for leads about to be shown, so their pictures
@@ -149,7 +154,7 @@ async function loadFirestoreResource(
       requestAgents(workspaceId, cache),
       requestGroups(workspaceId, cache),
       cachedLeadPreviews(workspaceId),
-      cachedEnrollmentPreviews(workspaceId),
+      countedEnrollments(workspaceId),
       requestConversations(workspaceId, cache),
     ]);
     return {
@@ -167,7 +172,7 @@ async function loadFirestoreResource(
     const [agents, leads, enrollments] = await Promise.all([
       requestAgents(workspaceId, cache),
       cachedLeadPreviews(workspaceId),
-      cachedEnrollmentPreviews(workspaceId),
+      countedEnrollments(workspaceId),
     ]);
     return { agentMetrics: buildAgentMetrics(agents, leads, enrollments) };
   }

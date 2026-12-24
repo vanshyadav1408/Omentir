@@ -22,6 +22,7 @@ import { cleanId, getDb, nowIso } from "./firebase";
 import { hasActiveSubscription } from "./subscription";
 import { STAGE_ACCEPTED, enrollmentProgressStage, leadStage } from "@/lib/outreach-stage";
 import { isOwnLinkedInId } from "./linkedin-own/ids";
+import { enrollmentsBeforeTakeover } from "./takeover-counts";
 import type { LinkedInAccount, Workspace } from "./types";
 import { listSentInvitations, withdrawSentInvitation } from "./linkedin";
 
@@ -46,7 +47,9 @@ export async function loadLinkedInHealth(workspace: Workspace): Promise<LinkedIn
   const [accounts, campaigns, enrollments, leads] = await Promise.all([
     listLinkedInAccounts(workspace.id),
     listCampaigns(workspace.id),
-    listCampaignEnrollmentPreviews(workspace.id),
+    listCampaignEnrollmentPreviews(workspace.id).then((list) =>
+      enrollmentsBeforeTakeover(workspace.id, list),
+    ),
     listLeadAgentRefs(workspace.id),
   ]);
   const withdrawAfterDays = normalizeInviteWithdrawAfterDays(

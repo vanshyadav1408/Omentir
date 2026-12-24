@@ -106,7 +106,7 @@ const sendWindow = {
 const replyHandling = {
   enum: ["handoff", "ai_until_interest", "ai_until_booked"],
   description:
-    "When a lead replies: handoff = stop after first reply and email the user; ai_until_interest = AI answers until qualified interest then email; ai_until_booked = AI continues, shares the booking link after interest, emails when a meeting is confirmed.",
+    "When a lead replies: handoff = stop after first reply and email the user; ai_until_interest = AI answers until qualified interest then email; ai_until_booked = AI continues, shares the booking link after interest, emails when a meeting is confirmed. Left out when outreach is first attached, AI-written outreach uses ai_until_booked when a booking link is saved (bookingLink or the product profile schedulingLink), and ai_until_interest when none is or when a step has a hand-written message. An agent that already has outreach keeps its mode.",
 } as const;
 
 const agentOutreachProperties = {
@@ -838,7 +838,7 @@ export async function GET() {
         put: {
           operationId: "updateWorkspaceSettings",
           summary:
-            "Update workspace settings: the outreach switch, daily limits, delays, old-invite withdrawal, daily summary email, color theme and time zone. Only supplied fields change.",
+            "Update workspace settings: the outreach switch, Backfeed, daily limits, delays, old-invite withdrawal, daily summary email, color theme and time zone. Only supplied fields change.",
           requestBody: {
             required: true,
             content: {
