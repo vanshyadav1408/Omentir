@@ -113,10 +113,8 @@ import {
   addRestrictionsResource,
   cancelTeamInviteResource,
   createWorkspaceResource,
-  deleteLinkedInDataResource,
   deleteWorkspaceResource,
   disconnectAssistantResource,
-  disconnectLinkedInAccountResource,
   editScheduledMessageResource,
   findLinkedInSearchLeadsResource,
   getChatAttachmentResource,
@@ -1858,10 +1856,6 @@ export async function callAgentTool(
     return findLinkedInSearchLeadsResource(context, args);
   }
   if (name === "omentir_get_linkedin_health") return getLinkedInHealthResource(context);
-  if (name === "omentir_disconnect_linkedin_account") {
-    return disconnectLinkedInAccountResource(context, args);
-  }
-  if (name === "omentir_delete_linkedin_data") return deleteLinkedInDataResource(context, args);
   if (name === "omentir_get_chat_attachment") return getChatAttachmentResource(context, args);
   if (name === "omentir_list_restrictions") return listRestrictionsResource(context);
   if (name === "omentir_add_restrictions") return addRestrictionsResource(context, args);

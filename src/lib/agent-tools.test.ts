@@ -23,6 +23,9 @@ describe("agent MCP tools", () => {
     );
     expect(names).not.toContain("omentir_create_api_key");
     expect(names).not.toContain("omentir_connect_linkedin");
+    // The owner's rule: Data controls and removing LinkedIn stay on the Settings
+    // screen, so an assistant or a leaked token can never do either.
+    expect(names.filter((name) => /disconnect_linkedin|delete_linkedin|delete_account/.test(name))).toEqual([]);
     expect(names.filter((name) => /billing|checkout|cancel_plan|create_account/.test(name))).toEqual([]);
   });
 
@@ -46,8 +49,6 @@ describe("agent MCP tools", () => {
         "omentir_delete_workspace",
         "omentir_list_assistants",
         "omentir_disconnect_assistant",
-        "omentir_disconnect_linkedin_account",
-        "omentir_delete_linkedin_data",
         "omentir_update_profile_photo",
       ]),
     );
@@ -63,8 +64,6 @@ describe("agent MCP tools", () => {
       "omentir_delete_workspace",
       "omentir_remove_teammate",
       "omentir_disconnect_assistant",
-      "omentir_disconnect_linkedin_account",
-      "omentir_delete_linkedin_data",
     ]) {
       expect(agentMcpTools.find((tool) => tool.name === name)?.annotations).toMatchObject({
         readOnlyHint: false,

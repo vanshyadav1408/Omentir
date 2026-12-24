@@ -5,7 +5,6 @@ All notable changes to this plugin will be documented here.
 ## Unreleased
 
 - Agents can create and delete workspaces, manage teammates and restrictions, edit queued messages, import a LinkedIn people search, and turn all outreach off. The MCP server lists the new tools by itself.
-- Agents can disconnect a LinkedIn account or delete stored LinkedIn data, after an explicit yes.
 - They still cannot change billing, connect LinkedIn, or mint API keys.
 
 ## 1.2.0 - Claude directory

@@ -97,15 +97,6 @@ const actions = await import("./workspace-actions");
 mock.module("./workspace-actions", () => ({
   ...actions,
   deleteWorkspaceAndTeam: async (_owner: string, id: string) => record("deleteWorkspace")(id),
-  disconnectWorkspaceLinkedIn: async (_ws: string, id: string) => {
-    const account = accounts.find((item) => item.id === id);
-    if (account) record("disconnectLinkedIn")(id);
-    return account ?? null;
-  },
-  deleteLinkedInDataOf: async (userId: string) => {
-    record("deleteLinkedInData")(userId);
-    return accounts.length;
-  },
 }));
 const scheduled = await import("./scheduled-actions");
 mock.module("./scheduled-actions", () => ({
@@ -193,24 +184,6 @@ test("assistants never see token hashes, and disconnecting one leaves the others
   expect(listed.assistants.find((item: { current: boolean }) => item.current).name).toBe("Claude");
   await call("omentir_disconnect_assistant", { name: "Cursor" });
   expect(calls).toEqual([["revoke", "key-2"]]);
-});
-
-test("disconnecting LinkedIn needs the exact account, because the assistant cannot connect it again", async () => {
-  // The app's helper falls back to the first account when none is named.
-  expect(statusOf(await call("omentir_disconnect_linkedin_account"))).toBe(400);
-  expect(statusOf(await call("omentir_disconnect_linkedin_account", { linkedInAccountId: "nope" }))).toBe(404);
-  expect(calls).toEqual([]);
-  await call("omentir_disconnect_linkedin_account", { linkedInAccountId: "acc-2" });
-  expect(calls).toEqual([["disconnectLinkedIn", "acc-2"]]);
-});
-
-test("LinkedIn data is deleted only on an explicit yes, and for the owner's login, not one workspace", async () => {
-  for (const args of [{}, { confirm: false }]) {
-    expect(statusOf(await call("omentir_delete_linkedin_data", args))).toBe(400);
-  }
-  expect(calls).toEqual([]);
-  await call("omentir_delete_linkedin_data", { confirm: true });
-  expect(calls).toEqual([["deleteLinkedInData", "owner"]]);
 });
 
 test("a queue longer than one page can be read to its end, as the Leads screen shows all of it", async () => {

@@ -268,20 +268,6 @@ export async function GET() {
           summary: "List connected LinkedIn accounts available to lead-finding agents.",
           responses: { "200": { description: "LinkedIn account list" } },
         },
-        delete: {
-          operationId: "disconnectLinkedInAccount",
-          summary: "Disconnect one LinkedIn account. Only the user can connect it again, in the app.",
-          requestBody: jsonBody(agentToolInputSchemas.omentir_disconnect_linkedin_account),
-          responses: { "200": { description: "Disconnected" }, "404": { description: "Account not connected" } },
-        },
-      },
-      "/api/agent/v1/linkedin-accounts/data": {
-        delete: {
-          operationId: "deleteLinkedInData",
-          summary: "Disconnect every LinkedIn account on the owner's login and delete its stored data.",
-          requestBody: jsonBody(agentToolInputSchemas.omentir_delete_linkedin_data),
-          responses: { "200": { description: "Deleted" }, "400": { description: "confirm was not true" } },
-        },
       },
       "/api/agent/v1/linkedin-accounts/health": {
         get: {
