@@ -64,7 +64,7 @@ export default function SignOutButton({ localMode = false }: { localMode?: boole
               aria-modal="true"
               aria-labelledby="sign-out-title"
               aria-describedby="sign-out-description"
-              className="m3-dialog-surface m3-dialog-surface--compact max-w-[280px]! text-center"
+              className="m3-dialog-surface m3-dialog-surface--compact max-w-[280px]!"
               onClick={(event) => event.stopPropagation()}
             >
               <h2 id="sign-out-title" className="m3-dialog-title">
