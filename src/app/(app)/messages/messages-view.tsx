@@ -865,7 +865,7 @@ export default function MessagesView({
                           setIsMobileConversationOpen(true);
                         }}
                         aria-pressed={isActive}
-                        className={`flex w-full items-start gap-2.5 rounded-none border-b border-[var(--site-border)] px-3.5 py-3.5 text-left transition-colors ${
+                        className={`flex w-full items-start gap-2.5 rounded-none border-b border-[var(--md-sys-table-divider)] px-3.5 py-3.5 text-left transition-colors ${
                           isActive ? "app-row-selected" : "hover:bg-[var(--site-card-2)]"
                         }`}
                       >
@@ -1029,7 +1029,7 @@ export default function MessagesView({
                               <div
                                 className={`max-w-[85%] rounded-2xl border px-3.5 py-2 text-[14px] leading-5 text-[var(--site-text)] sm:max-w-[75%] ${
                                   outbound
-                                    ? "rounded-tr-md border-[var(--app-field-border)] bg-[var(--app-nav-active-bg)]"
+                                    ? "rounded-tr-md border-[var(--app-message-border)] bg-[var(--app-nav-active-bg)]"
                                     : "rounded-tl-md border-[var(--site-border)] bg-[var(--site-card)]"
                                 }`}
                               >

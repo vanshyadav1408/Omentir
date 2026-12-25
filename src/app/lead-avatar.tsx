@@ -57,7 +57,7 @@ export function LeadAvatar({
   }, [src, durable, failed, durableRetry]);
 
   return (
-    <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full ${className}`}>
+    <span className={`lead-avatar relative grid shrink-0 place-items-center overflow-hidden rounded-full ${className}`}>
       <span className={initialsClassName}>{personInitials(name)}</span>
       {src ? (
         // LinkedIn CDN URLs are not in next/image remotePatterns.

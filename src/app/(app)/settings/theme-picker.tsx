@@ -73,9 +73,9 @@ export default function ThemePicker() {
   }
 
   return (
-    <fieldset className="min-w-0 max-w-4xl">
+    <fieldset className="min-w-0">
       <legend className="sr-only">Color theme</legend>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
         {APP_THEMES.map(({ id, name }) => (
           <label key={id} className="relative">
             <input

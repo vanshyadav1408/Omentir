@@ -1,5 +1,6 @@
 export const APP_THEMES = [
   { id: "midnight", name: "Midnight" },
+  { id: "light", name: "Light" },
   { id: "graphite", name: "Graphite" },
   { id: "violet", name: "Violet" },
   { id: "ocean", name: "Ocean" },

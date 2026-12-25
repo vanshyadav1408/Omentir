@@ -4,11 +4,9 @@
    `node scripts/build-icon-font.mjs` after adding a new icon name. */
 @import "./icon-font.css";
 
-/* The product is dark only, so `dark:` always applies, whatever the OS says.
-   Nothing sets data-site-theme any more: this variant and every
-   `:root:not([data-site-theme="light"])` rule below always match. Those
-   selectors stay as written so the rules keep their specificity. */
-@custom-variant dark (&:where(:root:not([data-site-theme="light"]), :root:not([data-site-theme="light"]) *));
+/* The app's saved theme also controls dark: utilities in body portals.
+   Marketing keeps its own palette regardless of the OS preference. */
+@custom-variant dark (&:where(:root:not([data-site-theme="light"], :has([data-app-theme="light"])) *));
 
 /* ── Material 3 single-seed tonal system (base layer) ─────────────────────
    These are the original dark values. The "Site theme" block near the end of
@@ -7188,8 +7186,8 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
    it while their shells are mounted.
 
    The --google-* remap below sits on :root, where every --md-sys-color-* role
-   is declared, so all of them recompute from the site palette. The product
-   is dark only. <html> always has the `dark` class, so the `html.dark` rules
+   is declared, so all of them recompute from the site palette.
+   <html> always has the `dark` class, so the `html.dark` rules
    below stay active and must read tokens rather than hardcoded white. */
 :root {
   /* The app's Calendly-style blue-greys (see the dashboard block further
@@ -7864,6 +7862,7 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   --ink-faint: var(--site-text-3);
   --app-field-border: #394b69;
   --app-field-border-focus: var(--site-primary);
+  --app-message-border: var(--app-field-border);
   --app-nav-active-bg: #1d355c;
   --app-nav-active-ink: #dceaff;
   --md-sys-color-field-outline: var(--app-field-border);
@@ -7873,6 +7872,151 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
 [data-theme-preview="midnight"] {
   --site-primary: #7aa7ff;
   --site-text: #edf2fa;
+}
+
+:root:has([data-app-theme="light"]),
+[data-theme-preview="light"] {
+  --site-bg: #f0f2f5;
+  --app-panel-bg: #f8f9fb;
+  --app-panel-glow: transparent;
+  --app-panel-rim: var(--site-border);
+  --site-card: #ffffff;
+  --site-card-2: #f3f5f7;
+  --site-card-3: #e7eaef;
+  --site-card-4: #d9dee5;
+  --site-border: #cdd3db;
+  --site-text: #0d1117;
+  --site-text-2: #292f3a;
+  --site-text-3: #495363;
+  --site-primary: #1c56cf;
+  --site-primary-hover: #1343aa;
+  --site-on-primary: #ffffff;
+  --app-field-border: #87919f;
+  --md-sys-color-field-outline-hover: #697589;
+  --app-nav-active-bg: #dae6ff;
+  --app-nav-active-ink: #123c95;
+  --app-message-border: #bfd2f5;
+}
+
+:root:has([data-app-theme="light"]) {
+  /* The shared layout sets the default color scheme inline. */
+  color-scheme: light !important;
+  --tone-blue: var(--site-primary);
+  --tone-green: #086448;
+  --tone-amber: #864400;
+  --tone-salmon: #a93424;
+  --tone-violet: #6742bb;
+  --google-primary-container: #eaf1ff;
+  --google-error: #b3261e;
+  --google-error-container: #ffdad6;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-on-error-container: #74140f;
+  --md-sys-table-divider: #e1e5ea;
+  --md-sys-table-row-hover: var(--site-card-2);
+  --md-sys-menu-hover: var(--site-card-2);
+  --md-sys-menu-pressed: var(--md-sys-state-pressed);
+  --md-sys-menu-elevation: 0 2px 4px rgb(15 23 42 / 0.05), 0 10px 26px rgb(15 23 42 / 0.1);
+  --md-sys-elevation-3: 0 18px 56px rgb(15 23 42 / 0.18);
+  --color-black: #000000;
+  --color-zinc-300: var(--md-sys-color-field-outline-hover);
+  --color-zinc-400: #70819a;
+  --color-zinc-900: var(--site-text);
+  --color-zinc-950: var(--site-text);
+}
+
+:root:has([data-app-theme="light"]) .m3-card {
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.06) !important;
+}
+
+:root:has([data-app-theme="light"]) :is(.app-tab, .app-seg button)[aria-pressed="true"] {
+  color: var(--app-nav-active-ink);
+  font-weight: 600;
+}
+
+:root:has([data-app-theme="light"]) .app-seg button[aria-pressed="true"] {
+  background-color: var(--site-card);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.16);
+}
+
+:root:has([data-app-theme="light"]) .lead-avatar {
+  background-color: var(--app-nav-active-bg) !important;
+}
+
+:root:has([data-app-theme="light"]) .lead-avatar > span {
+  color: var(--app-nav-active-ink) !important;
+}
+
+:root:has([data-app-theme="light"]) :is(.m3-table-grid-header, .m3-table-header, .m3-table thead tr) {
+  background-color: var(--site-card-2);
+  border-bottom-width: 1px;
+}
+
+:root:has([data-app-theme="light"]) input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--site-primary);
+}
+
+:root:has([data-app-theme="light"]) :is(input, textarea, select).border {
+  --app-field-fill: var(--site-card);
+  --google-border: var(--app-field-border);
+}
+
+:root:has([data-app-theme="light"]) .m3-text-field__label {
+  font-weight: 500;
+}
+
+:root:has([data-app-theme="light"]) :is(.m3-text-field__shell, .m3-menu) {
+  background-color: var(--site-card);
+}
+
+:root:has([data-app-theme="light"]) .m3-text-field[data-error="true"] {
+  --app-field-border-focus: var(--md-sys-color-error);
+}
+
+:root:has([data-app-theme="light"]) .m3-text-field:is([data-focused="true"], :focus-within) .m3-text-field__shell {
+  border-color: var(--app-field-border-focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-field-border-focus) 14%, transparent);
+}
+
+:root:has([data-app-theme="light"]) :is(.m3-switch, .bg-zinc-200)[aria-pressed="false"] {
+  background-color: var(--color-zinc-400) !important;
+}
+
+:root:has([data-app-theme="light"]) :is(.m3-switch, .bg-emerald-500)[aria-pressed="true"] {
+  background-color: #148559 !important;
+}
+
+:root:has([data-app-theme="light"]) .m3-switch__thumb {
+  background-color: var(--site-card) !important;
+}
+
+:root:has([data-app-theme="light"]) .recommended-badge {
+  border-color: currentColor !important;
+  color: var(--tone-salmon) !important;
+}
+
+:root:has([data-app-theme="light"]) .new-agent-choice-mobile-dialog a:not(:hover) {
+  background-color: var(--site-card) !important;
+}
+
+:root:has([data-app-theme="light"]) :is(.m3-modal-scrim, .m3-dialog-scrim, .m3-drawer-scrim, .m3-ai-loading-scrim) {
+  background: rgb(15 23 42 / 0.32);
+}
+
+:root:has([data-app-theme="light"]) .m3-ai-loading-scrim--transparent {
+  background: rgb(15 23 42 / 0.16);
+}
+
+:root:has([data-app-theme="light"]) :is(.analysis-chart, .heatmap-tip) {
+  --analysis-chart-grid: var(--md-sys-table-divider);
+  --analysis-chart-tooltip-bg: var(--site-card);
+  --analysis-chart-tooltip-shadow: var(--md-sys-menu-elevation);
+}
+
+:root:has([data-app-theme="light"]) .heatmap-cell {
+  --heatmap-level-1: #b4edc4;
+  --heatmap-level-2: #63cd86;
+  --heatmap-level-3: #279953;
+  --heatmap-level-4: #116334;
 }
 
 :root:has([data-app-theme="graphite"]),
@@ -7931,10 +8075,9 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   --site-primary: #e5bf8f;
 }
 
-/* Build each palette from its canvas, card and accent. Keep the original
-   Midnight values above for accounts without an appearance preference. */
-:root:has([data-app-theme]:not([data-app-theme="midnight"])),
-[data-theme-preview]:not([data-theme-preview="midnight"]) {
+/* Derive the other dark palettes from their canvas, card and accent. */
+:root:has([data-app-theme]:not([data-app-theme="midnight"], [data-app-theme="light"])),
+[data-theme-preview]:not([data-theme-preview="midnight"], [data-theme-preview="light"]) {
   --app-panel-bg: color-mix(in srgb, var(--site-bg) 54%, var(--site-card));
   --app-panel-glow: color-mix(in srgb, var(--site-primary) 7%, transparent);
   --app-panel-rim: color-mix(in srgb, var(--site-primary) 12%, transparent);
@@ -8100,9 +8243,9 @@ body.app-compact:has(.dashboard-shell) .m3-text-field--textarea .m3-text-field__
   color: var(--site-text-3);
 }
 
-/* Cursor's fields have no fill; the global `html.dark input` rule paints one. */
+/* Keep borderless inputs transparent inside their field or composer. */
 html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]), textarea, select) {
-  background-color: transparent !important;
+  background-color: var(--app-field-fill, transparent) !important;
 }
 
 /* ── Marketing theme (Calendly-style layout) ───────────────────────────────

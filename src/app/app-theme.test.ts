@@ -1,4 +1,5 @@
 import { beforeEach, expect, mock, test } from "bun:test";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { APP_THEMES, DEFAULT_APP_THEME, type AppTheme } from "@/lib/app-theme";
 
@@ -31,12 +32,24 @@ mock.module("@/lib/server/firebase", () => ({
 }));
 
 const { saveAppThemeAction } = await import("./actions");
+const { AppThemeShell } = await import("./(app)/app-theme-shell");
+const { default: ThemePicker } = await import("./(app)/settings/theme-picker");
+const { ToastProvider } = await import("./toast");
 const { default: LinkedInConnectPage } = await import("./connect/linkedin/page");
 
 beforeEach(() => {
   userId = "member";
   savedTheme = undefined;
   writes.length = 0;
+});
+
+test("Light is an opt-in Appearance choice and renders selected for returning users", () => {
+  expect(DEFAULT_APP_THEME).toBe("midnight");
+  const props = { initialTheme: "light", children: createElement(ThemePicker) } as const;
+  const html = renderToStaticMarkup(createElement(ToastProvider, null, createElement(AppThemeShell, props)));
+  expect(html).toContain('data-app-theme="light"');
+  expect(html).toContain('data-theme-preview="light"');
+  expect(html).toMatch(/<input (?=[^>]*value="light")[^>]*checked=""/);
 });
 
 test("every theme, including the default, saves to the person's own account without changing workspace settings", async () => {
@@ -52,7 +65,7 @@ test("every theme, including the default, saves to the person's own account with
 });
 
 test("an unknown theme or an expired session leaves the saved preference alone", async () => {
-  expect(await saveAppThemeAction("light" as AppTheme)).toHaveProperty("actionError");
+  expect(await saveAppThemeAction("retired-theme" as AppTheme)).toHaveProperty("actionError");
   userId = null;
   expect(await saveAppThemeAction(DEFAULT_APP_THEME)).toHaveProperty("actionError");
   expect(writes).toHaveLength(0);
