@@ -339,6 +339,7 @@ export async function loadScheduledActionData(
 
   return {
     actions: outreach.sort((a, b) => a.at.localeCompare(b.at)),
+    conversationFacts,
     leads,
     enrollments,
     campaigns,

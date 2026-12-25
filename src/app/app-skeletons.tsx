@@ -894,166 +894,70 @@ export function AgentSetupPageSkeleton({
   );
 }
 
-// Matches the agent page's queue (ActionsDashboard): the 4 stat cards, the
-// "Next actions" toolbar, the action list and the details panel.
-export function AgentActionsSkeleton() {
+export function AgentActionsSkeleton({ tab }: { tab: "actions" | "results" | "setup" }) {
   return (
-    <div className="app-x flex min-h-0 flex-1 flex-col gap-4 overflow-hidden" role="status" aria-label="Loading actions">
-      <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((cell) => (
-          <div key={cell} className="m3-card m3-card-outlined p-4">
-            <Skeleton className="h-3 w-20" />
-            <Skeleton className="mt-2 h-8 w-12" />
-          </div>
-        ))}
-      </div>
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <Skeleton className="h-5 w-28" />
-        <Skeleton className="h-8 w-36" />
-      </div>
-      <div className="grid min-h-0 flex-1 grid-rows-1 gap-4 overflow-hidden md:grid-rows-2 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1">
-        <div className="m3-card m3-card-elevated m3-card-lg flex min-h-0 flex-col overflow-hidden">
-          <Skeleton className="mx-4 mb-2 mt-4 h-3 w-16" />
-          {[0, 1, 2, 3, 4].map((row) => (
-            <div key={row} className="flex items-center gap-3 px-4 py-4">
-              <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
-              <div className="min-w-0 flex-1">
-                <Skeleton className="h-3.5 w-36 max-w-full" />
-                <Skeleton className="mt-2 h-3 w-52 max-w-full" />
-                <Skeleton className="mt-2 h-3 w-44 max-w-full" />
-              </div>
-              <Skeleton className="h-3 w-14 shrink-0" />
-            </div>
-          ))}
+    <div role="status" aria-label={`Loading ${tab}`}>
+      <Skeleton className="mb-3 h-6 w-36" />
+      {[0, 1, 2, 3, 4, 5].map((row) => (
+        <div key={row} className="flex h-[50px] items-center gap-3 border-t border-[var(--md-sys-color-outline-variant)]">
+          {tab === "actions" && row < 4 && <Skeleton className="size-[30px] shrink-0 rounded-full" />}
+          <Skeleton className="h-4 w-2/5" />
+          <Skeleton className="ml-auto h-3.5 w-1/5" />
         </div>
-        <div className="m3-card m3-card-elevated m3-card-lg hidden min-h-0 p-5 md:block">
-          <div className="flex items-center gap-3">
-            <Skeleton className="h-11 w-11 shrink-0 rounded-full" />
-            <div className="min-w-0 flex-1">
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="mt-2 h-3 w-40 max-w-full" />
-            </div>
-          </div>
-          <Skeleton className="mt-6 h-3 w-16" />
-          <Skeleton className="mt-3 h-1 w-full" />
-          <Skeleton className="mt-5 h-3 w-48 max-w-full" />
-          <Skeleton className="mt-3 h-3 w-40 max-w-full" />
-          <Skeleton className="mt-6 h-16 w-full" />
-          <Skeleton className="mt-3 h-9 w-full" />
-        </div>
-      </div>
+      ))}
     </div>
   );
 }
 
-// The agent page's Overview tab: status, the coming-up tiles, results, and the
-// lead finding and outreach panels.
 export function AgentOverviewSkeleton() {
   return (
-    <div className="app-x flex flex-col gap-4" role="status" aria-label="Loading agent">
-      <div className="m3-card m3-card-outlined px-5 py-4">
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="mt-2 h-3.5 w-96 max-w-full" />
+    <div className="grid min-h-full border-t border-[var(--md-sys-color-outline-variant)] md:grid-cols-[43%_1fr]" role="status" aria-label="Loading agent">
+      <div className="grid grid-cols-2 content-center justify-items-center gap-3 bg-black/5 p-5 md:grid-cols-1 md:gap-6">
+        {[0, 1, 2, 3].map((step) => <Skeleton key={step} className="h-16 w-full max-w-[246px] rounded-xl" />)}
       </div>
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((cell) => (
-          <div key={cell} className="m3-card m3-card-outlined p-4">
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="mt-2.5 h-5 w-32" />
-            <Skeleton className="mt-2 h-3 w-40 max-w-full" />
-          </div>
-        ))}
-      </div>
-      <div className="m3-card m3-card-outlined px-5 py-4 sm:px-6 sm:py-5">
-        <Skeleton className="h-5 w-20" />
-        <div className="mt-5 grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-5">
-          {[0, 1, 2, 3, 4].map((cell) => (
-            <div key={cell}>
-              <Skeleton className="h-3 w-20" />
-              <Skeleton className="mt-2 h-8 w-12" />
-              <Skeleton className="mt-2 h-1.5 w-full" />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        {[0, 1].map((panel) => (
-          <div key={panel} className="m3-card m3-card-outlined px-5 py-4 sm:px-6 sm:py-5">
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="mt-5 h-3 w-24" />
-            <Skeleton className="mt-2 h-3.5 w-full" />
-            <Skeleton className="mt-2 h-3.5 w-4/5" />
-            <Skeleton className="mt-5 h-3 w-24" />
-            <Skeleton className="mt-2 h-6 w-3/4" />
-          </div>
-        ))}
+      <div className="flex flex-col justify-center gap-4 p-6 md:p-8">
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="mt-3 h-9 w-44" />
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <Skeleton className="h-3 w-40" />
       </div>
     </div>
   );
 }
 
-// The agent page's Leads tab: one card listing the agent's leads.
 export function AgentLeadsSkeleton() {
   return (
-    <div className="app-x" role="status" aria-label="Loading leads">
-      <div className="m3-card m3-card-outlined overflow-hidden">
-        <div className="px-5 py-3.5">
-          <Skeleton className="h-4 w-28" />
-        </div>
-        {[0, 1, 2, 3, 4, 5].map((row) => (
-          <div key={row} className="flex items-center gap-3 px-5 py-3">
-            <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
-            <div className="min-w-0 flex-1">
-              <Skeleton className="h-3.5 w-36 max-w-full" />
-              <Skeleton className="mt-2 h-3 w-60 max-w-full" />
-            </div>
-            <Skeleton className="h-5 w-20 shrink-0" />
+    <div role="status" aria-label="Loading leads">
+      <Skeleton className="mb-3 h-6 w-28" />
+      {[0, 1, 2, 3, 4, 5].map((row) => (
+        <div key={row} className="flex items-center gap-3 border-t border-[var(--md-sys-color-outline-variant)] py-3">
+          <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1">
+            <Skeleton className="h-3.5 w-36 max-w-full" />
+            <Skeleton className="mt-2 h-3 w-60 max-w-full" />
           </div>
-        ))}
-      </div>
+          <Skeleton className="h-5 w-20 shrink-0" />
+        </div>
+      ))}
     </div>
   );
 }
 
-// Route loading state for /agents/[id]: the page header and tabs, then the
-// Overview tab it opens on.
 export function AgentPageSkeleton() {
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden md:mr-0.5 md:pb-3">
-      <div className="app-x shrink-0 pt-5 md:pt-6">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <Skeleton className="h-6 w-64 max-w-full" />
-              <Skeleton className="h-5 w-16 rounded-full" />
-            </div>
-            <Skeleton className="mt-2 h-[17px] w-48 max-w-full" />
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Link href="/agents" className="m3-btn m3-btn-outlined h-8 px-2.5 text-xs">
-              Back
-            </Link>
-            <span className="m3-btn m3-btn-filled h-8 px-2.5 text-xs">Edit</span>
-          </div>
+    <div className="flex h-full min-w-0 flex-col overflow-hidden">
+      <div className="shrink-0 px-4 pt-5 md:px-8">
+        <div className="flex items-center gap-3">
+          <Skeleton className="h-6 w-64 max-w-[53%]" />
+          <Skeleton className="h-4 w-14 rounded-full" />
+          <Skeleton className="ml-auto h-8 w-20" />
         </div>
-        <nav aria-hidden="true" className="mt-5 flex gap-6 border-b border-[var(--md-sys-color-outline-variant)]">
-          {["Overview", "Actions", "Leads"].map((label, index) => (
-            <span
-              key={label}
-              className={`-mb-px border-b-2 pb-2.5 text-sm font-medium ${
-                index === 0
-                  ? "border-[var(--md-sys-color-on-surface)] text-[var(--md-sys-color-on-surface)]"
-                  : "border-transparent text-[var(--md-sys-color-on-surface-variant)]"
-              }`}
-            >
-              {label}
-            </span>
-          ))}
-        </nav>
+        <div className="flex gap-5 py-5" aria-hidden="true">
+          {[0, 1, 2, 3].map((index) => <Skeleton key={index} className="h-4 w-14" />)}
+        </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-hidden pt-5">
-        <AgentOverviewSkeleton />
-      </div>
+      <div className="min-h-0 flex-1"><AgentOverviewSkeleton /></div>
     </div>
   );
 }

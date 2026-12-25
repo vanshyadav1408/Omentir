@@ -6,22 +6,22 @@ import { createPageMetadata } from "@/app/seo";
 import {
   getAgent,
   listAgentLeads,
-  listCampaignEnrollmentPreviews,
+  listCampaigns,
+  listEnrollmentsForLeads,
   listLinkedInAccounts,
 } from "@/lib/server/data";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { loadAgentStatusFacts, sendingAccount } from "@/lib/server/agent-status";
-import { listScheduledActions, loadScheduledActionData } from "@/lib/server/scheduled-actions";
+import { getAutomationSafetyMode, isWorkspaceAutomationPaused } from "@/lib/server/automation-safety";
+import { loadScheduledActionData, type ScheduledAction } from "@/lib/server/scheduled-actions";
 import { enrollmentsBeforeTakeover } from "@/lib/server/takeover-counts";
 import type { Agent, Campaign, CampaignEnrollmentPreview, CampaignStep, Lead, Workspace } from "@/lib/server/types";
 import {
   agentModeLabel,
   describeAgentStatus,
   formatStatusTime,
-  type AgentSendKind,
   type AgentStatusFacts,
-  type AgentStatusLine,
 } from "@/lib/agent-status";
 import {
   STAGE_ACCEPTED,
@@ -31,16 +31,19 @@ import {
   enrollmentProgressStage,
   leadStage,
 } from "@/lib/outreach-stage";
-import { formatZonedDate } from "@/lib/time-zone";
+import { formatZonedDate, resolveTimeZone } from "@/lib/time-zone";
 import { agentSignalTriggers, INTENT_SIGNAL_LABELS } from "@/lib/intent-signals";
 import { buildAbResults, type AbResults } from "@/lib/ab-test-stats";
 import { nextQueuedAction, sendKind } from "@/lib/agent-next-send";
 import { stepHasVariant } from "@/lib/server/outreach-rules";
-import { campaignSenderIds, rotatesSenders } from "@/lib/sender-rotation";
+import { campaignSenderIds, enrollmentSenderId, rotatesSenders } from "@/lib/sender-rotation";
 import { AgentActionsSkeleton, AgentLeadsSkeleton, AgentOverviewSkeleton } from "@/app/app-skeletons";
 import { LeadAvatar } from "@/app/lead-avatar";
 import ActivityDashboard from "../../actions/activity-dashboard";
-import { AgentStatusPill } from "../agent-status-pill";
+import { AgentIcon } from "./agent-icon";
+import { ReplyRow, Workflow, type WorkflowStep } from "./workflow";
+import { actionTime, invitesToday } from "./schedule";
+import styles from "./agent.module.css";
 import { AgentStartedToast } from "../agent-started-toast";
 
 export const metadata = createPageMetadata({
@@ -57,33 +60,15 @@ const TABS = [
   { id: "overview", label: "Overview" },
   { id: "actions", label: "Actions" },
   { id: "leads", label: "Leads" },
+  { id: "results", label: "Results" },
 ] as const;
-type Tab = (typeof TABS)[number]["id"];
+type Tab = (typeof TABS)[number]["id"] | "setup";
 
 const DAY_MS = 86_400_000;
 const LEADS_SHOWN = 100;
-
-const STATUS_DOT: Record<AgentStatusLine["tone"], string> = {
-  active: "bg-emerald-500",
-  waiting: "bg-amber-500",
-  paused: "bg-zinc-400",
-  stopped: "bg-red-500",
-};
-
-const STATUS_LABEL: Record<AgentStatusLine["tone"], string> = {
-  active: "text-emerald-700",
-  waiting: "text-amber-700",
-  paused: "text-zinc-800",
-  stopped: "text-red-700",
-};
+const STATUS = { active: "Active", running: "Searching", paused: "Paused", error: "Search failed", stopped: "Stopped" };
 
 const STAGE_LABEL = ["Not contacted", "Invited", "Accepted", "Messaged", "Replied"];
-
-const SEND_NOUN: Record<AgentSendKind, string> = {
-  invite: "Connection request",
-  message: "Message",
-  reply: "Reply",
-};
 
 const SEND_WINDOW_LABEL: Record<NonNullable<Campaign["sendWindow"]>, string> = {
   always: "Any time of day",
@@ -98,9 +83,6 @@ const REPLY_HANDLING_LABEL: Record<NonNullable<Campaign["replyHandling"]>, strin
   ai_until_booked: "AI replies until a meeting is booked",
 };
 
-// Tile count to columns on wide screens, so a fifth tile never wraps alone.
-const UPCOMING_COLUMNS = ["", "", "xl:grid-cols-2", "xl:grid-cols-3", "xl:grid-cols-4", "xl:grid-cols-5"];
-
 const CAMPAIGN_STATUS_LABEL: Record<Campaign["status"], string> = {
   active: "Running",
   paused: "Paused",
@@ -109,10 +91,10 @@ const CAMPAIGN_STATUS_LABEL: Record<Campaign["status"], string> = {
 
 export default async function AgentPage(props: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; replied?: string; section?: string }>;
 }) {
-  const [{ id }, { tab: tabParam }] = await Promise.all([props.params, props.searchParams]);
-  const tab: Tab = TABS.some((item) => item.id === tabParam) ? (tabParam as Tab) : "overview";
+  const [{ id }, { tab: query, replied, section }] = await Promise.all([props.params, props.searchParams]);
+  const tab: Tab = query === "setup" ? "setup" : TABS.find((item) => item.id === query)?.id ?? "overview";
   const { userId } = await auth();
   if (!userId) {
     await auth.protect();
@@ -123,270 +105,422 @@ export default async function AgentPage(props: {
   const agent = await getAgent(workspace.id, id);
   if (!agent) return notFound();
 
-  // The header needs only the agent doc, so it paints right away; each tab
-  // streams in behind its own skeleton and reads only what it shows.
+  const path = `/agents/${agent.id}`;
+  const panel = tab === "overview" || tab === "actions"
+    ? { tab, live: readStatus(workspace, agent) }
+    : { tab, details: readSender(workspace, agent) };
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden md:mr-0.5 md:pb-3">
+    <div className={styles.page}>
       <AgentStartedToast />
-      <header className="app-x shrink-0 pt-5 md:pt-6">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <h1 className="min-w-0 break-words text-2xl font-semibold leading-none tracking-tight text-[var(--md-sys-color-on-surface)]">
-                {agent.name || agent.targetGroupName || "Agent"}
-              </h1>
-              <AgentStatusPill status={agent.status} />
-            </div>
-            <p className="mt-2 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-              {agentModeLabel(agent)} · Created {formatZonedDate(agent.createdAt, workspace.timezone, { month: "short", day: "numeric", year: "numeric" })}
-            </p>
+      <header className={styles.header}>
+        <div className={styles.bar}>
+          <div className={styles.identity}>
+            <h1 title={agent.name || agent.targetGroupName}>{agent.name || agent.targetGroupName || "Agent"}</h1>
+            <Suspense fallback={null}>
+              <AgentBadge agent={agent} workspace={workspace} status={panel.live ?? panel.details} />
+            </Suspense>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Link href="/agents" className="m3-btn m3-btn-outlined h-8 px-2.5 text-xs">
-              Back
-            </Link>
-            <Link href={`/agents/new?id=${agent.id}`} className="m3-btn m3-btn-filled h-8 px-2.5 text-xs">
-              Edit
-            </Link>
-          </div>
+          <Link href={`${path}?tab=setup`} className={styles.setup} aria-current={tab === "setup" ? "page" : undefined}>
+            <AgentIcon name="setup" /> Setup
+          </Link>
         </div>
-        <nav aria-label="Agent sections" className="mt-5 flex gap-6 border-b border-[var(--md-sys-color-outline-variant)]">
-          {TABS.map((item) => {
-            const active = item.id === tab;
-            return (
-              <Link
-                key={item.id}
-                href={item.id === "overview" ? `/agents/${agent.id}` : `/agents/${agent.id}?tab=${item.id}`}
-                aria-current={active ? "page" : undefined}
-                className={`-mb-px border-b-2 pb-2.5 text-sm font-medium transition-colors ${
-                  active
-                    ? "border-[var(--md-sys-color-on-surface)] text-[var(--md-sys-color-on-surface)]"
-                    : "border-transparent text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]"
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
+        <nav aria-label="Agent sections" className={styles.tabs}>
+          {TABS.map(({ id, label }) => (
+            <Link key={id} href={id === "overview" ? path : `${path}?tab=${id}`} aria-current={id === tab ? "page" : undefined}>
+              {label}
+            </Link>
+          ))}
         </nav>
       </header>
-
-      {tab === "actions" ? (
-        // The queue sizes itself to the space left, with its own scrolling
-        // list and detail panel, as on the Actions page.
-        <div className="flex min-h-0 flex-1 flex-col pt-4">
-          <Suspense fallback={<AgentActionsSkeleton />}>
-            <AgentQueue workspaceId={workspace.id} agentId={agent.id} timezone={workspace.timezone} />
+      <div key={tab} className={styles.scroll}>
+        <div className={tab === "overview" ? styles.overview : styles.column}>
+          {tab !== "overview" && (
+            <Link href={path} className={styles.back}><AgentIcon name="back" /> Overview</Link>
+          )}
+          <Suspense fallback={tab === "overview" ? <AgentOverviewSkeleton /> : tab === "leads" ? <AgentLeadsSkeleton /> : <AgentActionsSkeleton tab={tab} />}>
+            {panel.live ? (
+              <AgentSchedule agent={agent} workspace={workspace} tab={panel.tab} live={panel.live} />
+            ) : (
+              <AgentDetails agent={agent} workspace={workspace} tab={panel.tab} sender={panel.details} repliedOnly={replied === "1"} section={section} />
+            )}
           </Suspense>
         </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto pb-6 pt-5">
-          {tab === "leads" ? (
-            <Suspense fallback={<AgentLeadsSkeleton />}>
-              <AgentLeads agent={agent} workspaceId={workspace.id} timezone={workspace.timezone} />
-            </Suspense>
-          ) : (
-            <Suspense fallback={<AgentOverviewSkeleton />}>
-              <AgentOverview agent={agent} workspace={workspace} />
-            </Suspense>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-async function AgentOverview({
-  agent,
-  workspace,
-}: {
-  agent: Agent;
-  workspace: Workspace;
-}) {
-  const { timezone } = workspace;
-  const subscriptionActive = hasActiveSubscription(workspace);
-  const accountsRead = listLinkedInAccounts(workspace);
-  const [statusFacts, accounts, data] = await Promise.all([
-    loadAgentStatusFacts(workspace, agent, accountsRead),
-    accountsRead,
-    loadScheduledActionData(workspace.id, { agentId: agent.id }),
-  ]);
-  const { leads, campaigns, actions: queue } = data;
-  const agentEnrollments = await enrollmentsBeforeTakeover(workspace.id, data.enrollments);
-  const nowMs = new Date().getTime();
-  const formatAt = (iso: string) => formatStatusTime(iso, timezone, nowMs);
-
-  // The status facts read the campaign on the agent's group, but the agent's
-  // leads can sit in another campaign. Its own queue (the Actions tab) is what
-  // will actually send, so next send and the waiting count come from there.
-  const groupFacts = statusFacts[agent.id];
-  const nextAction = nextQueuedAction(queue, Boolean(groupFacts?.inviteLimitUntil));
-  const waiting = queue.filter((action) => action.awaitingConnection).length;
-  const facts: AgentStatusFacts | undefined = groupFacts && {
-    ...groupFacts,
-    nextSend: nextAction && { kind: sendKind(nextAction), at: nextAction.at },
-    awaitingAcceptance: waiting,
-  };
-  const status = facts ? describeAgentStatus(facts, { subscriptionActive, nowMs, formatAt }) : null;
-
-  const campaign = contactingCampaign(agent, campaigns, agentEnrollments);
-  const accountId = campaign?.linkedInAccountId ?? agent.linkedInAccountId;
-  const account = await sendingAccount(workspace.id, accounts, accountId);
-  // Rotating campaigns send from several accounts; name them all.
-  const senderNames = campaign && rotatesSenders(campaign)
-    ? campaignSenderIds(campaign)
-        .map((id) => accounts.find((item) => item.id === id)?.displayName)
-        .filter(Boolean)
-        .join(", ")
-    : "";
-
-  const stageOf = leadStages(agent, agentEnrollments);
-  const stages = leads.map(stageOf);
-  const atLeast = (stage: number) => stages.filter((value) => value >= stage).length;
-  const contacted = atLeast(STAGE_CONTACTED);
-  const accepted = atLeast(STAGE_ACCEPTED);
-  const messaged = atLeast(STAGE_MESSAGED);
-  const replied = atLeast(STAGE_REPLIED);
-  const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
-  const foundThisWeek = leads.filter((lead) => nowMs - Date.parse(lead.createdAt) < 7 * DAY_MS).length;
-
-  const findsLeads = agent.mode !== "outreach";
-  const sends = !agent.leadsOnly;
-  const results = [
-    { label: "Leads found", value: leads.length, note: `${foundThisWeek} this week` },
-    ...(sends
-      ? [
-          { label: "Contacted", value: contacted, note: `${percent(contacted, leads.length)}% of leads` },
-          { label: "Accepted", value: accepted, note: `${percent(accepted, contacted)}% accepted` },
-          { label: "Messaged", value: messaged, note: `${percent(messaged, leads.length)}% of leads` },
-          // Only messaged leads can reply, so they are the reply-rate denominator.
-          { label: "Replied", value: replied, note: `${percent(replied, messaged)}% replied` },
-        ]
-      : []),
-  ];
-
-  // The queue leaves out what is held, so an empty one says nothing about it.
-  const held = workspace.settings.outreachPaused
-    ? "Outreach is off in Settings"
-    : agent.status === "paused"
-      ? "Turn the agent on to send again"
-      : "";
-  const upcoming: { label: string; value: string; detail: string; warn?: boolean }[] = [];
-  if (findsLeads) upcoming.push({ label: "Next lead search", ...nextSearch(agent, timezone, formatAt) });
-  if (sends && held) {
-    upcoming.push({ label: "Next send", value: "Paused", detail: held });
-  } else if (sends) {
-    upcoming.push(
-      nextAction
-        ? {
-            label: "Next send",
-            value: capitalize(formatAt(nextAction.at)),
-            detail: `${SEND_NOUN[sendKind(nextAction)]} to ${nextAction.lead?.name || "a lead"}`,
-          }
-        : {
-            label: "Next send",
-            value: "Nothing queued",
-            detail: facts?.inviteLimitUntil ? "Invites wait for the LinkedIn limit to end" : "No invite or message is waiting to go out",
-          },
-      {
-        label: "Waiting on acceptance",
-        value: `${waiting} ${waiting === 1 ? "invite" : "invites"}`,
-        detail: waiting ? "Follow-ups go out once they accept" : "No open invites",
-      },
-    );
-  }
-  if (findsLeads) {
-    upcoming.push({
-      label: "Last lead search",
-      value: agent.lastRunAt ? capitalize(formatAt(agent.lastRunAt)) : "Not run yet",
-      detail: `${foundThisWeek} ${foundThisWeek === 1 ? "lead" : "leads"} found this week`,
-    });
-  }
-  if (sends && !held && facts?.inviteLimitUntil) {
-    upcoming.push({
-      label: "LinkedIn invite limit",
-      value: `Until ${formatAt(facts.inviteLimitUntil)}`,
-      detail: "Messages still go out, invites wait",
-      warn: true,
-    });
-  }
-
-  return (
-    <div className="app-x flex flex-col gap-4">
-      {status ? (
-        <section className="m3-card m3-card-outlined flex items-start gap-3 px-5 py-4">
-          <span className={`mt-2 h-2.5 w-2.5 shrink-0 rounded-full ${STATUS_DOT[status.tone]}`} aria-hidden="true" />
-          <div className="min-w-0">
-            <p className={`text-base font-semibold ${STATUS_LABEL[status.tone]}`}>{status.label}</p>
-            <p className="mt-0.5 text-sm leading-relaxed text-[var(--md-sys-color-on-surface)]">{status.text}</p>
-          </div>
-        </section>
-      ) : null}
-
-      <section aria-label="Coming up" className={`grid grid-cols-2 gap-3 ${UPCOMING_COLUMNS[upcoming.length]}`}>
-        {upcoming.map((item) => (
-          <div key={item.label} className="m3-card m3-card-outlined p-4">
-            <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">{item.label}</p>
-            <p className={`mt-1.5 text-lg font-semibold leading-snug ${item.warn ? "text-amber-700" : "text-[var(--md-sys-color-on-surface)]"}`}>
-              {item.value}
-            </p>
-            <p className="mt-1 text-xs text-[var(--md-sys-color-on-surface-variant)]">{item.detail}</p>
-          </div>
-        ))}
-      </section>
-
-      <Panel title="Results">
-        <div className={`grid grid-cols-2 gap-x-6 gap-y-5 ${sends ? "sm:grid-cols-3 lg:grid-cols-5" : ""}`}>
-          {results.map((item) => (
-            <div key={item.label} className="min-w-0">
-              <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">{item.label}</p>
-              <p className="stat-value mt-1 text-[var(--md-sys-color-on-surface)]">{item.value}</p>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--md-sys-color-surface-container-high)]">
-                <div
-                  className="h-full rounded-full bg-[var(--md-sys-color-primary)]"
-                  style={{ width: `${percent(item.value, leads.length)}%` }}
-                />
-              </div>
-              <p className="mt-1.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">{item.note}</p>
-            </div>
-          ))}
-        </div>
-      </Panel>
-
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Panel title="How it finds leads">
-          <LeadFinding agent={agent} timezone={timezone} />
-        </Panel>
-        <Panel title="How it reaches out">
-          <Outreach
-            agent={agent}
-            campaign={campaign}
-            accountName={senderNames || account?.displayName}
-            abResults={
-              campaign?.steps.some((step) => step.type === "message" && stepHasVariant(step))
-                ? buildAbResults(
-                    agentEnrollments,
-                    campaign.id,
-                    new Set(leads.filter((lead) => stageOf(lead) >= STAGE_REPLIED).map((lead) => lead.id)),
-                  )
-                : undefined
-            }
-          />
-        </Panel>
       </div>
     </div>
   );
 }
 
-function LeadFinding({ agent, timezone }: { agent: Agent; timezone?: string }) {
-  if (agent.mode === "outreach") {
+type AgentProps = { agent: Agent; workspace: Workspace };
+
+async function readStatus(workspace: Workspace, agent: Agent) {
+  const accountsRead = listLinkedInAccounts(workspace);
+  const statuses = await loadAgentStatusFacts(workspace, agent, accountsRead);
+  return { facts: statuses[agent.id], accounts: await accountsRead };
+}
+
+// The other tabs only need the sender and pause state, without reading the send queue.
+async function readSender(workspace: Workspace, agent: Agent) {
+  const [accounts, campaigns] = await Promise.all([listLinkedInAccounts(workspace), listCampaigns(workspace.id)]);
+  const campaign = contactingCampaign(agent, campaigns, []);
+  const senderId = campaign ? campaign.linkedInAccountId : agent.linkedInAccountId;
+  const account = await sendingAccount(workspace.id, accounts, senderId);
+  const facts = {
+    accountConnected: Boolean(account),
+    automationPaused: isWorkspaceAutomationPaused(getAutomationSafetyMode(), workspace.id),
+  };
+  return { accounts, campaigns, senderId, account, facts };
+}
+
+async function AgentBadge({ agent, workspace, status: statusRead }: AgentProps & {
+  status: Promise<{ facts: Pick<AgentStatusFacts, "accountConnected" | "automationPaused"> }>;
+}) {
+  const { facts } = await statusRead;
+  const status = !hasActiveSubscription(workspace) || !facts.accountConnected ? "stopped"
+    : facts.automationPaused || (agent.mode === "outreach" && workspace.settings.outreachPaused) ? "paused"
+    : agent.status;
+  return <span className={styles.status} data-status={status}>{STATUS[status]}</span>;
+}
+
+async function AgentSchedule({ agent, workspace, tab, live }: AgentProps & {
+  tab: "overview" | "actions";
+  live: ReturnType<typeof readStatus>;
+}) {
+  const { timezone } = workspace;
+  const [{ facts, accounts }, data] = await Promise.all([
+    live,
+    loadScheduledActionData(workspace.id, { agentId: agent.id }, Promise.resolve(workspace.settings)),
+  ]);
+  const { actions, leads, campaigns, conversationFacts } = data;
+  const now = new Date().getTime();
+  const subscribed = hasActiveSubscription(workspace);
+  const stopped = !subscribed || facts.automationPaused || agent.status === "paused" || !facts.accountConnected;
+  const paused = stopped || facts.outreachOff;
+  const search = agent.mode !== "outreach";
+  const sends = !agent.leadsOnly;
+  const limited = Boolean(facts.inviteLimitUntil);
+  const next = paused ? undefined : nextQueuedAction(actions, limited);
+  const limitedInvite = !paused && limited && !next ? nextQueuedAction(actions, false) : undefined;
+  const waiting = actions.filter((action) => action.awaitingConnection).length;
+  // An agent can share a lead group. Only its own queue describes its next send.
+  const ownFacts: AgentStatusFacts = {
+    ...facts,
+    nextSend: next ? { kind: sendKind(next), at: next.at } : limitedInvite && { kind: "invite", at: limitedInvite.at },
+    awaitingAcceptance: waiting,
+  };
+  const formatAt = (iso: string) => formatStatusTime(iso, timezone, now);
+  const status = describeAgentStatus(ownFacts, { subscriptionActive: subscribed, nowMs: now, formatAt });
+  const showStatus = status.tone !== "active" || agent.status === "error" || Boolean(agent.searchProblem) || limited;
+  const notice = (
+    <>
+      {showStatus && <p className={styles.notice} data-tone={status.tone}>{status.text}</p>}
+      {sends && !paused && facts.inviteLimitUntil && !next && !limitedInvite && (
+        <p className={styles.notice}>LinkedIn paused invites until {formatAt(facts.inviteLimitUntil)}.</p>
+      )}
+    </>
+  );
+  const searchAt = search && !stopped ? (agent.status === "running" ? "running" : agent.nextRunAt) : undefined;
+  const path = `/agents/${agent.id}`;
+  const actionsHref = `${path}?tab=actions`;
+  const setupHref = `${path}?tab=setup`;
+  if (tab === "actions") {
     return (
-      <p className="text-sm leading-relaxed text-[var(--md-sys-color-on-surface)]">
-        This agent doesn&apos;t search. It contacts the leads already in {agent.targetGroupName || "its group"}.
-      </p>
+      <>
+        {notice}
+        <ActivityDashboard
+          items={actions.map((action) => {
+            if (!paused && !(limited && action.kind === "connection")) return action;
+            return {
+              ...action,
+              held: true,
+              canRunNow: false,
+              timeline: action.timeline.map((step) => step.status === "completed" ? step : { ...step, at: undefined, estimated: undefined }),
+            };
+          })}
+          serverNow={now}
+          timezone={timezone}
+          setupHref={setupHref}
+          searchAt={searchAt}
+          paused={paused}
+          invitesSent={sends ? invitesToday(data.enrollments, timezone, now) : undefined}
+        />
+      </>
     );
   }
 
+  const enrollments = await enrollmentsBeforeTakeover(workspace.id, data.enrollments);
+  const { accepted, messaged, replied, contacted, foundThisWeek, stageOf } = agentStats(agent, leads, enrollments, now);
+  const campaign = contactingCampaign(agent, campaigns, enrollments);
+  const sender = await sendingAccount(workspace.id, accounts, campaign?.linkedInAccountId ?? agent.linkedInAccountId);
+  const senderName = campaign && rotatesSenders(campaign)
+    ? campaignSenderIds(campaign).map((id) => accounts.find((item) => item.id === id)?.displayName).filter(Boolean).join(", ")
+    : sender?.displayName;
+  const message = !paused ? actions.find((item) => !item.awaitingConnection && item.kind === "message") : undefined;
+  const enrollment = message && enrollments.find((item) => item.id === message.id);
+  const messageCampaign = enrollment && campaigns.find((item) => item.id === enrollment.campaignId);
+  const messageSender = messageCampaign && enrollment && enrollmentSenderId(messageCampaign, enrollment);
+  const from = messageSender ? accounts.find((account) => account.id === messageSender)?.displayName : sender?.displayName;
+  const steps: WorkflowStep[] = [];
+  if (search) {
+    steps.push({
+      id: "search",
+      label: "Find leads",
+      count: `${leads.length} found`,
+      panel: (
+        <>
+          <p className={styles.eyebrow}>Lead search</p>
+          <h2>{foundThisWeek} new {foundThisWeek === 1 ? "lead" : "leads"} in 7 days</h2>
+          {agent.prompt?.trim() && <p className={styles.prompt}>{agent.prompt.trim()}</p>}
+          <Facts>
+            {agentSignalTriggers(agent).length > 0 && <Fact label="Signals">{agentSignalTriggers(agent).map((trigger) => INTENT_SIGNAL_LABELS[trigger]).join(", ")}</Fact>}
+            <Fact label="Last search">{agent.lastRunAt ? capitalize(formatAt(agent.lastRunAt)) : "Not run yet"}</Fact>
+            <Fact label="Next search">{stopped ? "Paused" : searchAt === "running" ? "Searching now" : searchAt ? actionTime(searchAt, timezone, now) : "Not scheduled"}</Fact>
+          </Facts>
+          <More href={`${path}?tab=leads`}>See leads</More>
+        </>
+      ),
+    });
+  }
+  if (sends) {
+    steps.push({
+      id: "connect",
+      label: "Connect",
+      count: `${accepted} accepted`,
+      panel: (
+        <>
+          <p className={styles.eyebrow}>Connections</p>
+          <h2>{accepted} {accepted === 1 ? "person" : "people"} accepted</h2>
+          <Facts>
+            <Fact label="People contacted">{contacted}</Fact>
+            {contacted > 0 && <Fact label="Acceptance rate">{percent(accepted, contacted)}</Fact>}
+            {!paused && <Fact label="Waiting for acceptance">{waiting}</Fact>}
+            {senderName && <Fact label="Sender">{senderName}</Fact>}
+            {!stopped && next?.kind === "connection" && <Fact label="Next invite">{next.lead?.name} · {actionTime(next.at, timezone, now)}</Fact>}
+          </Facts>
+          <More href={actionsHref}>See upcoming actions</More>
+          <More href={`${setupHref}&section=sequence`}>View sequence</More>
+        </>
+      ),
+    }, {
+      id: "message",
+      label: "Message",
+      count: `${messaged} messaged`,
+      panel: (
+        <>
+          {message ? (
+            <NextMessage action={message} sender={from} time={actionTime(message.at, timezone, now)} />
+          ) : (
+            <>
+              <p className={styles.eyebrow}>Next message</p>
+              <h2>{paused || campaign?.status === "paused" ? "Outreach paused" : waiting ? "Waiting for acceptance" : "No messages scheduled"}</h2>
+            </>
+          )}
+          <More href={actionsHref}>See upcoming actions</More>
+        </>
+      ),
+    }, {
+      id: "replies",
+      label: "Replies",
+      count: `${replied} ${replied === 1 ? "person" : "people"}`,
+      panel: (
+        <>
+          <p className={styles.eyebrow}>Replies</p>
+          <h2>{replied ? `${replied} ${replied === 1 ? "person" : "people"} replied` : "No replies yet"}</h2>
+          {replied > 0 && (
+            <>
+              <ul className={styles.people}>
+                {leads.filter((lead) => stageOf(lead) >= STAGE_REPLIED)
+                  .sort((a, b) => (conversationFacts.get(b.id)?.lastInboundAt ?? "").localeCompare(conversationFacts.get(a.id)?.lastInboundAt ?? ""))
+                  .slice(0, 3).map((lead) => {
+                    const reply = conversationFacts.get(lead.id);
+                    return subscribed ? (
+                      <ReplyRow key={lead.id} leadId={lead.id} timeZone={resolveTimeZone(timezone)}>
+                        <Person lead={lead} detail={reply?.lastInboundBody || lead.company} />
+                        {reply?.lastInboundAt && <small>{capitalize(formatAt(reply.lastInboundAt))}</small>}
+                      </ReplyRow>
+                    ) : <li key={lead.id}><Person lead={lead} detail={lead.company} /></li>;
+                  })}
+              </ul>
+              <More href={`${path}?tab=leads&replied=1`}>See everyone who replied</More>
+              <More href="/messages">Open Messages</More>
+            </>
+          )}
+        </>
+      ),
+    });
+  }
+  const initial = agent.status === "running" && search ? "search"
+    : message && next?.kind === "message" ? "message"
+    : next?.kind === "connection" || waiting ? "connect"
+    : search ? "search" : "connect";
+  return (
+    <>
+      {notice}
+      <Workflow steps={steps} initial={initial} />
+    </>
+  );
+}
+
+function Person({ lead, detail }: { lead: Pick<Lead, "id" | "avatarUrl" | "name">; detail?: string }) {
+  return (
+    <div className={styles.person}>
+      <LeadAvatar name={lead.name} avatarUrl={lead.avatarUrl} leadId={lead.id} className={styles.avatar} initialsClassName="font-medium" />
+      <div>
+        <strong>{lead.name || "Unnamed lead"}</strong>
+        {detail && <small>{detail}</small>}
+      </div>
+    </div>
+  );
+}
+
+function NextMessage({ action, sender, time }: { action: ScheduledAction; sender?: string; time: string }) {
+  const lead = action.lead;
+  const sent = action.timeline.filter((step) => step.kind === "message" && step.status === "completed").length;
+  const step = sent === 0 ? "First message" : sent === 1 ? "First follow-up" : `Follow-up ${sent}`;
+  return (
+    <>
+      <p className={styles.eyebrow}>{action.isReply ? "Next reply" : "Next message"}</p>
+      <div className={styles.when}><AgentIcon name="clock" /> {time}</div>
+      {lead && <Person lead={lead} detail={[lead.title, lead.company].filter(Boolean).join(", ")} />}
+      {action.isReply && <p className={styles.meta}>Their last message</p>}
+      <p className={styles.note}>{action.message}</p>
+      <p className={styles.meta}>{[sender && `From ${sender}`, action.isReply ? "Reply" : step].filter(Boolean).join(" · ")}</p>
+      {action.blockedReason && <p className={styles.notice}>{action.blockedReason}</p>}
+    </>
+  );
+}
+
+function More({ href, children }: { href: string; children: ReactNode }) {
+  return <Link href={href} className={styles.more}>{children} <AgentIcon name="forward" /></Link>;
+}
+
+function agentStats(agent: Agent, leads: Lead[], enrollments: CampaignEnrollmentPreview[], now: number) {
+  const stageOf = leadStages(agent, enrollments);
+  const stages = leads.map(stageOf);
+  const atLeast = (stage: number) => stages.filter((value) => value >= stage).length;
+  return {
+    stageOf,
+    contacted: atLeast(STAGE_CONTACTED),
+    accepted: atLeast(STAGE_ACCEPTED),
+    messaged: atLeast(STAGE_MESSAGED),
+    replied: atLeast(STAGE_REPLIED),
+    foundThisWeek: leads.filter((lead) => now - Date.parse(lead.createdAt) < 7 * DAY_MS).length,
+  };
+}
+
+function percent(part: number, total: number) {
+  return `${Math.round(part / total * 100)}%`;
+}
+
+async function AgentDetails({ agent, workspace, tab, sender, repliedOnly, section }: AgentProps & {
+  tab: "leads" | "results" | "setup";
+  sender: ReturnType<typeof readSender>;
+  repliedOnly: boolean;
+  section?: string;
+}) {
+  const { id: workspaceId, timezone } = workspace;
+  const leadsRead = listAgentLeads(workspaceId, agent.id);
+  const [leads, enrollments, { campaigns, accounts, account, senderId }] = await Promise.all([
+    leadsRead,
+    agent.leadsOnly ? [] : leadsRead
+      .then((rows) => listEnrollmentsForLeads(workspaceId, rows.map((lead) => lead.id)))
+      .then((rows) => enrollmentsBeforeTakeover(workspaceId, rows)),
+    sender,
+  ]);
+  const campaign = contactingCampaign(agent, campaigns, enrollments);
+  const path = `/agents/${agent.id}`;
+  if (tab === "setup") {
+    const setupSenderId = campaign?.linkedInAccountId ?? agent.linkedInAccountId;
+    const setupSender = setupSenderId === senderId ? account : await sendingAccount(workspaceId, accounts, setupSenderId);
+    const senderNames = campaign && rotatesSenders(campaign)
+      ? campaignSenderIds(campaign).map((id) => accounts.find((item) => item.id === id)?.displayName).filter(Boolean).join(", ")
+      : "";
+    return (
+      <>
+        <div className={styles.bar}>
+          <h2>Agent setup</h2>
+          <Link className={styles.setup} href={`/agents/new?id=${agent.id}`}>Edit agent</Link>
+        </div>
+        {agent.prompt?.trim() && agent.mode !== "outreach" && <p className={styles.prompt}>{agent.prompt.trim()}</p>}
+        <Facts>
+          <Fact label="Type">{agentModeLabel(agent)}</Fact>
+          <Fact label="Created">{formatZonedDate(agent.createdAt, timezone)}</Fact>
+          <Fact label="Lead group">{agent.targetGroupName || "No group"}</Fact>
+          {agent.mode !== "outreach" && <Fact label="Lead search">{searchSchedule(agent, timezone)}</Fact>}
+          {!agent.leadsOnly && <Fact label="Sender">{senderNames || setupSender?.displayName || "No connected LinkedIn account"}</Fact>}
+        </Facts>
+        {agent.mode !== "outreach" && <LeadFinding agent={agent} open={section === "search"} />}
+        {!agent.leadsOnly && (
+          <details className={styles.disclosure} open={section === "sequence"}>
+            <summary>Outreach sequence</summary>
+            <Outreach agent={agent} campaign={campaign} />
+          </details>
+        )}
+        <More href="/agents">All agents</More>
+      </>
+    );
+  }
+
+  const { contacted, accepted, messaged, replied, foundThisWeek, stageOf } = agentStats(agent, leads, enrollments, new Date().getTime());
+  if (tab === "leads") {
+    const people = repliedOnly ? leads.filter((lead) => stageOf(lead) >= STAGE_REPLIED) : leads;
+    const shown = people.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, LEADS_SHOWN);
+    const label = people.length === 1 ? "lead" : "leads";
+    const showThreads = repliedOnly && hasActiveSubscription(workspace);
+    return (
+      <>
+        <div className={styles.bar}>
+          <h2>{people.length > shown.length && `Newest ${shown.length} of `}{people.length} {label}{repliedOnly && " who replied"}</h2>
+          {repliedOnly ? <More href={`${path}?tab=leads`}>All leads</More> : <More href="/leads">Open Leads</More>}
+        </div>
+        {shown.length ? (
+          <ul className={styles.people}>
+            {shown.map((lead) => showThreads ? (
+              <ReplyRow key={lead.id} leadId={lead.id} timeZone={resolveTimeZone(timezone)}>
+                <Person lead={lead} detail={[lead.title, lead.company].filter(Boolean).join(" · ")} />
+              </ReplyRow>
+            ) : (
+              <li key={lead.id}>
+                <Person lead={lead} detail={[lead.title, lead.company].filter(Boolean).join(" · ")} />
+                <div className="shrink-0 text-right">
+                  {!agent.leadsOnly && <span>{STAGE_LABEL[stageOf(lead)]}</span>}
+                  <small>{agent.mode === "outreach" ? "Added" : "Found"} {formatZonedDate(lead.createdAt, timezone, { month: "short", day: "numeric" })}</small>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <p className={styles.empty}>{repliedOnly ? "No replies yet." : "No leads yet."}</p>}
+      </>
+    );
+  }
+
+  const abResults = campaign?.steps.some((step) => step.type === "message" && stepHasVariant(step))
+    ? buildAbResults(enrollments, campaign.id, new Set(leads.filter((lead) => stageOf(lead) >= STAGE_REPLIED).map((lead) => lead.id)))
+    : undefined;
+  return (
+    <>
+      <h2>All-time results</h2>
+      <Facts>
+        <Fact label={agent.mode === "outreach" ? "Leads" : "Leads found"}>{leads.length} <small>{foundThisWeek} in the last 7 days</small></Fact>
+        {!agent.leadsOnly && (
+          <>
+            <Fact label="Contacted">{contacted} {leads.length > 0 && <small>{percent(contacted, leads.length)} of leads</small>}</Fact>
+            <Fact label="Accepted">{accepted} {contacted > 0 && <small>{percent(accepted, contacted)} of those contacted</small>}</Fact>
+            <Fact label="Messaged">{messaged} {leads.length > 0 && <small>{percent(messaged, leads.length)} of leads</small>}</Fact>
+            <Fact label="Replied">{replied} {messaged > 0 && <small>{percent(replied, messaged)} of those messaged</small>}</Fact>
+          </>
+        )}
+      </Facts>
+      {abResults && (
+        <details className={styles.disclosure}>
+          <summary>A/B test results</summary>
+          <AbTestTable results={abResults} />
+        </details>
+      )}
+    </>
+  );
+}
+
+function LeadFinding({ agent, open }: { agent: Agent; open: boolean }) {
   const { filters, signalSources } = agent;
   const chipGroups = [
     { label: "Job titles", items: filters?.titles ?? [] },
@@ -403,95 +537,32 @@ function LeadFinding({ agent, timezone }: { agent: Agent; timezone?: string }) {
     { label: "Founder pages", items: (signalSources?.founderUrls ?? []).map(shortUrl) },
   ].filter((group) => group.items.length);
 
-  return (
-    <div className="flex flex-col gap-4">
-      {agent.prompt?.trim() ? (
-        <div>
-          <FieldLabel>Looking for</FieldLabel>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--md-sys-color-on-surface)]">{agent.prompt.trim()}</p>
-        </div>
-      ) : null}
-      {chipGroups.map((group) => (
-        <div key={group.label}>
-          <FieldLabel>{group.label}</FieldLabel>
-          <ul className="mt-1.5 flex flex-wrap gap-1.5">
-            {group.items.map((item) => (
-              <li
-                key={item}
-                className="rounded-md bg-[var(--md-sys-color-surface-container-high)] px-2 py-1 text-xs text-[var(--md-sys-color-on-surface)]"
-              >
-                {item}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+  return chipGroups.length ? (
+    <details className={styles.disclosure} open={open}>
+      <summary>Search criteria</summary>
       <Facts>
-        <Fact label="Schedule">{searchSchedule(agent, timezone)}</Fact>
-        <Fact label="Saves leads to">{agent.targetGroupName || "No group"}</Fact>
+        {chipGroups.map((group) => <Fact key={group.label} label={group.label}>{group.items.join(", ")}</Fact>)}
       </Facts>
-    </div>
-  );
+    </details>
+  ) : null;
 }
 
-function Outreach({
-  agent,
-  campaign,
-  accountName,
-  abResults,
-}: {
-  agent: Agent;
-  campaign?: Campaign;
-  accountName?: string;
-  abResults?: AbResults;
-}) {
-  if (agent.leadsOnly) {
-    return (
-      <p className="text-sm leading-relaxed text-[var(--md-sys-color-on-surface)]">
-        This agent finds leads and stops. It never contacts anyone.
-      </p>
-    );
-  }
+function Outreach({ agent, campaign }: { agent: Agent; campaign?: Campaign }) {
   if (!campaign) {
-    return (
-      <div className="flex flex-col items-start gap-3">
-        <p className="text-sm leading-relaxed text-[var(--md-sys-color-on-surface)]">
-          No outreach is set up for {agent.targetGroupName || "this agent's group"}, so nobody gets contacted.
-        </p>
-        <Link href={`/agents/new?id=${agent.id}`} className="m3-btn m3-btn-outlined h-8 px-2.5 text-xs">
-          Set up outreach
-        </Link>
-      </div>
-    );
+    return <More href={`/agents/new?id=${agent.id}`}>Set up outreach</More>;
   }
-
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Link
-          href={`/campaigns/${campaign.id}`}
-          className="min-w-0 text-sm font-semibold text-[var(--md-sys-color-on-surface)] hover:underline"
-        >
-          {campaign.name}
-        </Link>
-        <span
-          className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
-            campaign.status === "active"
-              ? "bg-emerald-50 text-emerald-700"
-              : "bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)]"
-          }`}
-        >
-          {CAMPAIGN_STATUS_LABEL[campaign.status]}
-        </span>
+    <>
+      <div className={styles.bar}>
+        <Link className={styles.more} href={`/campaigns/${campaign.id}`}>{campaign.name}</Link>
+        <small>{CAMPAIGN_STATUS_LABEL[campaign.status]}</small>
       </div>
       <StepTimeline steps={campaign.steps} />
       <Facts>
-        <Fact label="Sends from">{accountName || "No connected LinkedIn account"}</Fact>
         <Fact label="Send hours">{SEND_WINDOW_LABEL[campaign.sendWindow ?? "always"]}</Fact>
-        {campaign.replyHandling ? <Fact label="Replies">{REPLY_HANDLING_LABEL[campaign.replyHandling]}</Fact> : null}
+        {campaign.replyHandling && <Fact label="Replies">{REPLY_HANDLING_LABEL[campaign.replyHandling]}</Fact>}
       </Facts>
-      {abResults ? <AbTestTable results={abResults} /> : null}
-    </div>
+    </>
   );
 }
 
@@ -500,7 +571,6 @@ function Outreach({
 function AbTestTable({ results }: { results: AbResults }) {
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">A/B test</p>
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-[var(--md-sys-color-on-surface-variant)]">
@@ -554,7 +624,7 @@ function StepTimeline({ steps }: { steps: CampaignStep[] }) {
         id: step.id,
         title: `Message ${messages}`,
         detail: stepHasVariant(step)
-          ? "A/B test: two versions"
+          ? "A/B test"
           : step.messageTemplate.trim()
             ? "Your template"
             : "AI writes it when it's due",
@@ -578,7 +648,7 @@ function StepTimeline({ steps }: { steps: CampaignStep[] }) {
           <div className={`min-w-0 flex-1 ${index < sent.length - 1 ? "pb-4" : ""}`}>
             <p className="text-sm font-medium leading-6 text-[var(--md-sys-color-on-surface)]">{step.title}</p>
             <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              {index === 0 ? "First step" : `${durationLabel(step.after)} later`} · {step.detail}
+              {index === 0 ? "First step" : step.after ? `${durationLabel(step.after)} later` : "No delay"} · {step.detail}
             </p>
           </div>
         </li>
@@ -587,85 +657,6 @@ function StepTimeline({ steps }: { steps: CampaignStep[] }) {
   );
 }
 
-async function AgentLeads({ agent, workspaceId, timezone }: { agent: Agent; workspaceId: string; timezone?: string }) {
-  const [leads, enrollments] = await Promise.all([
-    listAgentLeads(workspaceId, agent.id),
-    listCampaignEnrollmentPreviews(workspaceId),
-  ]);
-  const leadIds = new Set(leads.map((lead) => lead.id));
-  const stageOf = leadStages(
-    agent,
-    await enrollmentsBeforeTakeover(workspaceId, enrollments.filter((item) => leadIds.has(item.leadId))),
-  );
-  const shown = [...leads].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, LEADS_SHOWN);
-
-  return (
-    <div className="app-x">
-      <section className="m3-card m3-card-outlined overflow-hidden">
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)] px-5 py-3.5">
-          <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
-            {leads.length > shown.length
-              ? `Newest ${shown.length} of ${leads.length} leads`
-              : `${leads.length} ${leads.length === 1 ? "lead" : "leads"}`}
-          </p>
-          <Link href="/leads" className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline">
-            Open Leads
-          </Link>
-        </div>
-        {shown.length ? (
-          <ul className="divide-y divide-[var(--md-sys-color-outline-variant)]">
-            {shown.map((lead) => {
-              const stage = stageOf(lead);
-              return (
-                <li key={lead.id} className="flex items-center gap-3 px-5 py-3">
-                  <LeadAvatar
-                    name={lead.name}
-                    avatarUrl={lead.avatarUrl}
-                    leadId={lead.id}
-                    className="h-9 w-9 bg-[#f8e8ef]"
-                    initialsClassName="text-[11px] font-bold text-[#ba3871]"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-[var(--md-sys-color-on-surface)]">{lead.name}</p>
-                    <p className="truncate text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                      {[lead.title, lead.company].filter(Boolean).join(" · ")}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
-                        stage >= STAGE_REPLIED
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]"
-                      }`}
-                    >
-                      {STAGE_LABEL[stage]}
-                    </span>
-                    <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-                      Found {formatZonedDate(lead.createdAt, timezone, { month: "short", day: "numeric" })}
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="px-5 py-10 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
-            {agent.mode === "outreach"
-              ? "This agent doesn't search, so it hasn't found anyone."
-              : "No leads yet. They show up here after the first search."}
-          </p>
-        )}
-      </section>
-    </div>
-  );
-}
-
-async function AgentQueue({ workspaceId, agentId, timezone }: { workspaceId: string; agentId: string; timezone?: string }) {
-  const items = await listScheduledActions(workspaceId, { agentId });
-  const serverNow = new Date().getTime();
-  return <ActivityDashboard items={items} serverNow={serverNow} timezone={timezone} />;
-}
 
 // Same counting as the agent card: a lead's stage is the furthest of its own
 // status and any of its enrollments. Leads-only agents never send, so their
@@ -698,16 +689,6 @@ function contactingCampaign(agent: Agent, campaigns: Campaign[], agentEnrollment
     )[0];
   return ranked(campaigns.filter((campaign) => enrolled.has(campaign.id)))
     ?? ranked(campaigns.filter((campaign) => campaign.groupId === agent.targetGroupId));
-}
-
-function nextSearch(agent: Agent, timezone: string | undefined, formatAt: (iso: string) => string) {
-  const schedule = searchSchedule(agent, timezone);
-  if (agent.status === "running") return { value: "Searching now", detail: schedule };
-  if (agent.status === "paused") return { value: "Paused", detail: "Turn the agent on to search again" };
-  // A failed search is tried again by itself, so its time stands.
-  const failed = agent.status === "error";
-  const detail = failed ? "The last search failed" : schedule;
-  return { value: agent.nextRunAt ? capitalize(formatAt(agent.nextRunAt)) : "Not scheduled", detail, warn: failed };
 }
 
 // Discovery runs once a day at the wall-clock time the agent was created
@@ -743,34 +724,10 @@ function capitalize(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-function Panel({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
-  return (
-    <section className="m3-card m3-card-outlined min-w-0 px-5 py-4 sm:px-6 sm:py-5">
-      <h2 className="section-title text-[var(--md-sys-color-on-surface)]">{title}</h2>
-      {subtitle ? <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">{subtitle}</p> : null}
-      <div className="mt-4">{children}</div>
-    </section>
-  );
-}
-
-function FieldLabel({ children }: { children: ReactNode }) {
-  return <p className="text-[12px] font-medium text-[var(--md-sys-color-on-surface-variant)]">{children}</p>;
-}
-
-// Short label-value pairs, label left and value right, on a divided list.
 function Facts({ children }: { children: ReactNode }) {
-  return (
-    <dl className="divide-y divide-[var(--md-sys-color-outline-variant)] border-t border-[var(--md-sys-color-outline-variant)]">
-      {children}
-    </dl>
-  );
+  return <dl className={styles.facts}>{children}</dl>;
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-4 py-2.5 text-sm">
-      <dt className="shrink-0 text-[var(--md-sys-color-on-surface-variant)]">{label}</dt>
-      <dd className="min-w-0 text-right text-[var(--md-sys-color-on-surface)]">{children}</dd>
-    </div>
-  );
+  return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }

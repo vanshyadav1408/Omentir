@@ -192,7 +192,7 @@ export function OutreachSection({ title, children, first, action }: { title: str
 }
 
 // The messages sent to this lead and their replies, loaded when opened.
-function LeadConversation({ leadId, timeZone }: { leadId: string; timeZone: string }) {
+export function LeadConversation({ leadId, timeZone }: { leadId: string; timeZone: string }) {
   const [messages, setMessages] = useState<ConversationMessage[] | null>(null);
   const [error, setError] = useState("");
 
