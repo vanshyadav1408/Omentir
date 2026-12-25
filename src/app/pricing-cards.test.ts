@@ -52,29 +52,40 @@ describe("upgrade page plan cards", () => {
   // The card is where they read that before they pay.
   test("a visitor sees what a new customer is charged, and what the plan costs after the first 2 months", () => {
     for (const site of [true, false]) {
-      const html = renderToStaticMarkup(createElement(PricingCards, { site }));
+      const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
       expect(html).toContain("for 2 months, then $49/month");
       expect(html).toContain("New customers pay $49 for the first 2 months, then $49 a month.");
     }
   });
 
-  // The "1 month free" headline, its end date and the struck-through price
-  // call the price an offer. A past customer or a subscriber is charged the
-  // regular price, so on their card these would promise a deal that checkout
-  // does not give them.
-  test("the offer headline, its end date and the struck-through price sit with the new-customer price and never with the regular price", () => {
+  test("the New Year offer states the saving and deadline even before the countdown starts", () => {
     for (const site of [true, false]) {
-      const offer = renderToStaticMarkup(createElement(PricingCards, { site }));
+      const offer = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
+      expect(offer).toContain("New Year offer");
       expect(offer).toContain("1 month free");
-      // Before the page is live in a browser the end is stated in words; the
-      // countdown replaces them there.
-      expect(offer).toContain("Ends 24 December");
+      expect(offer).toContain("Ends 6 January");
       expect(offer).toMatch(/<s[^>]*>\$98<\/s>/);
-      for (const props of [{ regular: true }, { currentPlan: "solo" as const }, { currentPlan: "lifetime" as const }]) {
-        const html = renderToStaticMarkup(createElement(PricingCards, { site, ...props }));
+    }
+  });
+
+  test("buyers who pay the regular price never see the banner or the two-month saving, including after expiry", () => {
+    const regularCases = [
+      { regular: true },
+      { currentPlan: "solo" },
+      { currentPlan: "lifetime" },
+      { currentPlan: "enterprise" },
+      { offerLiveAtBuild: false },
+    ] as const;
+    for (const site of [true, false]) {
+      for (const props of regularCases) {
+        const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true, ...props }));
+        expect(html).not.toContain("New Year offer");
         expect(html).not.toContain("1 month free");
-        expect(html).not.toContain("Ends 24 December");
+        expect(html).not.toContain("Ends 6 January");
         expect(html).not.toContain("$98");
+        expect(html).not.toContain("for 2 months");
+        expect(html).not.toContain("New customers pay");
+        expect(html).toContain("/month");
       }
     }
   });
@@ -88,17 +99,6 @@ describe("upgrade page plan cards", () => {
       const monthly = Number(plan.price.match(/^\$(\d+)\/month$/)?.[1]);
       const months = Number(plan.intro.term.match(/^for (\d+) months/)?.[1]);
       expect(plan.intro.was).toBe("$" + monthly * months);
-    }
-  });
-
-  test("a past customer and a subscriber see the regular monthly price, because that is what they are charged", () => {
-    for (const site of [true, false]) {
-      for (const props of [{ regular: true }, { currentPlan: "solo" as const }]) {
-        const html = renderToStaticMarkup(createElement(PricingCards, { site, ...props }));
-        expect(html).not.toContain("for 2 months");
-        expect(html).not.toContain("New customers pay");
-        expect(html).toContain("/month");
-      }
     }
   });
 });

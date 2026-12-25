@@ -5,14 +5,14 @@ import HomeScrollActs from "../home-scroll-acts";
 import { MarketingFooter, MarketingHeader } from "../marketing-shell";
 import PlanAwarePricingCards from "../plan-aware-pricing-cards";
 import { createPageMetadata, defaultTitle } from "../seo";
-import { atTodaysPrice, isChristmasOfferLive } from "@/lib/whop-plan-selection";
+import { atTodaysPrice, isProOfferLive } from "@/lib/whop-plan-selection";
 import { Chores, Features, Hero, Proof, Statement, Tools } from "./landing-sections";
 import "./new-landing.css";
 
 /* A remake of the homepage, kept beside it for comparison. It is not indexed
    and its canonical URL is the homepage, so search engines see one landing
    page. */
-// Rebuilt every five minutes so the Christmas price leaves the page when the
+// Rebuilt every five minutes so the introductory price leaves the page when the
 // offer ends (atTodaysPrice), with no deploy.
 export const revalidate = 300;
 
@@ -88,7 +88,7 @@ export default function NewLanding() {
             <Link href="/minimum-booking-guarantee">Read the refund conditions</Link>
           </p>
         </header>
-        <PlanAwarePricingCards site offerLive={isChristmasOfferLive()} className="nl-pricing w-full" />
+        <PlanAwarePricingCards site offerLive={isProOfferLive()} className="nl-pricing w-full" />
       </section>
 
       <FaqSplitSection

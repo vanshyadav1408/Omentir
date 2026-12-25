@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { ZH } from "@/app/site-messages";
 import {
   atTodaysPrice,
-  CHRISTMAS_OFFER_ENDS_AT,
+  PRO_OFFER_ENDS_AT,
   chooseCheckoutOffer,
-  christmasOfferEndsHere,
-  isChristmasOfferLive,
+  proOfferEndsHere,
+  isProOfferLive,
   chooseCheckoutPlan,
   isPastCustomerStatus,
   type WhopPlanCandidate,
@@ -22,8 +22,8 @@ const regular: WhopPlanCandidate = {
   trial_period_days: null,
 };
 
-// The Christmas plan lives on the Pro product: $49 upfront plus a 60-day trial.
-const christmas: WhopPlanCandidate = {
+// The promotional plan lives on the Pro product: $49 upfront plus a 60-day trial.
+const promo: WhopPlanCandidate = {
   ...regular,
   id: "plan_promo",
   created_at: "2026-12-20T00:00:00Z",
@@ -32,16 +32,16 @@ const christmas: WhopPlanCandidate = {
 };
 
 describe("chooseCheckoutPlan", () => {
-  test("a promo plan that outsells the regular plan never becomes the regular Pro checkout, or every buyer after Christmas would get 2 months for $49", () => {
-    const plans = [{ ...christmas, member_count: 40 }, regular];
+  test("a promo plan that outsells the regular plan never becomes the regular Pro checkout, or every buyer after the promotion would get 2 months for $49", () => {
+    const plans = [{ ...promo, member_count: 40 }, regular];
     expect(chooseCheckoutPlan(plans, { includeHidden: true, requireOmentirTitle: false })?.id).toBe(
       "plan_regular",
     );
   });
 
   test("a plan with only a trial or only an upfront charge is also skipped, since either changes what a regular buyer pays", () => {
-    const trialOnly = { ...christmas, id: "plan_trial", initial_price: 0, member_count: 9 };
-    const upfrontOnly = { ...christmas, id: "plan_upfront", trial_period_days: null, member_count: 9 };
+    const trialOnly = { ...promo, id: "plan_trial", initial_price: 0, member_count: 9 };
+    const upfrontOnly = { ...promo, id: "plan_upfront", trial_period_days: null, member_count: 9 };
     expect(
       chooseCheckoutPlan([trialOnly, upfrontOnly, regular], { includeHidden: true, requireOmentirTitle: false })?.id,
     ).toBe("plan_regular");
@@ -71,18 +71,14 @@ describe("chooseCheckoutOffer", () => {
     expect(chooseCheckoutOffer({ ...newBuyer, promoConfigured: false })).toBe("regular");
   });
 
-  // The cards say the offer ends on 24 December and show the regular price
-  // from then on. Charging the offer price after that would make the date on
-  // the card a lie; charging the regular price before it would break the card.
   test("after its end date a new customer pays the regular price, and the link keeps working until its own end date", () => {
     expect(chooseCheckoutOffer({ ...newBuyer, defaultLive: false })).toBe("regular");
     expect(chooseCheckoutOffer({ ...newBuyer, defaultLive: false, promoLink: true })).toBe("promo");
   });
 
-  test("the offer runs through 24 December everywhere on Earth and stops the moment that day is over", () => {
-    // 23:59 on 24 December in UTC-12, the last place where it is still the 24th.
-    expect(isChristmasOfferLive(new Date("2026-12-25T11:59:00Z"))).toBe(true);
-    expect(isChristmasOfferLive(new Date(CHRISTMAS_OFFER_ENDS_AT))).toBe(false);
+  test("checkout honors the New Year offer through 6 January even for buyers in UTC-12", () => {
+    expect(isProOfferLive(new Date("2027-01-07T11:59:59Z"))).toBe(true);
+    expect(isProOfferLive(new Date("2027-01-07T12:00:00Z"))).toBe(false);
   });
 
   // The card's timer runs on the visitor's clock and checkout on the server's.
@@ -93,10 +89,10 @@ describe("chooseCheckoutOffer", () => {
     try {
       for (const tz of ["Pacific/Kiritimati", "Asia/Kolkata", "UTC", "America/Los_Angeles", "Etc/GMT+12"]) {
         process.env.TZ = tz;
-        const end = christmasOfferEndsHere();
-        expect(end.getTime()).toBeLessThanOrEqual(new Date(CHRISTMAS_OFFER_ENDS_AT).getTime());
-        // It is the visitor's own midnight at the end of the 24th.
-        expect([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()]).toEqual([2026, 11, 25, 0, 0]);
+        const end = proOfferEndsHere();
+        expect(end.getTime()).toBeLessThanOrEqual(new Date(PRO_OFFER_ENDS_AT).getTime());
+        // The countdown reaches zero at the end of 6 January on the visitor's clock.
+        expect([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()]).toEqual([2027, 0, 7, 0, 0]);
       }
     } finally {
       if (zone === undefined) delete process.env.TZ;
@@ -120,8 +116,8 @@ test("only an ended paid plan makes a past customer: someone who signed up and n
 // Checkout charges the regular price from the end date on. Copy that still
 // promised 2 months for $49 then would sell a price nobody is charged.
 describe("site copy that states the Pro price", () => {
-  const during = new Date("2026-12-24T12:00:00Z");
-  const after = new Date(CHRISTMAS_OFFER_ENDS_AT);
+  const during = new Date("2027-01-06T12:00:00Z");
+  const after = new Date(PRO_OFFER_ENDS_AT);
 
   test("it states the offer while checkout gives it, and only the regular price from the moment checkout stops", () => {
     for (const [offer, regular] of [

@@ -35,7 +35,7 @@ export function chooseCheckoutPlan(
       (plan) =>
         plan.plan_type === "renewal" &&
         plan.release_method === "buy_now" &&
-        // Promo plans (an upfront charge or a trial, like the Christmas plan)
+        // Promo plans (an upfront charge or a trial)
         // share the Pro product. Ranking by members must never turn one of
         // them into the regular checkout.
         !(plan.initial_price ?? 0) &&
@@ -56,16 +56,13 @@ export function isPastCustomerStatus(status: string | undefined) {
   return status === "cancelled" || status === "expired" || status === "suspended";
 }
 
-/**
- * When checkout stops giving new customers the Christmas offer by default: the
- * end of 24 December 2026 in the last time zone on Earth (UTC-12). Checkout
- * runs on the server and cannot see a buyer's clock, so it waits until that
- * day is over everywhere.
- */
-export const CHRISTMAS_OFFER_ENDS_AT = "2026-12-25T12:00:00Z";
+// The New Year offer runs through 6 January. Checkout cannot see a buyer's
+// clock, so it waits for the first regular-price day to reach UTC-12.
+const REGULAR_PRICE_FROM = "2027-01-07";
+export const PRO_OFFER_ENDS_AT = `${REGULAR_PRICE_FROM}T12:00:00Z`;
 
-export function isChristmasOfferLive(now = new Date()) {
-  return now < new Date(CHRISTMAS_OFFER_ENDS_AT);
+export function isProOfferLive(now = new Date()) {
+  return now < new Date(PRO_OFFER_ENDS_AT);
 }
 
 // How the site words the offer, and the regular price that takes its place.
@@ -83,21 +80,15 @@ const OFFER_WORDING: [RegExp, string][] = [
  * started with.
  */
 export function atTodaysPrice(text: string, now = new Date()) {
-  if (isChristmasOfferLive(now)) return text;
+  if (isProOfferLive(now)) return text;
   return OFFER_WORDING.reduce((copy, [offer, regular]) => copy.replace(offer, regular), text);
 }
 
-/**
- * When the plan cards stop showing the offer, and what their timer counts
- * down to: midnight at the end of 24 December on the visitor's own clock.
- * That is never later than checkout's end, so nobody is shown the offer and
- * then charged the regular price. A visitor whose own 24 December is over
- * sees the regular price while checkout still gives the offer until the day
- * has ended everywhere: that gap is in the buyer's favour.
- */
-export function christmasOfferEndsHere() {
-  const localMidnight = new Date(2026, 11, 25).getTime();
-  return new Date(Math.min(localMidnight, new Date(CHRISTMAS_OFFER_ENDS_AT).getTime()));
+// The cards count down to local midnight. They can drop the offer before
+// checkout does, but must never promise it after checkout stops honoring it.
+export function proOfferEndsHere() {
+  const localMidnight = new Date(`${REGULAR_PRICE_FROM}T00:00:00`).getTime();
+  return new Date(Math.min(localMidnight, new Date(PRO_OFFER_ENDS_AT).getTime()));
 }
 
 export type CheckoutOffer = "promo" | "regular" | "already-subscribed" | "promo-unavailable";

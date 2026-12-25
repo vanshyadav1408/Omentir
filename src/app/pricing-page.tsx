@@ -13,7 +13,7 @@ import {
 } from "./seo";
 import { localePath, type SiteLocale } from "./site-locale";
 import { siteT } from "./site-messages";
-import { atTodaysPrice, isChristmasOfferLive } from "@/lib/whop-plan-selection";
+import { atTodaysPrice, isProOfferLive } from "@/lib/whop-plan-selection";
 
 /** The pricing page in each language: src/app/pricing/page.tsx and
  *  src/app/zh/pricing/page.tsx render this and export its metadata. */
@@ -91,7 +91,7 @@ export default function PricingPage({ locale = "en" }: { locale?: SiteLocale }) 
             <h1 className="text-center text-[2.5rem] font-normal leading-[1.15] tracking-[-0.025em] text-[var(--md-sys-color-on-surface)] md:text-[3.25rem]">
               {t("Pricing")}
             </h1>
-            <PlanAwarePricingCards site offerLive={isChristmasOfferLive()} className="mx-auto mt-10 max-w-4xl md:mt-12" />
+            <PlanAwarePricingCards site offerLive={isProOfferLive()} className="mx-auto mt-10 max-w-4xl md:mt-12" />
             <p className="mx-auto mt-8 max-w-2xl text-center text-sm font-normal leading-6 text-[var(--md-sys-color-on-surface-variant)] md:mt-10">
               {t("LinkedIn provider, billing, and infrastructure limits may apply. Users control sending limits from Settings.")}
             </p>

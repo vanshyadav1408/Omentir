@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useId, useSyncExternalStore, type ReactNode } from "react";
 import { pricingPlans as plans, type PricingPlan } from "@/app/pricing-plans";
 import { useSiteLocale } from "@/app/site-locale-context";
-import { christmasOfferEndsHere, isChristmasOfferLive } from "@/lib/whop-plan-selection";
+import { isProOfferLive, proOfferEndsHere } from "@/lib/whop-plan-selection";
 
 function CheckIcon() {
   return (
@@ -25,64 +25,22 @@ function CheckIcon() {
   );
 }
 
-const SNOW = "#f4f6fa";
-const tenth = (n: number) => Math.round(n * 10) / 10;
-
-/** A pine `h` tall and `w` wide that stands on `y`: overlapping tiers on a
- *  short trunk, each with snow on its tip. */
-function Pine({ x, y, h, w }: { x: number; y: number; h: number; w: number }) {
-  const tiers = h > 44 ? 4 : 3;
-  const tierHeight = (h * 0.92) / (1 + (tiers - 1) * 0.55);
+function Firework({ id }: { id: string }) {
   return (
-    <g>
-      <rect x={tenth(x - w * 0.06)} y={tenth(y - h * 0.12)} width={tenth(w * 0.12)} height={tenth(h * 0.12 + 2)} fill="#6b3f22" />
-      {Array.from({ length: tiers }, (_, tier) => {
-        const half = (w / 2) * (1 - (tier * 0.62) / (tiers - 1));
-        const base = y - h * 0.08 - tier * tierHeight * 0.55;
-        const tip = base - tierHeight;
-        const snowHalf = tenth(half * 0.56);
-        const snowEdge = tenth(tip + tierHeight * 0.56);
-        return (
-          <g key={tier}>
-            <path d={`M${tenth(x - half)} ${tenth(base)}L${x} ${tenth(tip)}L${tenth(x + half)} ${tenth(base)}Z`} fill={tier ? "#33a06c" : "#2a8a5e"} />
-            <path
-              d={`M${x} ${tenth(tip)}L${x + snowHalf} ${snowEdge}Q${x} ${tenth(tip + tierHeight * 0.36)} ${x - snowHalf} ${snowEdge}Z`}
-              fill={SNOW}
-            />
-          </g>
-        );
-      })}
+    <g id={id} fill="currentColor">
+      {Array.from({ length: 8 }, (_, i) => (
+        <g key={i} transform={`rotate(${i * 45})`}>
+          <path d="M0 -8V-35M0 -39V-42M4 -12L10 -29M6 -7L21 -34M23 -38L24 -40" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M5 -5L16 -15M3 -17L6 -37M9 -10L24 -27" fill="none" stroke="#fff6dc" strokeWidth="1" />
+          <circle cy="-48" r="1.6" />
+          <circle cx="12" cy="-35" r="1.3" />
+          <circle cx="17" cy="-22" r="1.1" fill="#fff6dc" />
+        </g>
+      ))}
+      <circle r="3" fill="#fff6dc" />
     </g>
   );
 }
-
-/** A hut 34 wide (times `s`) that stands on `y`: chimney with smoke, wall, a
- *  lit window, a door and snow on the roof. */
-function Hut({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <g className="cal-offer-smoke" fill="#fff">
-        <circle cx="27" cy="-40" r="2.2" />
-        <circle cx="29.5" cy="-45.5" r="2.8" />
-        <circle cx="26.5" cy="-51.5" r="3.4" />
-      </g>
-      <rect x="24" y="-33" width="5.5" height="12" fill="#8a4f2c" />
-      <rect x="23" y="-35.5" width="7.5" height="3.2" rx="1.6" fill={SNOW} />
-      <path d="M0 -14L17 -25L34 -14V2H0Z" fill="#c8894f" />
-      <circle className="cal-offer-glow" cx="24" cy="-7" r="9.5" fill="#ffd66b" />
-      <rect x="19.5" y="-11" width="9" height="7.5" rx="1" fill="#ffd66b" />
-      <path d="M24 -11V-3.5M19.5 -7.2H28.5" stroke="#b9772f" strokeWidth="0.9" />
-      <rect x="6" y="-9.5" width="7" height="11.5" rx="0.8" fill="#6b3a1f" />
-      <path d="M-4 -13L17 -30.5L38 -13L35 -9.5L17 -23.5L-1 -9.5Z" fill={SNOW} />
-    </g>
-  );
-}
-
-// Stars over the village: x, y, radius.
-const STARS = [
-  [14, 37, 1], [58, 35.5, 0.8], [112, 38, 1.1], [166, 35, 0.8], [218, 38, 1],
-  [244, 58, 0.9], [300, 44, 1.1], [316, 62, 0.8], [350, 40, 1], [378, 56, 1.1], [394, 41, 0.8],
-];
 
 const subscribeEachSecond = (onTick: () => void) => {
   const timer = setInterval(onTick, 1000);
@@ -102,7 +60,7 @@ function OfferCountdown({ text }: { text: string }) {
     () => null,
   );
   if (now === null) return <p className="cal-offer-ends">{text}</p>;
-  const left = Math.max(0, Math.floor(christmasOfferEndsHere().getTime() / 1000) - now);
+  const left = Math.max(0, Math.floor(proOfferEndsHere().getTime() / 1000) - now);
   const parts: [number, string][] = [
     [Math.floor(left / 86400), "d"],
     [Math.floor(left / 3600) % 24, "h"],
@@ -124,32 +82,36 @@ function OfferCountdown({ text }: { text: string }) {
   );
 }
 
-/** The offer's banner across the top of its card: the headline and the time
- *  left on a night sky, beside a snowy village. The two tall pines stand
- *  higher than the card. The snow under it all hangs over the card's own top.
- *  Styled by `.cal-offer-scene`. */
 function OfferScene({ headline, ends }: { headline: string; ends?: string }) {
+  const { t } = useSiteLocale();
+  const firework = useId();
   return (
     <div className="cal-offer-scene">
-      {/* 440 by 122: the card's top edge is y = 30 and the band ends at 122. */}
-      <svg viewBox="0 0 440 122" aria-hidden="true">
-        {STARS.map(([x, y, r], index) => (
-          <circle key={index} className="cal-offer-star" cx={x} cy={y} r={r} fill="#fff" style={{ animationDelay: `${tenth(-index * 0.7)}s` }} />
-        ))}
-        <path className="cal-offer-star" d="M250 40Q250 46 256 46Q250 46 250 52Q250 46 244 46Q250 46 250 40Z" fill="#ffd66b" />
-        <path d="M0 112C50 96 110 94 170 102S300 96 440 90V122H0Z" fill="#fff" opacity="0.14" />
-        <Pine x={270} y={109} h={84} w={28} />
-        <Hut x={286} y={108} />
-        <Pine x={334} y={109} h={52} w={22} />
-        <Hut x={362} y={108} s={1.12} />
-        <Pine x={418} y={109} h={100} w={30} />
-        <Pine x={352} y={110} h={28} w={15} />
-        <path
-          d="M0 108C30 102 70 103 110 107S190 112 240 108S330 103 380 105S425 108 440 106V120C436 126 428 129 420 125C412 120 402 121 394 125C386 130 374 131 366 125C358 119 346 120 338 124C330 128 318 128 310 123C302 118 288 120 280 125C272 130 258 131 250 124C242 118 228 120 218 124C208 128 196 128 188 123C180 118 166 120 158 125C150 130 138 130 130 124C122 118 108 120 98 124C88 128 76 128 68 123C60 119 48 120 40 125C32 130 20 130 12 124C6 120 2 119 0 120Z"
-          fill={SNOW}
-        />
+      <svg viewBox="0 0 440 128" aria-hidden="true">
+        <defs>
+          <Firework id={firework} />
+        </defs>
+        <path d="M218 33h.1M280 13h.1M390 72h.1M234 103h.1M305 85h.1M420 83h.1M368 17h.1M407 10h.1M266 38h.1M355 89h.1" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
+        <path d="M237 10q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6M284 81q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5M424 63q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6" fill="#ffe4a0" />
+        <path d="M296 115Q300 82 324 52M265 114Q264 87 251 65M387 107Q383 68 402 36" fill="none" stroke="#ffde99" strokeDasharray="1 3" strokeLinecap="round" />
+        <g transform="translate(324 52) rotate(9)">
+          <use href={`#${firework}`} color="#ffd071" />
+        </g>
+        <g transform="translate(251 65) scale(.54)">
+          <use href={`#${firework}`} color="#e1bcff" style={{ animationDelay: "-1.8s" }} />
+        </g>
+        <g transform="translate(402 36) rotate(-8) scale(.64)">
+          <use href={`#${firework}`} color="#ffad99" style={{ animationDelay: "-3.6s" }} />
+        </g>
+
+        {/* Layered rooftops and lit windows. */}
+        <path d="M171 128v-6h25v-6h9v-8h12v4h6v-12h12v14h12v-8h13v-8h15v11h25v-5h6v-9h9v-6h7v10h18v7h13v-8h32v-8h10v-9h9v18h19v-7h17v36Z" fill="#393966" />
+        <path d="M192 128v-5h17v-4h16v-6h13v-5h5v-9h8v9h5v8h9v-12h17v-5h11v10h9v-9h12v15h6v-10h12V88h5V80h7v8h4v18h9V90h4V78h4V68h6v10h4v12h4v19h12V97h14v10h9V85h12v13h6v-4h8v34Z" fill="#101933" />
+        <path d="M368 68V53M365 73h6M361 80h14M333 93h14M414 86h12" stroke="#ffe19e" strokeWidth="1.5" />
+        <path d="M242 112h12m14-4h12m3-4h9m12 1h10m19-7h14m13-5h17m-17 5h17m15 4h11m12-10h10m-10 5h10M228 118h10m37-5h16m32-2h10m5-7h9m22 0h6m22 4h6m25-4h10" stroke="#ffd184" strokeWidth="2" strokeDasharray="2 3" />
       </svg>
       <div className="cal-offer-copy">
+        <p className="cal-offer-label">{t("New Year offer")}</p>
         <p className="cal-offer-headline">{headline}</p>
         {ends ? <OfferCountdown text={ends} /> : null}
       </div>
@@ -449,7 +411,7 @@ function PricingCard({
 
 // Wakes the cards at the moment the offer ends, so an open page drops it then.
 const subscribeToOfferEnd = (onEnd: () => void) => {
-  const timer = setTimeout(onEnd, Math.max(0, christmasOfferEndsHere().getTime() - Date.now()));
+  const timer = setTimeout(onEnd, Math.max(0, proOfferEndsHere().getTime() - Date.now()));
   return () => clearTimeout(timer);
 };
 
@@ -473,14 +435,12 @@ export default function PricingCards({
   offerLiveAtBuild?: boolean;
 }) {
   const { t } = useSiteLocale();
-  // The cards stop showing the offer when its timer runs out, at the end of
-  // 24 December on the visitor's own clock (christmasOfferEndsHere). The
-  // server goes by checkout's end, and the visitor's clock takes over once
-  // the page is live in the browser.
+  // The server goes by checkout's end. Once the page is live in the browser
+  // the cards stop showing the offer when the visitor's countdown runs out.
   const offerLive = useSyncExternalStore(
     subscribeToOfferEnd,
-    () => Date.now() < christmasOfferEndsHere().getTime(),
-    () => offerLiveAtBuild ?? isChristmasOfferLive(),
+    () => Date.now() < proOfferEndsHere().getTime(),
+    () => offerLiveAtBuild ?? isProOfferLive(),
   );
   // Subscribers already pay the regular price, so they see it too.
   const offer = !regular && !currentPlan && offerLive;

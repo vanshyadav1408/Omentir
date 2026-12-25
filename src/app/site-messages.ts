@@ -194,8 +194,9 @@ export const ZH: Readonly<Record<string, string>> = {
   "Get managed campaigns with bookings guarantees.": "代运营外联活动，附带预约保证。",
   month: "月",
   "for 2 months, then $49/month": "前 2 个月，之后每月 $49",
+  "New Year offer": "新年特惠",
   "1 month free": "送 1 个月",
-  "Ends 24 December": "12 月 24 日截止",
+  "Ends 6 January": "1 月 6 日截止",
   // The offer timer's units: days, hours, minutes, seconds.
   d: "天",
   h: "时",

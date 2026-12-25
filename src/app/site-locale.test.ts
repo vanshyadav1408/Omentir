@@ -8,7 +8,7 @@ import CLIENT_ZH from "./site-messages.client.zh.json";
 import AUTO_ZH from "./site-messages.zh.json";
 import { ZH_ROUTES, matchZhRoute } from "./zh/routes";
 import { ZH, siteT } from "./site-messages";
-import { CHRISTMAS_OFFER_ENDS_AT, atTodaysPrice } from "@/lib/whop-plan-selection";
+import { PRO_OFFER_ENDS_AT, atTodaysPrice } from "@/lib/whop-plan-selection";
 
 const APP_DIR = import.meta.dir;
 
@@ -171,7 +171,7 @@ describe("Chinese copy", () => {
     const source = sourceText(APP_DIR);
     // Lines at the regular price are made from the offer's lines once it ends.
     const afterOffer = Object.keys(ZH)
-      .map((key) => [key, atTodaysPrice(key, new Date(CHRISTMAS_OFFER_ENDS_AT))])
+      .map((key) => [key, atTodaysPrice(key, new Date(PRO_OFFER_ENDS_AT))])
       .filter(([key, regular]) => regular !== key)
       .map(([, regular]) => regular);
     const derived = new Set([defaultTitle, ...planStrings, ...afterOffer]);

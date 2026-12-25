@@ -26,21 +26,12 @@ let linkedInSeatProductId: string | null = null;
 // resolving and renewing; it is no longer purchasable.
 export type BillingPlan = "solo" | "lifetime" | "startup";
 
-// Christmas 2026 offer: a hidden plan on the Pro product that charges $49 at
-// checkout with a 60-day trial, then $49 every 30 days. Buyers get the normal
-// Pro ("solo") plan. Its plan id is WHOP_CHRISTMAS_PLAN_ID: like every Whop
-// id it lives in the deployment env, not in this public repo (.gitleaks.toml).
-//
-// New customers get it from the normal checkout until the end of 24 December
-// (CHRISTMAS_OFFER_ENDS_AT in src/lib/whop-plan-selection.ts), and the plan
-// cards stop showing it when that day ends for the visitor, which is never
-// later (christmasOfferEndsHere). The ?promo=christmas link also
-// gives it to past customers and keeps its own, later end date, or cancelling
-// and buying again through the link would renew the offer forever. Keep the
-// plan id set after both have ended: buyers keep renewing on that plan and
-// billing recovery needs it. The site's FAQs, titles and llms.txt go back to
-// the regular price by themselves (atTodaysPrice).
-export const CHRISTMAS_PROMO_ON: boolean = true;
+// New Year reuses the hidden Christmas Pro plan ($49 upfront, then $49 every
+// 30 days after day 60). Keep WHOP_CHRISTMAS_PLAN_ID set after the offers end
+// because existing buyers renew on this plan and billing recovery needs it.
+// The default offer ends at PRO_OFFER_ENDS_AT. The original ?promo=christmas
+// link also covers past customers and keeps its separate deadline.
+export const PRO_PROMO_ON: boolean = true;
 const CHRISTMAS_LINK_ENDS_AT = "2027-01-07T00:00:00Z";
 
 export function isChristmasLinkLive(now = new Date()) {
@@ -48,7 +39,7 @@ export function isChristmasLinkLive(now = new Date()) {
 }
 
 /** The promo plan's plan_... id, or undefined while the setting is missing or is not a plan id. */
-export function getChristmasPromoPlanId() {
+export function getProPromoPlanId() {
   const id = process.env.WHOP_CHRISTMAS_PLAN_ID?.trim();
   return id?.startsWith("plan_") ? id : undefined;
 }
@@ -218,10 +209,10 @@ export async function listActiveWhopMembershipsByEmail(email: string): Promise<W
       return id ? { plan, id } : null;
     }),
   );
-  // Christmas buyers hold Pro through the promo plan; recover them as Pro too.
+  // Recover buyers on the promotional plan as Pro too.
   // Kept after the offer ends: their memberships keep renewing on that plan.
-  const christmasPlanId = getChristmasPromoPlanId();
-  if (configuredPlans.solo && christmasPlanId) planIds.push({ plan: "solo", id: christmasPlanId });
+  const promoPlanId = getProPromoPlanId();
+  if (configuredPlans.solo && promoPlanId) planIds.push({ plan: "solo", id: promoPlanId });
   const members = await whop.members.list({
     company_id: companyId,
     query: normalizedEmail,

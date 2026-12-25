@@ -10,7 +10,7 @@ import JsonLd from "./json-ld";
 import PlanAwarePricingCards from "./plan-aware-pricing-cards";
 import { localePath, type SiteLocale } from "./site-locale";
 import { siteT } from "./site-messages";
-import { atTodaysPrice, isChristmasOfferLive } from "@/lib/whop-plan-selection";
+import { atTodaysPrice, isProOfferLive } from "@/lib/whop-plan-selection";
 import {
   createFAQJsonLd,
   createPageMetadata,
@@ -114,7 +114,7 @@ export default function HomePage({ locale = "en" }: { locale?: SiteLocale }) {
           <h2 id="home-pricing-heading">
             {t("Pricing with a")} <em>{t("booking guarantee")}</em>
           </h2>
-          <PlanAwarePricingCards site offerLive={isChristmasOfferLive()} className="mx-auto mt-12 w-full max-w-4xl" />
+          <PlanAwarePricingCards site offerLive={isProOfferLive()} className="mx-auto mt-12 w-full max-w-4xl" />
         </section>
 
         <FaqSplitSection items={faq} className="nx-faq" widthClass="nx-info" locale={locale} />

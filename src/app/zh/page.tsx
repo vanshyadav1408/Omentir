@@ -2,7 +2,7 @@ import HomePage, { homeMetadata } from "../home-page";
 import { setRequestLocale } from "../site-locale-request";
 import { installZhRendering } from "../site-zh-render";
 
-// Rebuilt every five minutes so the Christmas price leaves the page when the
+// Rebuilt every five minutes so the introductory price leaves the page when the
 // offer ends (atTodaysPrice), with no deploy.
 export const revalidate = 300;
 

@@ -21,7 +21,7 @@ import {
   type CmsBlogPost,
   type CmsLegalPage,
 } from "@/lib/cms";
-import { atTodaysPrice, isChristmasOfferLive } from "@/lib/whop-plan-selection";
+import { atTodaysPrice, isProOfferLive } from "@/lib/whop-plan-selection";
 import { portableTextToMarkdown } from "@/lib/cms/portable-text-markdown";
 import { withoutFaqHeadings } from "@/lib/cms/portable-text-toc";
 import {
@@ -402,7 +402,7 @@ function homeMarkdown() {
 
 function pricingMarkdown() {
   const source = readAppFile("pricing-page.tsx");
-  const offerLive = isChristmasOfferLive();
+  const offerLive = isProOfferLive();
   const plans = pricingPlans
     .map((plan) => {
       const features = plan.features.map((feature) => `- ${feature}`).join("\n");
