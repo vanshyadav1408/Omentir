@@ -723,7 +723,7 @@ export default function AgentsView({
 
       {leadsOnlyTarget ? (
         <div
-          className="m3-dialog-scrim z-[95]"
+          className="m3-dialog-scrim m3-dialog-scrim--compact z-[95]"
           role="presentation"
           onClick={() => (savingLeadsOnly ? undefined : setLeadsOnlyTarget(null))}
         >
@@ -731,7 +731,7 @@ export default function AgentsView({
             role="dialog"
             aria-modal="true"
             aria-labelledby="leads-only-title"
-            className="m3-dialog-surface"
+            className="m3-dialog-surface m3-dialog-surface--compact"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="leads-only-title" className="m3-dialog-title">
@@ -770,7 +770,7 @@ export default function AgentsView({
 
       {deleteAgent ? (
         <div
-          className="m3-dialog-scrim z-[95]"
+          className="m3-dialog-scrim m3-dialog-scrim--compact z-[95]"
           role="presentation"
           onClick={() => setDeleteAgent(null)}
         >
@@ -778,7 +778,7 @@ export default function AgentsView({
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-agent-title"
-            className="m3-dialog-surface"
+            className="m3-dialog-surface m3-dialog-surface--compact"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="delete-agent-title" className="m3-dialog-title">

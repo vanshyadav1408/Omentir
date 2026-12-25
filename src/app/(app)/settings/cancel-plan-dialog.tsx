@@ -155,7 +155,7 @@ export default function CancelPlanDialog({
 
   return createPortal(
     <div
-      className="app-compact m3-dialog-scrim m3-dialog-scrim--compact-mobile z-[220]"
+      className="app-compact m3-dialog-scrim m3-dialog-scrim--compact z-[220]"
       role="presentation"
       onClick={keepPlan}
     >
@@ -167,7 +167,7 @@ export default function CancelPlanDialog({
         aria-labelledby="cancel-plan-title"
         aria-describedby="cancel-plan-description"
         style={{ maxWidth: 440 }}
-        className="m3-dialog-surface m3-dialog-surface--compact-mobile rounded-xl! outline-none"
+        className="m3-dialog-surface m3-dialog-surface--compact rounded-xl! outline-none"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">

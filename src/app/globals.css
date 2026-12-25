@@ -1973,6 +1973,13 @@ html.dark .m3-dialog-surface {
   border: 1px solid var(--google-border);
 }
 
+.m3-dialog-surface--compact {
+  min-width: min(280px, 100%);
+  max-width: 400px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
 /* Multi-step / full-flow surfaces that exceed the basic dialog max width */
 .m3-modal-surface--wide,
 .m3-dialog-surface--wide {
@@ -2274,15 +2281,15 @@ html[data-theme="dark"] .recommended-badge {
   }
 
   /* Short confirmations: centered card (not a tall bottom sheet). */
-  .m3-dialog-scrim.m3-dialog-scrim--compact-mobile,
-  .m3-modal-scrim.m3-dialog-scrim--compact-mobile {
+  .m3-dialog-scrim.m3-dialog-scrim--compact,
+  .m3-modal-scrim.m3-dialog-scrim--compact {
     align-items: center !important;
     padding: 16px !important;
     overflow-y: auto;
   }
 
-  .m3-dialog-surface.m3-dialog-surface--compact-mobile,
-  .m3-modal-surface.m3-dialog-surface--compact-mobile {
+  .m3-dialog-surface.m3-dialog-surface--compact,
+  .m3-modal-surface.m3-dialog-surface--compact {
     width: calc(100% - 32px) !important;
     max-width: 400px !important;
     height: auto !important;
@@ -2296,8 +2303,8 @@ html[data-theme="dark"] .recommended-badge {
       var(--md-sys-motion-easing-standard) both;
   }
 
-  .m3-dialog-surface.m3-dialog-surface--compact-mobile::before,
-  .m3-modal-surface.m3-dialog-surface--compact-mobile::before {
+  .m3-dialog-surface.m3-dialog-surface--compact::before,
+  .m3-modal-surface.m3-dialog-surface--compact::before {
     display: none;
   }
 

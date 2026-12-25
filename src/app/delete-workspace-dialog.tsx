@@ -31,7 +31,7 @@ export default function DeleteWorkspaceDialog({
 
   return createPortal(
     <div
-      className="app-compact m3-dialog-scrim m3-dialog-scrim--compact-mobile z-[220]"
+      className="app-compact m3-dialog-scrim m3-dialog-scrim--compact z-[220]"
       role="presentation"
       onClick={onClose}
     >
@@ -39,7 +39,7 @@ export default function DeleteWorkspaceDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="delete-workspace-title"
-        className="m3-dialog-surface m3-dialog-surface--compact-mobile"
+        className="m3-dialog-surface m3-dialog-surface--compact"
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="delete-workspace-title" className="m3-dialog-title">

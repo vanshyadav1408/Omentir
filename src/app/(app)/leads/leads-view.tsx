@@ -978,7 +978,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
 
       {exportGroup ? (
         <div
-          className="m3-dialog-scrim z-50"
+          className="m3-dialog-scrim m3-dialog-scrim--compact z-50"
           role="presentation"
           onClick={() => setExportGroup(null)}
         >
@@ -986,7 +986,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="export-group-title"
-            className="m3-dialog-surface"
+            className="m3-dialog-surface m3-dialog-surface--compact"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="export-group-title" className="m3-dialog-title">
@@ -1017,7 +1017,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
 
       {deleteGroup ? (
         <div
-          className="m3-dialog-scrim z-50"
+          className="m3-dialog-scrim m3-dialog-scrim--compact z-50"
           role="presentation"
           onClick={() => setDeleteGroup(null)}
         >
@@ -1025,7 +1025,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-group-title"
-            className="m3-dialog-surface"
+            className="m3-dialog-surface m3-dialog-surface--compact"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="delete-group-title" className="m3-dialog-title">

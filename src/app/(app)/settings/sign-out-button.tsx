@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
+import { useHydrated } from "@/app/use-hydrated";
 import { clearStoredResources } from "@/app/sidebar-resource-store";
 import Spinner from "@/app/ui/spinner";
 
@@ -10,12 +11,8 @@ export default function SignOutButton({ localMode = false }: { localMode?: boole
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [mounted, setMounted] = useState(false);
+  const hydrated = useHydrated();
   useBodyScrollLock(open);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -55,10 +52,10 @@ export default function SignOutButton({ localMode = false }: { localMode?: boole
   };
 
   const dialog =
-    open && mounted
+    open && hydrated
       ? createPortal(
           <div
-            className="app-compact m3-dialog-scrim z-[220]"
+            className="app-compact m3-dialog-scrim m3-dialog-scrim--compact z-[220]"
             role="presentation"
             onClick={close}
           >
@@ -66,18 +63,22 @@ export default function SignOutButton({ localMode = false }: { localMode?: boole
               role="dialog"
               aria-modal="true"
               aria-labelledby="sign-out-title"
-              className="m3-dialog-surface"
+              aria-describedby="sign-out-description"
+              className="m3-dialog-surface m3-dialog-surface--compact max-w-[280px]! text-center"
               onClick={(event) => event.stopPropagation()}
             >
               <h2 id="sign-out-title" className="m3-dialog-title">
                 Sign out?
               </h2>
+              <p id="sign-out-description" className="m3-dialog-body">
+                You&apos;ll need to sign in next time.
+              </p>
               {error ? (
                 <p className="mt-3 text-sm text-[var(--md-sys-color-error)]" role="alert">
                   {error}
                 </p>
               ) : null}
-              <div className="m3-dialog-actions">
+              <div className="m3-dialog-actions justify-center!">
                 <button
                   type="button"
                   onClick={close}
