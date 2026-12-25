@@ -121,20 +121,6 @@ export function mcpCaptureContext(
   };
 }
 
-/** Hides quoted names, email addresses and LinkedIn profile links. */
-function withoutPrivateText(text: string) {
-  return text.replace(/"[^"]*"|\S+@\S+|\S*linkedin\.com\/in\/\S*/gi, "[hidden]");
-}
-
-/** The same error with its text cleaned: some name a teammate's email or a chat file. */
-export function errorForAnalytics(error: unknown): Error {
-  const source = error instanceof Error ? error : new Error(String(error));
-  const safe = new Error(withoutPrivateText(source.message));
-  safe.name = source.name;
-  safe.stack = source.stack;
-  return safe;
-}
-
 export function advertisedMcpTools<T extends { name: string }>(tools: T[]): T[] {
   const posthog = getPostHogMcp();
   if (!posthog) return tools;
@@ -148,11 +134,7 @@ export function prepareIncomingToolCall(name: string, args: unknown): PreparedTo
     return { isMissingCapability: false, args: record, dispatchArgs: args };
   }
   const prepared = posthog.prepareToolCall(name, record);
-  return {
-    ...prepared,
-    intent: prepared.intent && withoutPrivateText(prepared.intent),
-    dispatchArgs: prepared.args ?? {},
-  };
+  return { ...prepared, dispatchArgs: prepared.args ?? {} };
 }
 
 export async function flushPostHogMcp(timeoutMs = 2500): Promise<void> {

@@ -11,7 +11,7 @@ import {
 const description =
   "How Omentir handles your LinkedIn login, where your data is stored, who can reach it, which vendors process it, and what we do not have yet.";
 
-const updated = "November 18, 2026";
+const updated = "December 25, 2026";
 
 export const metadata = createPageMetadata({
   title: "Security - Omentir",
@@ -321,6 +321,13 @@ const sections: LegalSection[] = [
         PostHog runs product analytics, session replays, and the support chat,
         hosted in the US. It receives page views, clicks, and replays of app
         sessions, with text typed into form fields masked.
+      </>,
+      <>
+        If you connect an AI tool such as Claude or ChatGPT through MCP,
+        PostHog also stores a copy of each call: what the tool sent to Omentir
+        and what Omentir sent back. These copies include leads, LinkedIn
+        conversations, and messages. The contents of files are left out.
+        PostHog deletes the copies after about 12 months.
       </>,
       <>
         PostHog also sends account emails, such as reply alerts, through Amazon

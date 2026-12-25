@@ -596,7 +596,7 @@ function securityMarkdown() {
         "How Omentir handles your LinkedIn login, where your data is stored, who can reach it, which vendors process it, and what we do not have yet.",
         "/security"
       ),
-      `Last updated: November 18, 2026`,
+      `Last updated: December 25, 2026`,
       "How Omentir protects your LinkedIn login and your data. Omentir is open source, so where this page makes a technical claim, it links to the file in our public code that does the work. Your team can read it and check.",
       numberedSections(sections).join("\n\n"),
     ].join("\n\n")
