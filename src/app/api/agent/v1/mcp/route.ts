@@ -10,6 +10,7 @@ import {
 import {
   advertisedMcpTools,
   attachMcpSessionHeader,
+  errorForAnalytics,
   flushPostHogMcp,
   getMoreToolsResult,
   getPostHogMcp,
@@ -65,13 +66,6 @@ function toolCallParams(params: unknown) {
   return typeof value.name === "string"
     ? { name: value.name, arguments: value.arguments ?? {} }
     : null;
-}
-
-// Files sent in chats and profile photos must not end up in analytics.
-function withoutFileContents(value: unknown): unknown {
-  return JSON.parse(
-    JSON.stringify(value ?? null, (key, item) => (key === "contentBase64" ? "[file]" : item)),
-  );
 }
 
 function requestedProtocolVersion(params: unknown) {
@@ -248,7 +242,6 @@ async function handlePost(request: NextRequest) {
       posthog?.captureMissingCapability({
         ...capture,
         context: prepared.intent,
-        parameters: params.arguments,
       });
       return rpcResult(rpc.id, getMoreToolsResult());
     }
@@ -258,6 +251,8 @@ async function handlePost(request: NextRequest) {
 
     const startedAt = Date.now();
     const toolDescription = agentMcpTools.find((tool) => tool.name === params.name)?.description;
+    // Never pass a tool's arguments or answer to analytics: they hold the
+    // customer's chats, leads and messages.
     try {
       const result = await callAgentTool(auth.context, params.name, prepared.dispatchArgs);
       posthog?.captureToolCall({
@@ -266,8 +261,6 @@ async function handlePost(request: NextRequest) {
         toolDescription,
         intent: prepared.intent,
         intentSource: prepared.intentSource,
-        parameters: withoutFileContents(prepared.dispatchArgs),
-        response: withoutFileContents(result),
         durationMs: Date.now() - startedAt,
         isError: false,
       });
@@ -283,10 +276,9 @@ async function handlePost(request: NextRequest) {
         toolDescription,
         intent: prepared.intent,
         intentSource: prepared.intentSource,
-        parameters: withoutFileContents(prepared.dispatchArgs),
         durationMs: Date.now() - startedAt,
         isError: true,
-        error,
+        error: errorForAnalytics(error),
         errorType: error instanceof AgentApiOperationError ? "operation" : "internal",
       });
       if (error instanceof AgentApiOperationError) {
