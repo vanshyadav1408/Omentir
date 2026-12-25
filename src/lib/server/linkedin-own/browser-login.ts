@@ -15,11 +15,11 @@
 //   pool, or its sticky residential session), so the session is created
 //   from the same IP every later Voyager call uses.
 // - A verification check (email PIN, SMS, authenticator, app approval)
-//   keeps the browser open in this process, keyed by the pending login
-//   id, for up to ten minutes. That means the verify step must reach the
-//   same server process that started the sign-in; the app already runs as
-//   one standalone process, and the pacing queues in transport.ts make
-//   the same assumption.
+//   keeps the browser open in this process, one per person, for up to
+//   13 minutes. That means the verify step must reach the same server
+//   process that started the sign-in; the app already runs as one
+//   standalone process, and the pacing queues in transport.ts make the
+//   same assumption.
 //
 // login.ts still holds the shared error type and the challenge-page
 // reader used to classify what the browser landed on.
@@ -27,12 +27,16 @@
 import { existsSync } from "node:fs";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import {
+  accountBlock,
+  CODE_REJECTED,
+  diagnostic,
   hasCodeError,
   hasSecurityPuzzle,
   hasVisibleLoginError,
   LinkedInLoginError,
   LOGIN_PAGE_URL,
   readChallengePage,
+  statusFailure,
   textContent,
   type LoginFailureReason,
   type VerificationMethod,
@@ -41,7 +45,13 @@ import { proxyIdentityOf, proxyUrlForSession, type ProxyIdentity } from "./trans
 
 const LOGIN_URL = LOGIN_PAGE_URL;
 const FEED_URL = "https://www.linkedin.com/feed/";
-const LIVE_TTL_MS = 10 * 60_000;
+// The ten minutes a person has for LinkedIn's check (pending-logins.ts), plus
+// the sign-in before it and a check still running at the end.
+const LIVE_TTL_MS = 13 * 60_000;
+// Each open sign-in is a whole Chromium, about 200 MB, on the server that also
+// runs the app.
+const MAX_OPEN_BROWSERS = 4;
+const OPEN_PAGE_TIMEOUT_MS = 15_000;
 const POLL_MS = 1_500;
 const POLL_ATTEMPTS = 25;
 // Keep each poll bounded well inside HTTP proxy timeouts; the user can click
@@ -71,6 +81,11 @@ export type LiveBrowserLogin = {
   page: BrowserPage;
   cookies: () => Promise<Record<string, string>>;
   close: () => Promise<void>;
+  // Settles when Chromium is gone, also when the server killed it.
+  gone?: Promise<void>;
+  // That person started another sign-in since.
+  replaced?: () => boolean;
+  // When the browser closes by itself (openBrowser).
   expiresAt: number;
 };
 
@@ -80,6 +95,8 @@ export interface BrowserPage {
   goto: (url: string) => Promise<void>;
   wait: (ms: number) => Promise<void>;
   url: () => string;
+  // HTTP status of the last page load.
+  status?: () => number | undefined;
   title: () => Promise<string>;
   html: () => Promise<string>;
   // Types into the first selector that exists. False when none does.
@@ -97,32 +114,64 @@ const defaultPause = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 
 // ------------------------------------------------------------- live store
 
-const liveLogins = new Map<string, LiveBrowserLogin>();
+// Each person's sign-in browser, known from the moment it starts.
+type OpenBrowser = {
+  ready: Promise<LiveBrowserLogin>;
+  live?: LiveBrowserLogin;
+  // The pending login waiting on it.
+  loginId?: string;
+  // This person started another sign-in since.
+  replaced?: boolean;
+  close: () => Promise<void>;
+};
+const openBrowsers = new Map<string, OpenBrowser>();
 
-function sweepExpired() {
-  const now = Date.now();
-  for (const [id, live] of liveLogins) {
-    if (live.expiresAt > now) continue;
-    liveLogins.delete(id);
-    live.close().catch(() => undefined);
+// Every sign-in browser starts here. Starting again first closes the one that
+// person left behind, wherever it is, so nobody has two. None outlives its
+// time either: one that nobody comes back to closes by itself, and one that
+// was killed (the server runs out of memory) gives its place back.
+function openBrowser(userId: string, launch: () => Promise<LiveBrowserLogin>): OpenBrowser {
+  const earlier = openBrowsers.get(userId);
+  if (!earlier && openBrowsers.size >= MAX_OPEN_BROWSERS) {
+    throw new LinkedInLoginError("busy", "Several LinkedIn sign-ins are running right now. Try again in a few minutes.");
   }
+  if (earlier) earlier.replaced = true;
+  const launched = Promise.resolve(earlier?.close()).then(() => {
+    if (browser.replaced) throw new Error("Replaced before its browser started.");
+    return launch();
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closing: Promise<void> | undefined;
+  const browser: OpenBrowser = {
+    ready: launched.then((started) => {
+      timer = setTimeout(browser.close, started.expiresAt - Date.now());
+      timer.unref();
+      void started.gone?.then(browser.close);
+      return (browser.live = { ...started, close: browser.close, replaced: () => Boolean(browser.replaced) });
+    }),
+    close: () => (closing ??= (async () => {
+      clearTimeout(timer);
+      browser.loginId = undefined;
+      await launched.then((started) => started.close()).catch(() => undefined);
+      if (openBrowsers.get(userId) === browser) openBrowsers.delete(userId);
+    })()),
+  };
+  openBrowsers.set(userId, browser);
+  return browser;
 }
 
+const startedAnother = () => new LinkedInLoginError("replaced", "You started another LinkedIn sign-in. Finish that one.");
+
 export function registerLiveBrowserLogin(id: string, live: LiveBrowserLogin) {
-  sweepExpired();
-  liveLogins.set(id, live);
+  for (const browser of openBrowsers.values()) if (browser.live === live) browser.loginId = id;
 }
 
 export function getLiveBrowserLogin(id: string) {
-  sweepExpired();
-  return liveLogins.get(id);
+  return [...openBrowsers.values()].find((browser) => browser.loginId === id)?.live;
 }
 
 export async function closeLiveBrowserLogin(id: string) {
-  const live = liveLogins.get(id);
-  if (!live) return;
-  liveLogins.delete(id);
-  await live.close().catch(() => undefined);
+  await getLiveBrowserLogin(id)?.close();
 }
 
 // ---------------------------------------------------------------- launch
@@ -153,47 +202,62 @@ function proxyOption(identity: ProxyIdentity) {
 }
 
 async function launchBrowser(input: ProxyIdentity & { userAgent: string; timezone?: string }): Promise<LiveBrowserLogin> {
-  // Loaded on first use, not at module import: playwright-core is a heavy
-  // native-adjacent dependency and route/unit-test imports of this module
-  // must not pay for (or break on) it.
-  const { chromium } = await import("playwright-core");
+  const proxy = proxyOption(input);
   let browser: Browser;
   try {
+    // Loaded on first use, not at module import: playwright-core is a heavy
+    // native-adjacent dependency and route/unit-test imports of this module
+    // must not pay for (or break on) it.
+    const { chromium } = await import("playwright-core");
     browser = await chromium.launch({
       ...(browserExecutable() ? { executablePath: browserExecutable() } : {}),
       headless: process.env.LINKEDIN_BROWSER_HEADLESS !== "0",
       args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled"],
+      timeout: 30_000,
     });
-  } catch {
+  } catch (error) {
+    // Safe to log: the launch is not given the proxy login or the password.
+    console.error("[linkedin-own] sign-in browser did not start:", error instanceof Error ? error.message : error);
     throw new NoBrowserAvailableError(
       "No Chromium browser is available for LinkedIn sign-in. Set LINKEDIN_BROWSER_PATH on the server.",
     );
   }
-  const proxy = proxyOption(input);
-  let context: BrowserContext;
-  try {
-    context = await browser.newContext({
+  const gone = new Promise<void>((resolve) => browser.once("disconnected", () => resolve()));
+  const openPage = async () => {
+    const context = await browser.newContext({
       userAgent: input.userAgent,
       locale: "en-US",
       viewport: { width: 1280, height: 800 },
       ...(input.timezone ? { timezoneId: input.timezone } : {}),
       ...(proxy ? { proxy } : {}),
     });
+    // A time zone Chromium does not know only fails here.
+    return { context, page: await context.newPage() };
+  };
+  try {
+    // Killed at this point, all of it or only its page, Chromium sometimes
+    // never answers, and that person's next sign-in waits for this one.
+    const { context, page } = await Promise.race([
+      openPage(),
+      Promise.race([gone, defaultPause(OPEN_PAGE_TIMEOUT_MS)]).then(() => {
+        throw new Error("The sign-in browser did not open its page.");
+      }),
+    ]);
+    // The server can also end only the page when it runs out of memory.
+    page.on("crash", () => void browser.close().catch(() => undefined));
+    return {
+      page: wrapPage(page),
+      cookies: async () => cookiesOf(context),
+      // Not the context first: a frozen Chromium never answers that, while
+      // closing the browser kills it after 30 seconds.
+      close: () => browser.close(),
+      gone,
+      expiresAt: Date.now() + LIVE_TTL_MS,
+    };
   } catch (error) {
     await browser.close().catch(() => undefined);
     throw error;
   }
-  const page = await context.newPage();
-  const wrapped = wrapPage(page);
-  return {
-    page: wrapped,
-    cookies: async () => cookiesOf(context),
-    close: async () => {
-      await context.close().catch(() => undefined);
-      await browser.close().catch(() => undefined);
-    },
-    expiresAt: Date.now() + LIVE_TTL_MS,
-  };
 }
 
 async function cookiesOf(context: BrowserContext) {
@@ -212,12 +276,19 @@ export function linkedInCookies(all: Array<{ domain: string; name: string; value
 }
 
 function wrapPage(page: Page): BrowserPage {
+  // Read from the response and not from goto, which only throws when LinkedIn
+  // sends an error status without a page.
+  let status: number | undefined;
+  page.on("response", (response) => {
+    if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) status = response.status();
+  });
   return {
     goto: async (url) => {
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45_000 });
     },
     wait: (ms) => page.waitForTimeout(ms),
     url: () => page.url(),
+    status: () => status,
     title: () => page.title().catch(() => ""),
     html: () => page.content().catch(() => ""),
     typeFirst: async (selectors, value) => {
@@ -235,7 +306,9 @@ function wrapPage(page: Page): BrowserPage {
         const locator = page.locator(selector).first();
         if (!(await locator.isVisible().catch(() => false))) continue;
         const navigation = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 12_000 }).catch(() => undefined);
-        await locator.click({ timeout: 15_000 });
+        // Waits for the page the click leads to. LinkedIn answers a sign-in
+        // in two steps that can take several seconds each.
+        await locator.click({ timeout: 30_000 });
         await Promise.race([navigation, page.waitForTimeout(3_000)]);
         return true;
       }
@@ -298,21 +371,17 @@ export function classifyBrowserPage(input: {
     };
   }
   if (hasSession && !/\/checkpoint\//i.test(path)) return { kind: "signed_in" };
-  if (hasVisibleLoginError(html)) {
+  // Read first: LinkedIn marks a wrong code the way it marks a wrong password.
+  const challenge = readChallengePage(html, url);
+  if (!challenge && hasVisibleLoginError(html)) {
     return {
       kind: "failure",
       reason: "bad_credentials",
       message: "LinkedIn didn't accept that sign-in. Check your email and password and try again.",
     };
   }
-  if (/too many|unusual activity|temporarily restricted|try again later/i.test(text)) {
-    return {
-      kind: "failure",
-      reason: "blocked",
-      message: "LinkedIn is limiting sign-in attempts for this account. Wait a while, then try again.",
-    };
-  }
-  const challenge = readChallengePage(html, url);
+  const block = accountBlock(text);
+  if (block) return { kind: "failure", reason: block.reason, message: block.message };
   if (challenge) {
     return {
       kind: "challenge",
@@ -355,13 +424,25 @@ async function readState(live: LiveBrowserLogin, submitted = false, settledTicks
   });
 }
 
-// Polls until the page settles into a state worth reporting. A challenge
-// seen again at the same URL after a code submit means the code failed.
+// A page this flow has no answer for. LinkedIn's status says more than a
+// guess, and the log gets what login.ts logs for the plain sign-in.
+async function unexpectedPage(live: LiveBrowserLogin, step: string, message: string) {
+  // Fails when the browser has closed, which looks like a page without its form.
+  await live.cookies();
+  const status = live.page.status?.();
+  diagnostic(step, status ?? 0, live.page.url(), await live.page.html());
+  return statusFailure(status) || new LinkedInLoginError("unexpected", message);
+}
+
+// Polls until the page settles into a state worth reporting. After a code
+// (sentCodeFor) the same kind of check again means the code failed, at
+// whatever address. Another kind is LinkedIn's next check.
 async function settle(
   live: LiveBrowserLogin,
   pause: (ms: number) => Promise<void>,
   attempts = POLL_ATTEMPTS,
   previousChallengeUrl?: string,
+  sentCodeFor?: VerificationMethod,
 ): Promise<BrowserLoginOutcome> {
   if (previousChallengeUrl) await pause(1_000);
   let appChallenge: Extract<PageState, { kind: "challenge" }> | undefined;
@@ -373,8 +454,9 @@ async function settle(
       const retry = Boolean(previousChallengeUrl && samePath(live.page.url(), previousChallengeUrl));
       // App approval: the same check page stays up until the person
       // approves on their phone, so keep polling instead of reporting
-      // the check again straight away.
-      if (retry && state.method === "app") {
+      // the check again straight away. After a code it is a new check, which
+      // they have not been asked for yet.
+      if (retry && state.method === "app" && !sentCodeFor) {
         appChallenge = state;
         await pause(POLL_MS);
         continue;
@@ -389,7 +471,7 @@ async function settle(
         kind: "challenge",
         method: state.method,
         ...(state.hint ? { hint: state.hint } : {}),
-        ...(retry ? { retryError: "That code didn't work. Check it and try again, or request a new one from LinkedIn." } : {}),
+        ...(state.method === sentCodeFor ? { retryError: CODE_REJECTED } : {}),
         live,
       };
     }
@@ -406,7 +488,7 @@ async function settle(
       live,
     };
   }
-  throw new LinkedInLoginError("unexpected", "LinkedIn sign-in didn't finish. Try again later.");
+  throw await unexpectedPage(live, "settle", "LinkedIn sign-in didn't finish. Try again later.");
 }
 
 function samePath(a: string, b: string) {
@@ -435,14 +517,20 @@ async function finishSignIn(live: LiveBrowserLogin): Promise<BrowserLoginOutcome
 // ----------------------------------------------------------------- flows
 
 export async function startBrowserLinkedInLogin(
-  input: ProxyIdentity & { email: string; password: string; userAgent: string; timezone?: string },
+  input: ProxyIdentity & { userId: string; email: string; password: string; userAgent: string; timezone?: string },
   deps: BrowserLoginDeps = {},
 ): Promise<BrowserLoginOutcome> {
   const pause = deps.pause || defaultPause;
-  const launch = deps.launch || launchBrowser;
-  const live = await launch({ userAgent: input.userAgent, ...proxyIdentityOf(input), ...(input.timezone ? { timezone: input.timezone } : {}) });
+  const browser = openBrowser(input.userId, () => (deps.launch || launchBrowser)({
+    userAgent: input.userAgent,
+    ...proxyIdentityOf(input),
+    ...(input.timezone ? { timezone: input.timezone } : {}),
+  }));
   try {
-    await live.page.goto(LOGIN_URL);
+    const live = await browser.ready;
+    await live.page.goto(LOGIN_URL).catch((error) => {
+      throw statusFailure(live.page.status?.()) || error;
+    });
     // Let the bot check run before touching the form.
     await pause(2_000);
     const landed = await readState(live);
@@ -455,47 +543,61 @@ export async function startBrowserLinkedInLogin(
       if (!(await live.page.typeFirst(USERNAME_SELECTORS, input.email.trim()))) {
         const state = await readState(live);
         if (state.kind === "failure") throw new LinkedInLoginError(state.reason, state.message);
-        throw new LinkedInLoginError("unexpected", "LinkedIn's sign-in page has changed. Omentir can't sign in with a password right now.");
+        throw await unexpectedPage(live, "page", "LinkedIn's sign-in page has changed. Omentir can't sign in with a password right now.");
       }
     }
     await live.page.typeFirst(PASSWORD_SELECTORS, input.password);
     await pause(600);
     if (!(await live.page.clickFirst(SUBMIT_SELECTORS))) {
-      throw new LinkedInLoginError("unexpected", "LinkedIn's sign-in page has changed. Omentir can't sign in with a password right now.");
+      throw await unexpectedPage(live, "page", "LinkedIn's sign-in page has changed. Omentir can't sign in with a password right now.");
     }
     const outcome = await settle(live, pause);
     if (outcome.kind === "signed_in") await live.close().catch(() => undefined);
     return outcome;
   } catch (error) {
-    await live.close().catch(() => undefined);
-    throw error;
+    await browser.close();
+    throw browser.replaced ? startedAnother() : error;
   }
 }
 
 // Sends the code (or, for app approval, just waits for the approval) in
-// the browser that is still sitting on LinkedIn's check page.
+// the browser that is still sitting on LinkedIn's check page. The method is
+// the check the person was looking at, which LinkedIn may have moved on from.
 export async function submitBrowserLinkedInChallenge(
   live: LiveBrowserLogin,
   input: { code?: string; method: VerificationMethod },
   deps: BrowserLoginDeps = {},
+): Promise<BrowserLoginOutcome> {
+  return passCheck(live, input, deps).catch((error) => {
+    throw live.replaced?.() ? startedAnother() : error;
+  });
+}
+
+async function passCheck(
+  live: LiveBrowserLogin,
+  input: { code?: string; method: VerificationMethod },
+  deps: BrowserLoginDeps,
 ): Promise<BrowserLoginOutcome> {
   const pause = deps.pause || defaultPause;
   const previousUrl = live.page.url();
   if (input.method !== "app") {
     const code = (input.code || "").replace(/\s+/g, "");
     if (!/^[A-Za-z0-9]{4,12}$/.test(code)) {
-      throw new LinkedInLoginError("bad_credentials", "Enter the code exactly as LinkedIn shows it.");
+      throw new LinkedInLoginError("malformed_code", "Enter the code exactly as LinkedIn shows it.");
     }
+    // LinkedIn took the code of an earlier press and moved on, but that answer
+    // never reached the person: show its next check, a used code is no use there.
+    const now = await readState(live);
+    if (now.kind === "challenge" && now.method !== input.method) return settle(live, pause);
     if (!(await live.page.typeFirst(CODE_SELECTORS, code))) {
-      // The check page moved on (or expired) since the code was sent.
-      const state = await readState(live);
-      if (state.kind === "signed_in") return finishSignIn(live);
-      if (state.kind === "failure") throw new LinkedInLoginError(state.reason, state.message);
-      throw new LinkedInLoginError("unexpected", "LinkedIn's check page has changed. Start the sign-in again.");
+      // LinkedIn is between two pages, or this check has ended.
+      const next = await settle(live, pause);
+      if (next.kind !== "challenge" || next.method !== input.method) return next;
+      throw await unexpectedPage(live, "verify", "LinkedIn's check page has changed. Start the sign-in again.");
     }
     await pause(400);
     await live.page.clickFirst(SUBMIT_SELECTORS);
-    const outcome = await settle(live, pause, POLL_ATTEMPTS, previousUrl);
+    const outcome = await settle(live, pause, POLL_ATTEMPTS, previousUrl, input.method);
     if (outcome.kind === "signed_in") await live.close().catch(() => undefined);
     return outcome;
   }

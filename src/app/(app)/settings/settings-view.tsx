@@ -541,6 +541,9 @@ export default function SettingsView({
   const linkedInIsUnlimited = !Number.isFinite(linkedInAccountCap);
   const subscriptionActive =
     ownBilling?.status === "active" || ownBilling?.status === "bypassed";
+  // Outreach, and so account health, needs a plan on the workspace itself.
+  const workspaceActive =
+    localMode || workspace.billing?.status === "active" || workspace.billing?.status === "bypassed";
   // Extra seats renew as their own membership, so they do not count here.
   const planRenewsOnWhop =
     ownBilling !== undefined && billingRenewsOnWhop({ ...ownBilling, extraLinkedInSeats: 0 });
@@ -1013,7 +1016,7 @@ export default function SettingsView({
                   </p>
                 )}
 
-                {loadedLinkedInAccounts.length ? (
+                {workspaceActive && loadedLinkedInAccounts.length ? (
                   <>
                     <div className="my-8 h-px bg-zinc-200" />
                     <SectionHeader title="Account health" />

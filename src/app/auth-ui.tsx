@@ -2,6 +2,8 @@
 
 import {
   forwardRef,
+  useId,
+  useState,
   type InputHTMLAttributes,
   type ReactNode,
   type TextareaHTMLAttributes,
@@ -46,6 +48,44 @@ export function AuthField({
       <span className="auth-label">{label}</span>
       <input className="auth-input" {...props} />
     </label>
+  );
+}
+
+export function AuthPasswordField({
+  label,
+  className = "auth-input",
+  labelClassName = "",
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; labelClassName?: string }) {
+  const generatedId = useId();
+  const id = props.id ?? generatedId;
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className="min-w-0">
+      <label className={`auth-label ${labelClassName}`} htmlFor={id}>{label}</label>
+      <div className="relative">
+        <input
+          {...props}
+          id={id}
+          type={visible ? "text" : "password"}
+          className={`block ${className} pr-12! [&::-ms-reveal]:hidden`}
+        />
+        <button
+          type="button"
+          aria-label={visible ? "Hide password" : "Show password"}
+          disabled={props.disabled || props.readOnly}
+          onClick={() => setVisible((shown) => !shown)}
+          className="absolute inset-y-0 right-0 grid w-12 cursor-pointer place-items-center rounded-full text-[var(--site-text-2)] transition-colors hover:text-[var(--site-text)] focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[var(--site-primary)] disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="3" />
+            {!visible && <path d="M3 3l18 18" />}
+          </svg>
+        </button>
+      </div>
+    </div>
   );
 }
 

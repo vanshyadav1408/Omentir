@@ -1,6 +1,7 @@
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import * as fx from "./test-fixtures";
 import { decryptSessionSecret } from "./session-crypto";
+import { LinkedInResponseError } from "../linkedin-errors";
 
 mock.module("server-only", () => ({}));
 mock.module("../lead-avatar-cache", () => ({ queueLeadAvatarPersist: () => {} }));
@@ -83,7 +84,22 @@ mock.module("../firebase", () => ({
   normalizeLinkedInProfileUrl: (value: string) => value,
 }));
 const realTransport = await import("./transport");
-mock.module("./transport", () => ({ ...realTransport, voyagerRequest: async () => fx.meResponse }));
+// Reads of "who is this session?", and how the next ones fail.
+let meReads = 0;
+let meFailures: Array<Error | undefined> = [];
+// How long each of them takes to fail.
+let failsAfterMs = 0;
+let clock = 0;
+mock.module("./transport", () => ({
+  ...realTransport,
+  voyagerRequest: async () => {
+    meReads += 1;
+    const failure = meFailures.shift();
+    if (failure) clock += failsAfterMs;
+    if (failure) throw failure;
+    return fx.meResponse;
+  },
+}));
 const { connectOwnLinkedInAccount } = await import("./connect");
 const { saveLinkedInAccount, claimSystemTask, releaseSystemTask, hasOtherLinkedInConnection } = await import("../data");
 const { deleteOwnSession, invalidateOwnSession, loadOwnSession, markOwnSessionExpired, sessionHooks } = await import("./session-store");
@@ -104,7 +120,7 @@ function legacyAccount() {
   rows.set("campaigns/campaign", { id: "campaign", workspaceId: "a", linkedInAccountId: "original-seat", status: "active" });
 }
 beforeEach(() => {
-  rows.clear(); failCommit = false;
+  rows.clear(); failCommit = false; meReads = 0; meFailures = []; failsAfterMs = 0;
   invalidateOwnSession(accountId);
   process.env.LINKEDIN_SESSION_KEY = Buffer.alloc(32, 7).toString("base64"); process.env.RUN_LOCALLY = "";
   workspace("a"); workspace("b");
@@ -142,6 +158,55 @@ test("a LinkedIn account counts as still in use until its last login disconnects
   expect(await hasOtherLinkedInConnection(first)).toBe(true);
   rows.get(`linkedinAccounts/${second.id}`)!.status = "disconnected";
   expect(await hasOtherLinkedInConnection(first)).toBe(false);
+});
+
+// This read comes right after LinkedIn took the person's one-time code, so one
+// dropped connection meant signing in again and waiting for a new code.
+test("one hiccup while checking the new session does not lose the sign-in", async () => {
+  const typed = (status: number, type: string) => new LinkedInResponseError(status, "LinkedIn request failed", JSON.stringify({ type }));
+  // One address throughout: a reconnect from another one checks the session twice.
+  const connect = () => connectOwnLinkedInAccount({ ...input, workspaceId: "a", proxySessionId: "aaaaaaaaaaaaaaaa" });
+  for (const hiccup of [typed(503, "errors/network_unreachable"), typed(502, "errors/provider_error"), new Error("The socket connection was closed unexpectedly.")]) {
+    meReads = 0;
+    meFailures = [hiccup];
+    expect((await connect()).accountId).toBe(accountId);
+    expect(meReads).toBe(2);
+  }
+
+  // LinkedIn's own answer does not change by asking again.
+  for (const answer of [typed(401, "errors/disconnected_account"), typed(429, "errors/too_many_requests"), typed(503, "errors/provider_blocked"), typed(503, "errors/provider_unconfigured")]) {
+    meReads = 0;
+    meFailures = [answer];
+    await expect(connect()).rejects.toBe(answer);
+    expect(meReads).toBe(1);
+  }
+});
+
+// The page gives up after a minute, and the sign-in itself took part of it.
+test("a check that was slow to fail is not repeated", async () => {
+  const realNow = Date.now.bind(Date);
+  const now = spyOn(Date, "now").mockImplementation(() => realNow() + clock);
+  try {
+    const timeout = new DOMException("The operation timed out.", "TimeoutError");
+    for (const [error, seconds, reads] of [[timeout, 30, 1], [new Error("The socket connection was closed unexpectedly."), 25, 1], [new Error("The socket connection was closed unexpectedly."), 4, 2]] as const) {
+      meReads = 0;
+      meFailures = [error];
+      failsAfterMs = seconds * 1000;
+      await connectOwnLinkedInAccount({ ...input, workspaceId: "a", proxySessionId: "aaaaaaaaaaaaaaaa" }).catch(() => undefined);
+      expect(meReads).toBe(reads);
+    }
+  } finally {
+    now.mockRestore();
+  }
+});
+
+// A reconnect asks a second time, from the address the account already had.
+test("one hiccup in the second check of a reconnect does not lose the sign-in either", async () => {
+  await connectOwnLinkedInAccount({ ...input, workspaceId: "a", proxySessionId: "aaaaaaaaaaaaaaaa" });
+  meReads = 0;
+  meFailures = [undefined, new Error("The socket connection was closed unexpectedly.")];
+  expect((await connectOwnLinkedInAccount({ ...input, workspaceId: "a", proxySessionId: "bbbbbbbbbbbbbbbb" })).accountId).toBe(accountId);
+  expect(meReads).toBe(3);
 });
 
 test("a failed account commit never leaves new credentials behind", async () => {

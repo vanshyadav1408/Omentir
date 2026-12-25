@@ -229,6 +229,13 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const resource = url.searchParams.get("resource") || "";
 
+  // Before the plan check: LinkedIn is connected before buying, and whoever has
+  // no plan must still see the account and be able to disconnect it.
+  if (resource === "linkedinAccounts") {
+    const { accounts } = await listVerifiedLinkedInAccounts((await workspacePromise).id);
+    return NextResponse.json({ accounts });
+  }
+
   const requestedResources = resource.split(",").filter(Boolean);
   if (requestedResources.length) {
     const [workspace, subscribed] = await Promise.all([workspacePromise, subscribedPromise]);
@@ -392,12 +399,6 @@ export async function GET(request: Request) {
     const workspace = await workspacePromise;
     if (!(await subscribedPromise)) return subscriptionRequired();
     return NextResponse.json({ health: await loadLinkedInHealth(workspace) });
-  }
-  if (resource === "linkedinAccounts") {
-    const workspace = await workspacePromise;
-    if (!(await subscribedPromise)) return subscriptionRequired();
-    const { accounts } = await listVerifiedLinkedInAccounts(workspace.id);
-    return NextResponse.json({ accounts });
   }
   if (resource === "linkedinInbox") {
     // Use the workspace's connected accounts straight from Firestore - the

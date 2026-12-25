@@ -20,6 +20,8 @@ export const dynamic = "force-dynamic";
 const inputSchema = z.object({
   loginId: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/),
   code: z.string().trim().max(32).optional(),
+  // The check on the person's screen.
+  method: z.enum(["email", "sms", "authenticator", "app", "code"]).optional(),
 });
 
 const RESTART = { restart: true };
@@ -31,6 +33,8 @@ export async function POST(request: NextRequest) {
   if (guard instanceof NextResponse) return guard;
 
   let loginId: string | undefined;
+  // A code works once. After LinkedIn took it, only a new sign-in helps.
+  let codeUsed = false;
   try {
     const parsed = inputSchema.safeParse(await readJsonBody<unknown>(request, 4 * 1024));
     if (!parsed.success) return json({ error: "Enter the code exactly as LinkedIn shows it." }, 400);
@@ -55,7 +59,9 @@ export async function POST(request: NextRequest) {
     // this process. Older pending sign-ins hold a stored check form and
     // finish over plain HTTP instead.
     const live = getLiveBrowserLogin(loginId);
+    const method = parsed.data.method ?? pending.method;
     if (!live && !pending.challenge) {
+      console.warn("[linkedin-own] code step ended: its sign-in browser is gone");
       await deletePendingLogin(loginId);
       return json({ error: "This sign-in expired. Enter your email and password again.", ...RESTART }, 410);
     }
@@ -63,7 +69,7 @@ export async function POST(request: NextRequest) {
     let outcome;
     try {
       outcome = live
-        ? await submitBrowserLinkedInChallenge(live, { code: parsed.data.code, method: pending.method })
+        ? await submitBrowserLinkedInChallenge(live, { code: parsed.data.code, method })
         : await submitLinkedInChallenge({
             cookies: pending.cookies,
             challenge: pending.challenge!,
@@ -73,29 +79,40 @@ export async function POST(request: NextRequest) {
           });
     } catch (error) {
       // A malformed code never reached LinkedIn: keep the sign-in open.
-      if (error instanceof LinkedInLoginError && error.reason === "bad_credentials") {
-        return json({ error: error.message, needsVerification: true, loginId, method: pending.method }, 400);
+      if (error instanceof LinkedInLoginError && error.reason === "malformed_code") {
+        return json({ error: error.message, needsVerification: true, loginId, method }, 400);
       }
-      if (error instanceof LinkedInLoginError) {
+      // Anything else that is not LinkedIn's answer was most likely a slow
+      // page, which the next try picks up, unless the browser itself is gone.
+      const browserGone = live ? await live.cookies().then(() => false, () => true) : false;
+      if (error instanceof LinkedInLoginError || browserGone) {
         await closeLiveBrowserLogin(loginId);
         await deletePendingLogin(loginId).catch(() => undefined);
-        return connectFailureResponse(error, RESTART);
+        // LinkedIn had taken the password already, so being back at its
+        // sign-in page means it ended the check.
+        const ended = error instanceof LinkedInLoginError && error.reason === "bad_credentials";
+        return connectFailureResponse(
+          ended ? new LinkedInLoginError("check_ended", "LinkedIn ended this check. Start the sign-in again.") : error,
+          RESTART,
+        );
       }
       throw error;
     }
 
     if (outcome.kind === "challenge") {
+      if (outcome.retryError) console.warn(`[linkedin-own] check not passed: ${outcome.method} (try ${pending.attempts + 1})`);
       await updatePendingLogin(loginId, {
         ...("cookies" in outcome ? { cookies: outcome.cookies, challenge: outcome.challenge } : {}),
         method: outcome.method,
-        attempts: pending.attempts + 1,
+        // Another kind of check starts with all its tries.
+        attempts: outcome.retryError ? pending.attempts + 1 : outcome.method === pending.method ? pending.attempts : 0,
         ...(outcome.hint ? { hint: outcome.hint } : {}),
       });
       return verificationResponse(loginId, outcome, outcome.retryError ? 400 : 200);
     }
+    codeUsed = true;
     await closeLiveBrowserLogin(loginId);
-
-    await deletePendingLogin(loginId);
+    await deletePendingLogin(loginId).catch(() => undefined);
     const account = await connectOwnLinkedInAccount({
       workspaceId: pending.workspaceId,
       connectedByUserId: guard.userId,
@@ -108,6 +125,6 @@ export async function POST(request: NextRequest) {
     if (pending.proxyPort) await releaseProxy(pending.proxySessionId, { rest: false }).catch(() => undefined);
     return connectedResponse(account);
   } catch (error) {
-    return connectFailureResponse(error);
+    return connectFailureResponse(error, codeUsed ? RESTART : {});
   }
 }

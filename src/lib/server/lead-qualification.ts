@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "crypto";
 import { companySizeFits, requestedCompanySize } from "../company-size";
-import { consumeDailyQuota } from "./data";
+import { consumeLeadCheck } from "./data";
 import { claimWorkspaceLead } from "./workspace-lead-history";
 import { expandedTargetTitles, matchesTargetTitle } from "./ai";
 import { intentProduct, intentQuestions, scoreIntent, type IntentEvidence } from "./intent-scoring";
@@ -21,13 +21,13 @@ const JEV_MODEL = "jev-latest";
 const JEV_ATTEMPTS = 3;
 const JEV_ATTEMPT_TIMEOUT_MS = 15_000;
 
-// Jev calls per workspace per local day, shared by all of its agents. Once
-// spent, discovery stops quietly until the workspace's next local midnight.
+// Jev calls per workspace per local day, shared out among its agents by
+// getLeadCheckShare. Once an agent's part is spent, its search stops quietly.
 export const DAILY_LEAD_FILTER_LIMIT = 300;
 
 export class LeadFilterCapReached extends Error {
-  constructor(workspaceId: string) {
-    super(`Workspace ${workspaceId} used its ${DAILY_LEAD_FILTER_LIMIT} lead filters for today.`);
+  constructor(agent: Agent) {
+    super(`Agent ${agent.id} has no lead filter left for now.`);
     this.name = "LeadFilterCapReached";
   }
 }
@@ -147,6 +147,8 @@ export async function scoreLeadForProduct(
   agent: Agent,
   timezone: string | undefined,
   signals?: { evidence: IntentEvidence[]; roleChecked: boolean },
+  // How many of the workspace's lead filters this agent may use today.
+  part = DAILY_LEAD_FILTER_LIMIT,
 ): Promise<LeadScore> {
   // Do not throw here: one missing config would mark every discovery agent Error
   // after the first candidate. Callers treat a low score as "skip this lead".
@@ -307,8 +309,8 @@ export async function scoreLeadForProduct(
     };
   }
   try {
-    if (!(await consumeDailyQuota(agent.workspaceId, "leadFilters", DAILY_LEAD_FILTER_LIMIT, timezone))) {
-      throw new LeadFilterCapReached(agent.workspaceId);
+    if (!(await consumeLeadCheck(agent, DAILY_LEAD_FILTER_LIMIT, part, timezone))) {
+      throw new LeadFilterCapReached(agent);
     }
     const answers = await askJev(state, questions, apiKey);
     const verdict = leadFitFromAnswers(answers, context.basis);

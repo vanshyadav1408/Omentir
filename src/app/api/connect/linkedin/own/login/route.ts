@@ -10,7 +10,7 @@ import {
   type BrowserLoginOutcome,
 } from "@/lib/server/linkedin-own/browser-login";
 import { connectOwnLinkedInAccount, LinkedInConnectError } from "@/lib/server/linkedin-own/connect";
-import { startLinkedInLogin, type LoginOutcome } from "@/lib/server/linkedin-own/login";
+import { LinkedInLoginError, startLinkedInLogin, type LoginOutcome } from "@/lib/server/linkedin-own/login";
 import { savePendingLogin } from "@/lib/server/linkedin-own/pending-logins";
 import { NO_FREE_PROXY_MESSAGE, releaseProxy, requestCountry, reserveProxy } from "@/lib/server/linkedin-own/proxy-pool";
 import { serializeCookies, type ProxyIdentity } from "@/lib/server/linkedin-own/transport";
@@ -19,7 +19,8 @@ import { connectFailureResponse, connectedResponse, guardOwnConnect, json, verif
 export const dynamic = "force-dynamic";
 
 const inputSchema = z.object({
-  email: z.string().trim().min(3).max(320).regex(/^\S+$/),
+  // Neither an email address nor a phone number needs its spaces.
+  email: z.string().transform((value) => value.replace(/\s+/g, "")).pipe(z.string().min(3).max(320)),
   password: z.string().min(1).max(1024),
   userAgent: z.string().trim().min(1).max(1024),
   timezone: z.string().max(100).optional(),
@@ -51,10 +52,18 @@ export async function POST(request: NextRequest) {
     // hosts that have no browser binary installed.
     let outcome: BrowserLoginOutcome | LoginOutcome;
     try {
-      outcome = await startBrowserLinkedInLogin({ email, password, userAgent, ...proxy, ...(timezone ? { timezone } : {}) });
+      outcome = await startBrowserLinkedInLogin({ userId: guard.userId, email, password, userAgent, ...proxy, ...(timezone ? { timezone } : {}) });
     } catch (error) {
       if (!(error instanceof NoBrowserAvailableError)) throw error;
-      outcome = await startLinkedInLogin({ email, password, userAgent, ...proxy });
+      outcome = await startLinkedInLogin({ email, password, userAgent, ...proxy }).catch((refusal) => {
+        // LinkedIn turns every plain sign-in away, so the missing browser is
+        // what went wrong.
+        if (!(refusal instanceof LinkedInLoginError) || refusal.reason !== "refused") throw refusal;
+        throw new LinkedInLoginError(
+          "refused",
+          "Omentir couldn't open its sign-in browser, so password sign-in isn't available right now. Use a browser session instead.",
+        );
+      });
     }
 
     if (outcome.kind === "challenge") {

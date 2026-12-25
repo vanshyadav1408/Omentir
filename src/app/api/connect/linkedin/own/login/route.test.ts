@@ -1,5 +1,6 @@
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { NextRequest } from "next/server";
+import { LinkedInResponseError } from "@/lib/server/linkedin-errors";
 
 mock.module("server-only", () => ({}));
 let userId: string | null = "user-1";
@@ -19,6 +20,7 @@ class NoBrowserError extends Error {}
 class ConnectError extends Error {}
 
 let httpLoginResult: unknown;
+let httpLoginError: Error | undefined;
 const httpLogins: Array<Record<string, unknown>> = [];
 
 mock.module("@/lib/server/auth", () => ({ auth: async () => ({ userId }) }));
@@ -29,6 +31,7 @@ mock.module("@/lib/server/linkedin-own/login", () => ({
   LinkedInLoginError: LoginError,
   startLinkedInLogin: async (input: Record<string, unknown>) => {
     httpLogins.push(input);
+    if (httpLoginError) throw httpLoginError;
     return httpLoginResult;
   },
 }));
@@ -84,6 +87,7 @@ beforeEach(() => {
   userId = "user-1";
   loginResult = { kind: "signed_in", cookies: { li_at: "AQED", JSESSIONID: '"ajax:1"' } };
   loginError = undefined;
+  httpLoginError = undefined;
   connectError = undefined;
   logins.length = 0;
   connections.length = 0;
@@ -106,7 +110,8 @@ test("a direct sign-in connects through the same proxy session and returns no se
   expect(body).not.toContain("AQED");
   expect(logins[0].proxySessionId).toMatch(/^[a-f0-9]{16}$/);
   expect(reserved).toEqual([{ proxySessionId: logins[0].proxySessionId as string, country: "IN" }]);
-  expect(logins[0]).toMatchObject({ proxyPort: 8001, proxyCountry: "IN" });
+  // Whose sign-in it is decides which earlier one it replaces.
+  expect(logins[0]).toMatchObject({ userId: "user-1", proxyPort: 8001, proxyCountry: "IN" });
   expect(connections).toEqual([{
     workspaceId: "owned-workspace",
     connectedByUserId: "user-1",
@@ -150,6 +155,16 @@ test("only Omentir's own signed-in page can send a password", async () => {
   expect(logins).toHaveLength(0);
 });
 
+// Phones and saved contacts write numbers with spaces. They were refused with
+// "Enter your LinkedIn email and password.", although both were filled in.
+test("a phone number typed with spaces signs in like the same number without them", async () => {
+  for (const typed of ["+91 98765 43210", " +919876543210 ", "+91\u00a098765\u00a043210"]) {
+    expect((await POST(request({ ...input, email: typed }))).status).toBe(200);
+    expect(logins.at(-1)?.email).toBe("+919876543210");
+  }
+  expect((await POST(request({ ...input, email: "   " }))).status).toBe(400);
+});
+
 test("LinkedIn refusals map to actionable responses", async () => {
   loginError = new LoginError("bad_credentials", "LinkedIn didn't accept that sign-in.");
   const rejected = await POST(request());
@@ -165,6 +180,70 @@ test("LinkedIn refusals map to actionable responses", async () => {
 
   loginError = new LoginError("blocked", "Too many attempts.");
   expect((await POST(request())).status).toBe(429);
+
+  // This server is full: nothing is wrong with what the person entered.
+  loginError = new LoginError("busy", "Several sign-ins are running.");
+  expect((await POST(request())).status).toBe(503);
+});
+
+// None of these left a trace, so nobody could tell why connects failed.
+test("every refused sign-in leaves its reason in the log, without the person's details", async () => {
+  const log = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const logged = async (refusal: { login?: Error; connect?: Error }) => {
+      log.mockClear();
+      loginError = refusal.login;
+      connectError = refusal.connect;
+      await POST(request());
+      const lines = log.mock.calls.flat().join(" ");
+      expect(lines).not.toContain("sam@example.com");
+      expect(lines).not.toContain(PASSWORD);
+      return lines;
+    };
+    for (const reason of ["bad_credentials", "refused", "blocked", "restricted", "unsupported_check", "busy", "replaced", "unexpected"]) {
+      expect(await logged({ login: new LoginError(reason, `about sam@example.com ${PASSWORD}`) })).toContain(reason);
+    }
+    // Signed in, and then not connected.
+    expect(await logged({ connect: new ConnectError("Your current plan supports up to 1 LinkedIn account.") })).toContain("current plan");
+    const refused = new LinkedInResponseError(401, "LinkedIn request failed", JSON.stringify({ type: "errors/disconnected_account" }));
+    expect(await logged({ connect: refused })).toContain("errors/disconnected_account");
+  } finally {
+    log.mockRestore();
+  }
+});
+
+// Most sign-ins whose browser was killed fail while reading its cookies, and
+// the log withheld that line as if it held a session.
+test("the log says that the browser was closed, and still withholds a session", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    loginError = new Error("cookies: Target page, context or browser has been closed");
+    await POST(request());
+    expect(log.mock.calls.flat().join(" ")).toContain("browser has been closed");
+
+    log.mockClear();
+    for (const message of ["Header 'cookie' has invalid value: 'bcookie=v2; lang=en'", "Header '26' has invalid value: 'li_at=AQED'"]) {
+      loginError = new Error(message);
+      await POST(request());
+    }
+    expect(log.mock.calls.flat().join(" ")).not.toContain("invalid value");
+  } finally {
+    log.mockRestore();
+  }
+});
+
+// A browser too slow for the typing ends in an error that quotes what it typed.
+test("a sign-in that runs out of time while typing is logged without what was typed", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    loginError = Object.assign(new Error('pressSequentially: Timeout 15000ms exceeded.\nCall log:\n  - elementHandle.type("sam@example.com")\n'), { name: "TimeoutError" });
+    expect((await POST(request())).status).toBe(503);
+    const lines = log.mock.calls.flat().join(" ");
+    expect(lines).toContain("Timeout 15000ms exceeded");
+    expect(lines).not.toContain("sam@example.com");
+  } finally {
+    log.mockRestore();
+  }
 });
 
 test("with no static IP free, the password never reaches LinkedIn", async () => {
@@ -207,4 +286,20 @@ test("hosts without a Chromium binary fall back to direct checkpoint sign-in ins
     cookieHeader: 'li_at=AQEDhttp; JSESSIONID="ajax:9"',
     proxySessionId: logins[0].proxySessionId,
   });
+});
+
+// LinkedIn always turns the plain sign-in away. Blaming LinkedIn hid that the
+// server's own browser was broken.
+test("a refusal without a sign-in browser is reported as Omentir's problem, with the way that still works", async () => {
+  loginError = new NoBrowserError("No Chromium installed");
+  httpLoginError = new LoginError("refused", "LinkedIn refused the sign-in request from Omentir.");
+  const response = await POST(request());
+  const body = await response.json();
+  expect(body.error).toContain("sign-in browser");
+  expect(body.error).not.toContain("LinkedIn refused");
+  expect(body.fallback).toBe(true);
+
+  // Anything else the plain sign-in says is about the person's sign-in.
+  httpLoginError = new LoginError("bad_credentials", "LinkedIn didn't accept that sign-in.");
+  expect((await (await POST(request())).json()).error).toBe("LinkedIn didn't accept that sign-in.");
 });

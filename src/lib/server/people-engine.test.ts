@@ -43,7 +43,7 @@ let storedStaff: unknown[];
 
 // Everything the run asked LinkedIn for, in order.
 let asked: string[];
-let judged: Array<{ lead: Partial<Lead>; agent: Agent }>;
+let judged: Array<{ lead: Partial<Lead>; agent: Agent; part?: number }>;
 let verdict: (lead: Partial<Lead>) => object;
 let save: (lead: Partial<Lead>) => void;
 
@@ -87,8 +87,8 @@ mock.module("./workspace-lead-history", () => ({
 }));
 mock.module("./lead-qualification", () => ({
   LeadFilterCapReached,
-  scoreLeadForProduct: async (lead: Partial<Lead>, _profile: unknown, agent: Agent) => {
-    judged.push({ lead, agent });
+  scoreLeadForProduct: async (lead: Partial<Lead>, _profile: unknown, agent: Agent, _timezone: unknown, _signals: unknown, part?: number) => {
+    judged.push({ lead, agent, part });
     return verdict(lead);
   },
 }));
@@ -168,12 +168,13 @@ const views = () => asked.filter((call) => call.startsWith("view ")).map((call) 
 const names = (people = saved) => people.map((lead) => lead.name);
 const waitingNames = () => backlog.people.map(({ personKey }) => personKey.split("-in-").pop());
 
-async function run(agent: Agent, input: { attempt?: number; target?: number; profile?: ProductProfile } = {}) {
+async function run(agent: Agent, input: { attempt?: number; target?: number; profile?: ProductProfile; part?: number } = {}) {
   stored = agent;
   asked = [];
   return runPeopleEngineForAgent({
     agent, account: { id: "account", accountId: "account" } as LinkedInAccount, profile: input.profile || null,
     timezone: "UTC", locationSlot: input.attempt ?? 1, initialLeadTarget: input.target,
+    leadFilterPart: input.part,
   });
 }
 
@@ -232,6 +233,12 @@ test("a day whose lead filters are spent keeps everyone it found", async () => {
   expect((await run(regular())).filterCapReached).toBe(true);
   expect(names()).toEqual(["a"]);
   expect(waitingNames()).toEqual(["b", "c"]);
+});
+
+test("a run spends no more than its agent's part of the day's lead filters", async () => {
+  shows = () => ({ people: ["a", "b"].map((name) => person(name)) });
+  await run(regular(), { part: 10 });
+  expect(judged.map(({ part }) => part)).toEqual([10, 10]);
 });
 
 test("an outage of lead scoring turns nobody down and ends the run", async () => {

@@ -775,7 +775,10 @@ describe("the limits of a day", () => {
   });
 
   test("still end the searches when the lead checks run out during one", async () => {
-    leadFinding.run = async () => ({ leadsAdded: 10, filterCapReached: true });
+    leadFinding.run = async () => {
+      seed("usageDays", `w-${iso().slice(0, 10)}`, { leadFilters: 300 });
+      return { leadsAdded: 10, filterCapReached: true };
+    };
     const from = now();
 
     await run(DAY + 2 * MINUTE);
@@ -791,5 +794,148 @@ describe("the limits of a day", () => {
 
     expect(leadFinding.runs).toEqual([]);
     expect(finder()).toMatchObject({ status: "active", nextRunAt: TEN_TOMORROW });
+  });
+});
+
+// They belong to the workspace, and the first agents of the day used to take
+// them all: of 30 agents, 5 got some and 25 none, day after day.
+describe("the lead checks of a day", () => {
+  // How many people each agent still has to check.
+  let waiting: Record<string, number>;
+  let checked: { agentId: string; at: string; checks: number }[];
+  const checkedBy = (id: string, day: string) =>
+    checked.filter(({ agentId, at }) => agentId === id && at.startsWith(day)).reduce((sum, { checks }) => sum + checks, 0);
+
+  beforeEach(() => {
+    remove("agents", "finder");
+    waiting = {};
+    checked = [];
+    leadFinding.run = async (searching, { leadFilterPart }) => {
+      let checks = 0;
+      let filterCapReached = false;
+      while (checks < waiting[searching.id] && !filterCapReached) {
+        if (await data.consumeLeadCheck(searching, 300, leadFilterPart!, "UTC")) checks += 1;
+        else filterCapReached = true;
+      }
+      waiting[searching.id] -= checks;
+      checked.push({ agentId: searching.id, at: iso(), checks });
+      return { leadsAdded: Math.floor(checks / 5), filterCapReached };
+    };
+  });
+  const finds = (id: string, people: number, hour = 10, extra: Partial<Agent> = {}) => {
+    waiting[id] = people;
+    const at = iso((hour - 10) * HOUR);
+    agent(id, "w", { nextRunAt: at, runAnchorAt: iso((hour - 10) * HOUR - 5 * DAY), lastRunAt: iso(-DAY), ...extra });
+  };
+
+  test("are shared by all agents, whoever searches first", async () => {
+    for (const id of ["a", "b", "c"]) finds(id, 400);
+
+    await run(5 * MINUTE);
+
+    expect(checked.map(({ checks }) => checks)).toEqual([100, 100, 100]);
+  });
+
+  test("are shared by agents that search late in the evening, whose last try came after midnight", async () => {
+    // Read as today's turn, it left all 300 to whoever was first that evening.
+    for (const id of ["a", "b"]) finds(id, 400, 23, { lastRunAt: iso(-8 * HOUR) });
+    // That try was stopped too. It does not cost a its turn.
+    seed("usageDays", "w-2026-12-28", { leadFilters: 10, leadFiltersByAgent: { a: { used: 10, short: true } } });
+    advance(13 * HOUR);
+
+    await run(5 * MINUTE);
+
+    expect(checked.map(({ agentId, checks }) => [agentId, checks])).toEqual([["a", 140], ["b", 150]]);
+  });
+
+  test("go to an agent alone in its workspace, all of them", async () => {
+    finds("a", 400);
+
+    await run(5 * MINUTE);
+
+    expect(checked.map(({ checks }) => checks)).toEqual([300]);
+  });
+
+  test("that one agent leaves over go to the one that ran out, once all had their turn", async () => {
+    finds("a", 400);
+    finds("b", 10, 15);
+
+    await run(DAY - MINUTE);
+
+    // Half of them, then the rest after b searched at 15:00.
+    expect(checked.filter(({ agentId }) => agentId === "a").map(({ at, checks }) => [at.slice(11, 16), checks])).toEqual([
+      ["10:00", 150], ["15:30", 140],
+    ]);
+    expect(checkedBy("b", "2026-12-28")).toBe(10);
+  });
+
+  test("are not held back for an agent that needed few the day before", async () => {
+    finds("a", 400);
+    finds("b", 10, 15);
+    await run(DAY - MINUTE);
+    waiting = { a: 400, b: 10 };
+
+    await run(5 * MINUTE);
+
+    // b used 10 and keeps 15 of today's.
+    expect(checkedBy("a", "2026-12-29")).toBe(285);
+  });
+
+  test("are not held back for an agent that is paused, cannot search or only sends messages", async () => {
+    finds("a", 400);
+    finds("paused", 400, 15, { status: "paused" });
+    finds("broken", 400, 15, { status: "error" });
+    finds("sender-only", 400, 15, { mode: "outreach" });
+
+    await run(5 * MINUTE);
+
+    expect(checkedBy("a", "2026-12-28")).toBe(300);
+  });
+
+  test("never pass the limit when two agents search at the same time", async () => {
+    seed("usageDays", "w-2026-12-28", { leadFilters: 290 });
+    finds("a", 400);
+    finds("b", 400);
+    const [a, b] = ["a", "b"].map((id) => stored<Agent>("agents", id)!);
+
+    const answers = await Promise.all(Array.from({ length: 40 }, (_, i) => data.consumeLeadCheck(i % 2 ? a : b, 300, 300, "UTC")));
+
+    expect(answers.filter(Boolean)).toHaveLength(10);
+    expect(stored("usageDays", "w-2026-12-28")).toMatchObject({ leadFilters: 300 });
+  });
+
+  test("that are still left once the agents that ran out came back go to one that had enough", async () => {
+    finds("a", 160);
+    finds("b", 20);
+    seed("usageDays", "w-2026-12-27", { leadFilters: 300, leadFiltersByAgent: { a: { used: 280, short: true }, b: { used: 20 } } });
+    // Its first search of the day only finds half of the people there are for b.
+    const search = leadFinding.run;
+    leadFinding.run = async (searching, input) => {
+      const result = await search(searching, input);
+      if (searching.id === "b" && checked.filter(({ agentId }) => agentId === "b").length === 1) waiting.b = 50;
+      return result;
+    };
+    seed("usageDays", "w-2026-12-28", { leadFilters: 0, leadFiltersByAgent: { a: { used: 0, short: true } } });
+
+    await run(4 * HOUR);
+
+    expect(checkedBy("a", "2026-12-28")).toBe(160);
+    expect(checkedBy("b", "2026-12-28")).toBe(70);
+  });
+
+  test("that run out do not send agents that had enough to LinkedIn four times a day", async () => {
+    // One LinkedIn account searches for all of them, and LinkedIn holds back
+    // accounts that search a lot.
+    for (let i = 0; i < 20; i += 1) finds(`small-${i}`, 3);
+    finds("big", 1000);
+    finds("bigger", 1000);
+
+    await run(DAY - MINUTE);
+    for (let i = 0; i < 20; i += 1) waiting[`small-${i}`] = 3;
+    checked = [];
+    await run(DAY);
+
+    expect(checked.filter(({ agentId }) => agentId.startsWith("small"))).toHaveLength(20);
+    expect(checked.reduce((sum, { checks }) => sum + checks, 0)).toBe(300);
   });
 });

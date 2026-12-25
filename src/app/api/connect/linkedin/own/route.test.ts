@@ -1,5 +1,6 @@
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { NextRequest } from "next/server";
+import { LinkedInResponseError } from "@/lib/server/linkedin-errors";
 
 mock.module("server-only", () => ({}));
 let userId: string | null = "user-1";
@@ -109,6 +110,43 @@ test("plan limit errors remain actionable while unexpected errors never disclose
   const failed = await POST(request());
   expect(failed.status).toBe(503);
   expect(await failed.text()).not.toContain("test-session-secret");
+});
+
+// The password steps left a line for each of these, this one did not.
+test("a connect that fails leaves its reason in the log, without the session values", async () => {
+  const logs = [spyOn(console, "warn").mockImplementation(() => {}), spyOn(console, "error").mockImplementation(() => {})];
+  try {
+    for (const [error, reason] of [
+      [new ConnectError("Your current plan supports up to 1 LinkedIn account."), "current plan"],
+      [new LinkedInResponseError(401, "LinkedIn request failed", JSON.stringify({ type: "errors/disconnected_account" })), "errors/disconnected_account"],
+      [new Error("deadline exceeded"), "deadline exceeded"],
+      [new Error("provider echoed li_at=test-session-secret"), "connect failed"],
+    ] as const) {
+      for (const log of logs) log.mockClear();
+      connectError = error;
+      await POST(request());
+      const lines = logs.flatMap((log) => log.mock.calls.flat()).join(" ");
+      expect(lines).toContain(reason);
+      expect(lines).not.toContain("test-session-secret");
+    }
+  } finally {
+    for (const log of logs) log.mockRestore();
+  }
+});
+
+// Copying them again takes the browser's developer tools, so only ask when the
+// values are the problem.
+test("new session values are asked for only when LinkedIn turned these down", async () => {
+  const answer = async (status: number, type: string) => {
+    connectError = new LinkedInResponseError(status, "LinkedIn request failed", JSON.stringify({ type }));
+    return (await (await POST(request())).json()).error as string;
+  };
+  expect(await answer(401, "errors/disconnected_account")).toContain("copy the new session values");
+  for (const [status, type] of [[503, "errors/network_unreachable"], [502, "errors/provider_error"], [429, "errors/too_many_requests"]] as const) {
+    const error = await answer(status, type);
+    expect(error).not.toContain("copy");
+    expect(error).toContain("Try again in a minute");
+  }
 });
 
 test("a refused connect gives its static IP back for the next person", async () => {

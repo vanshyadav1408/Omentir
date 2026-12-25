@@ -63,19 +63,25 @@ export function verificationResponse(loginId: string, outcome: Pick<Extract<Logi
   }, status);
 }
 
-const SECRET_HINT = /li_at|jsessionid|ajax:|password|cookie/i;
+// "cookies: Target page, context or browser has been closed" is safe to log.
+const SECRET_HINT = /li_at|jsessionid|ajax:|password|cookie\b/i;
 
 export function connectFailureResponse(error: unknown, extra: Record<string, unknown> = {}) {
   if (error instanceof RequestBodyTooLargeError) return json({ error: "That input is too large.", ...extra }, 413);
   if (error instanceof LinkedInLoginError) {
+    console.warn("[linkedin-own] sign-in refused:", error.reason);
     return json({
       error: error.message,
       ...(error.reason === "unsupported_check" || error.reason === "refused" ? { fallback: true } : {}),
       ...extra,
-    }, error.reason === "blocked" ? 429 : 400);
+    }, error.reason === "blocked" ? 429 : error.reason === "busy" ? 503 : 400);
   }
-  if (error instanceof LinkedInConnectError) return json({ error: error.message, ...extra }, 400);
+  if (error instanceof LinkedInConnectError) {
+    console.warn("[linkedin-own] connect refused:", error.message);
+    return json({ error: error.message, ...extra }, 400);
+  }
   if (error instanceof LinkedInResponseError) {
+    console.warn("[linkedin-own] connect refused:", JSON.stringify({ status: error.status, type: error.errorType }));
     const unconfigured = error.errorType === "errors/provider_unconfigured";
     return json({
       error: unconfigured
@@ -85,7 +91,8 @@ export function connectFailureResponse(error: unknown, extra: Record<string, unk
     }, unconfigured ? 503 : 400);
   }
   // Provider and storage errors can echo credentials: log only what is safe.
-  const message = error instanceof Error ? error.message : String(error);
+  // Below its first line, a browser error quotes the email or code it typed.
+  const message = (error instanceof Error ? error.message : String(error)).split("\n")[0];
   console.error("[linkedin-own] connect failed", error instanceof Error ? error.name : typeof error, SECRET_HINT.test(message) ? "(message withheld)" : message.slice(0, 200));
   return json({ error: "Could not connect LinkedIn. Please try again.", ...extra }, 503);
 }

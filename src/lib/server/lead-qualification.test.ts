@@ -5,7 +5,13 @@ mock.module("server-only", () => ({}));
 let quota = true;
 let claimed = true;
 const finished: boolean[] = [];
-mock.module("./data", () => ({ consumeDailyQuota: async () => quota }));
+const parts: number[] = [];
+mock.module("./data", () => ({
+  consumeLeadCheck: async (_agent: unknown, _limit: number, part: number) => {
+    parts.push(part);
+    return quota;
+  },
+}));
 mock.module("./workspace-lead-history", () => ({
   claimWorkspaceLead: async () => (claimed ? async (processed: boolean) => void finished.push(processed) : null),
 }));
@@ -96,8 +102,13 @@ test("a person this workspace already judged is not a rejection of this agent", 
 
 test("the daily filter limit stops the run and releases the person", async () => {
   quota = false;
-  await expect(score(lead())).rejects.toThrow("used its 300 lead filters");
+  await expect(score(lead())).rejects.toThrow("no lead filter left");
   expect(finished).toEqual([false]);
+});
+
+test("an agent asks for no more checks than its part, or the first one of the day takes them all", async () => {
+  await scoreLeadForProduct(lead(), null, agent(), "UTC", undefined, 10);
+  expect(parts.at(-1)).toBe(10);
 });
 
 test("the job shown to the scorer is the one at the company shown", async () => {

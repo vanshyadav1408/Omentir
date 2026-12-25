@@ -17,7 +17,17 @@ test("still redirects a plain POST to the login and signup pages", () => {
   expect(isAuthPagePostToRedirect("POST", "/login", plain)).toBe(true);
 });
 
+// The LinkedIn form posts for the same reason: pressed before the page has
+// loaded, the browser sends the email and password itself. The answer has to
+// be a fresh page, not one that sends the password again on every reload.
+test("redirects a plain POST of the LinkedIn sign-in form back to the page", () => {
+  expect(isAuthPagePostToRedirect("POST", "/connect/linkedin", plain)).toBe(true);
+  expect(isAuthPagePostToRedirect("POST", "/connect/linkedin", serverAction)).toBe(false);
+  expect(isAuthPagePostToRedirect("POST", "/api/connect/linkedin/own/login", plain)).toBe(false);
+});
+
 test("leaves page loads and every other path alone", () => {
   expect(isAuthPagePostToRedirect("GET", "/signup", plain)).toBe(false);
+  expect(isAuthPagePostToRedirect("GET", "/connect/linkedin", plain)).toBe(false);
   expect(isAuthPagePostToRedirect("POST", "/appsumo/redeem", plain)).toBe(false);
 });

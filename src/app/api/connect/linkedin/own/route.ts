@@ -9,7 +9,7 @@ import { connectOwnLinkedInAccount, LinkedInConnectError } from "@/lib/server/li
 import { NO_FREE_PROXY_MESSAGE, releaseProxy, requestCountry, reserveProxy } from "@/lib/server/linkedin-own/proxy-pool";
 import type { ProxyIdentity } from "@/lib/server/linkedin-own/transport";
 import { LinkedInResponseError } from "@/lib/server/linkedin-errors";
-import { isAllowedOwnConnectOrigin } from "./guard";
+import { connectFailureResponse, isAllowedOwnConnectOrigin } from "./guard";
 
 export const dynamic = "force-dynamic";
 
@@ -62,9 +62,6 @@ export async function POST(request: NextRequest) {
     if (error instanceof RequestBodyTooLargeError) {
       return NextResponse.json({ error: "Session values are too large." }, { status: 413 });
     }
-    if (error instanceof LinkedInConnectError) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
     if (error instanceof LinkedInResponseError) {
       // Status and our fixed error type only: never the cookies or LinkedIn's body.
       console.warn("[linkedin-own] browser-session connect refused", JSON.stringify({ status: error.status, type: error.errorType }));
@@ -72,10 +69,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         error: unconfigured
           ? "LinkedIn connection is not configured. Contact your instance administrator."
-          : "LinkedIn could not verify this session. Sign in to LinkedIn again and copy the new session values.",
+          : error.errorType === "errors/disconnected_account"
+            ? "LinkedIn could not verify this session. Sign in to LinkedIn again and copy the new session values."
+            : "LinkedIn could not verify this session right now. Try again in a minute.",
       }, { status: unconfigured ? 503 : 400 });
     }
-    // Provider and storage errors can contain credentials. Do not return or log them.
-    return NextResponse.json({ error: "Could not connect LinkedIn. Please try again." }, { status: 503 });
+    // Provider and storage errors can contain credentials. This does not return or log them.
+    return connectFailureResponse(error);
   }
 }

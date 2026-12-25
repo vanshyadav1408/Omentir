@@ -54,7 +54,23 @@ export type LoginOutcome =
 // refused: LinkedIn turned away the request itself (403) before any sign-in
 // step, which is its bot protection rejecting a server-side client. Never
 // worked around; the person tries again later.
-export type LoginFailureReason = "bad_credentials" | "unsupported_check" | "blocked" | "refused" | "unexpected";
+// malformed_code: the code was never sent, so LinkedIn's check is still open.
+// check_ended: LinkedIn dropped its check and wants a new sign-in.
+// busy: this server already has its limit of sign-in browsers open.
+// replaced: this person started another sign-in, which ended this one.
+export type LoginFailureReason =
+  | "bad_credentials"
+  | "malformed_code"
+  | "check_ended"
+  | "unsupported_check"
+  | "blocked"
+  | "restricted"
+  | "refused"
+  | "busy"
+  | "replaced"
+  | "unexpected";
+
+export const CODE_REJECTED = "That code didn't work. Check it and try again, or start again to get a new code.";
 
 export class LinkedInLoginError extends Error {
   constructor(readonly reason: LoginFailureReason, message: string) {
@@ -222,10 +238,12 @@ function methodFor(text: string, codeField?: string): VerificationMethod {
 }
 
 // LinkedIn's own instruction line ("Enter the code we sent to ..."), shown as
-// plain text so the person knows where to look.
-function hintFrom(html: string) {
+// plain text so the person knows where to look. On a code page the line that
+// mentions the code, not the page's title above it.
+function hintFrom(html: string, codeField?: string) {
   const paragraphs = [...html.matchAll(/<(p|h1|h2|label)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].map((match) => textContent(match[2]));
-  const line = paragraphs.find((text) => /code|sent|verif|authenticator|approve|app/i.test(text) && text.length > 12);
+  const lines = paragraphs.filter((text) => /code|sent|verif|authenticator|approve|app/i.test(text) && text.length > 12);
+  const line = (codeField && lines.find((text) => /\bcode\b/i.test(text))) || lines[0];
   return line ? line.slice(0, 240) : undefined;
 }
 
@@ -254,10 +272,10 @@ export function readChallengePage(html: string, pageUrl: string, retry = false):
   const text = textContent(html);
   if (!codeField && !/linkedin app|approve|mobile app|tap yes|notification|check your phone/i.test(text)) return null;
   const errorText = retry ? errorMessageIn(html) : undefined;
-  const hint = hintFrom(html);
+  const hint = hintFrom(html, codeField);
   const retryMessage = retry
     ? codeField || errorText
-      ? "That code didn't work. Check it and try again, or request a new one from LinkedIn."
+      ? CODE_REJECTED
       : "LinkedIn hasn't confirmed your approval yet. Approve the sign-in in the LinkedIn app, then try again."
     : undefined;
   return {
@@ -311,12 +329,20 @@ export function hasVisibleLoginError(html: string) {
   return VISIBLE_LOGIN_ERROR_TEXT.test(textContent(html));
 }
 
-function loginFailure(html: string): LinkedInLoginError {
-  const text = textContent(html);
-  if (/too many|unusual activity|temporarily restricted|try again later/i.test(text)) {
+// LinkedIn's page saying it takes no sign-in for this account right now.
+export function accountBlock(text: string) {
+  if (/temporarily restricted/i.test(text)) {
+    return new LinkedInLoginError("restricted", "LinkedIn has restricted this account. Sign in at linkedin.com and follow its steps, then connect again.");
+  }
+  if (/too many|unusual activity|try again later/i.test(text)) {
     return new LinkedInLoginError("blocked", "LinkedIn is limiting sign-in attempts for this account. Wait a while, then try again.");
   }
-  return new LinkedInLoginError("bad_credentials", "LinkedIn didn't accept that sign-in. Check your email and password and try again.");
+  return undefined;
+}
+
+function loginFailure(html: string): LinkedInLoginError {
+  return accountBlock(textContent(html))
+    || new LinkedInLoginError("bad_credentials", "LinkedIn didn't accept that sign-in. Check your email and password and try again.");
 }
 
 function hasLoginError(html: string) {
@@ -330,6 +356,16 @@ function refusedError() {
   );
 }
 
+// LinkedIn answering a page load with an error status instead of a page.
+export function statusFailure(status = 0) {
+  if (status === 999 || status === 429) {
+    return new LinkedInLoginError("blocked", "LinkedIn is limiting sign-in attempts right now. Wait a while, then try again.");
+  }
+  if (status === 401 || status === 403) return refusedError();
+  if (status >= 500) return new LinkedInLoginError("unexpected", "Could not reach LinkedIn. Try again in a moment.");
+  return undefined;
+}
+
 function puzzleError() {
   return new LinkedInLoginError(
     "unsupported_check",
@@ -337,7 +373,7 @@ function puzzleError() {
   );
 }
 
-function diagnostic(step: string, status: number, url: string, html = "") {
+export function diagnostic(step: string, status: number, url: string, html = "") {
   // Status and path only: no query string, cookies, email or password.
   let path = url;
   try {
@@ -380,9 +416,7 @@ async function request(
   }
   const merged = mergeSetCookies(context.cookies, setCookieHeaders(response));
   if (merged) context.cookies = merged;
-  if (response.status === 999 || response.status === 429) {
-    throw new LinkedInLoginError("blocked", "LinkedIn is limiting sign-in attempts right now. Wait a while, then try again.");
-  }
+  if (response.status === 999 || response.status === 429) throw statusFailure(response.status);
   return response;
 }
 
@@ -487,8 +521,8 @@ export async function startLinkedInLogin(
   const form = findLoginForm(html);
   if (!form) {
     diagnostic("page", loginPage.status, LOGIN_PAGE_URL, html);
-    if (loginPage.status === 401 || loginPage.status === 403) throw refusedError();
-    throw new LinkedInLoginError("unexpected", "LinkedIn's sign-in page has changed. Omentir can't sign in with a password right now.");
+    throw statusFailure(loginPage.status)
+      || new LinkedInLoginError("unexpected", "LinkedIn's sign-in page has changed. Omentir can't sign in with a password right now.");
   }
   const action = absoluteLinkedInUrl(form.attributes.action || "", LOGIN_PAGE_URL);
   const fields = formFields(form).filter(([name]) => name !== "session_key" && name !== "session_password");
@@ -511,7 +545,7 @@ export async function submitLinkedInChallenge(
   if (challenge.codeField) {
     const code = (input.code || "").replace(/\s+/g, "");
     if (!/^[A-Za-z0-9]{4,12}$/.test(code)) {
-      throw new LinkedInLoginError("bad_credentials", "Enter the code exactly as LinkedIn shows it.");
+      throw new LinkedInLoginError("malformed_code", "Enter the code exactly as LinkedIn shows it.");
     }
     fields.push([challenge.codeField, code]);
   }

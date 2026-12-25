@@ -131,6 +131,9 @@ const localServicePrefixes = [
 
 async function localMiddleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  if (isAuthPagePostToRedirect(request.method, path, request.headers)) {
+    return NextResponse.redirect(request.nextUrl.clone(), { status: 303 });
+  }
   if (path === "/") return NextResponse.redirect(new URL("/overview", request.url));
   if (localPublicPaths.has(path) || localServicePrefixes.some((prefix) => path.startsWith(prefix))) {
     return NextResponse.next();

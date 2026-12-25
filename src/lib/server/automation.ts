@@ -45,6 +45,7 @@ import {
   getInviteCooldownRecord,
   claimInviteCooldownProbe,
   clearInviteCooldown,
+  getLeadCheckShare,
   hasDailyQuotaRemaining,
   loadSchedulingContext,
   ownerWasEmailedAboutRequest,
@@ -798,17 +799,12 @@ async function runAgents(mode: AutomationSafetyMode) {
       if (!started) continue;
       agent = started;
 
-      // The workspace spent today's lead filters (shared by all its agents).
-      // Pause quietly like a reached daily target and come back tomorrow.
-      if (
-        !(await hasDailyQuotaRemaining(
-          agent.workspaceId,
-          "leadFilters",
-          DAILY_LEAD_FILTER_LIMIT,
-          workspace.timezone,
-        ))
-      ) {
-        await markAgentRun(agent, true, { nextRunAt: await nextDayAgentSlot(agent) });
+      // This agent's part of today's lead filters is spent. Pause quietly like a
+      // reached daily target, until others leave some over or a new day starts.
+      const leadChecks = () => getLeadCheckShare(agent, DAILY_LEAD_FILTER_LIMIT, workspace.timezone);
+      const { part, maySearch, lookAgainAt } = await leadChecks();
+      if (!maySearch) {
+        await markAgentRun(agent, true, { nextRunAt: lookAgainAt || (await nextDayAgentSlot(agent)) });
         continue;
       }
 
@@ -838,6 +834,7 @@ async function runAgents(mode: AutomationSafetyMode) {
           dailyLeadLimit: remainingTarget,
           locationSlot: usage.attempts,
           backfeedEnabled: workspace.settings.backfeedEnabled === true,
+          leadFilterPart: part,
         });
         signalAgents += 1;
         signalsObserved += result.signalsObserved;
@@ -859,17 +856,23 @@ async function runAgents(mode: AutomationSafetyMode) {
           !readInVain &&
           updatedUsage.discoveredLeads < dailyTarget &&
           updatedUsage.attempts < MAX_DAILY_DISCOVERY_ATTEMPTS;
+        const next = shouldRefill ? await leadChecks() : null;
         await markAgentRun(agent, true, {
           searchProblem: result.searchProblem,
           nextRunAt: result.filterCapReached
-            ? await nextDayAgentSlot(agent)
+            ? // After midnight it would use up the day its own next search is for.
+              (next?.day === usage.day && next.lookAgainAt) || (await nextDayAgentSlot(agent))
             : // LinkedIn paused people search. Four quick tries would use up the
               // day while the pause lasts, so wait until one is worth making.
               result.searchPausedUntil && !result.leadsAdded
               ? new Date(result.searchPausedUntil).toISOString()
-              : shouldRefill
-                ? addMinutes(DISCOVERY_REFILL_MINUTES)
-                : undefined,
+              : // While others lack checks they go first. Mostly nothing is left after
+                // that, and LinkedIn holds back an account that searches a lot.
+                next?.othersAreShort
+                ? next.searchMoreAt || undefined
+                : next
+                  ? addMinutes(DISCOVERY_REFILL_MINUTES)
+                  : undefined,
         });
         continue;
       }

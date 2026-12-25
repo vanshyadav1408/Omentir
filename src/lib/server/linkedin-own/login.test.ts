@@ -3,6 +3,7 @@ import {
   formFields,
   LinkedInLoginError,
   parseForms,
+  readChallengePage,
   startLinkedInLogin,
   submitLinkedInChallenge,
   textContent,
@@ -229,10 +230,23 @@ test("LinkedIn rate limiting stops the sign-in with a clear reason", async () =>
   expect((error as LinkedInLoginError).reason).toBe("blocked");
 });
 
+// "Let's do a quick verification" stood where the person looks for the place
+// the code was sent to.
+test("the code step shows LinkedIn's line about the code, not the page title above it", () => {
+  const page = (title: string, line: string, input: string) =>
+    `<html><body><h1>${title}</h1><p>${line}</p><form action="/checkpoint/challenge/verify" method="POST">${input}</form></body></html>`;
+  const at = "https://www.linkedin.com/checkpoint/challenge/AgE123";
+  expect(readChallengePage(page("Let's do a quick verification", "Please enter the verification code we sent to your email address.", '<input name="pin" type="text">'), at)?.hint)
+    .toBe("Please enter the verification code we sent to your email address.");
+  // An approval has no code to talk about: a link offering one is no instruction.
+  expect(readChallengePage(page("Check your LinkedIn app", "Can't use the app? Get a code instead", ""), at)?.hint)
+    .toBe("Check your LinkedIn app");
+});
+
 test("a malformed code is refused before anything is sent", async () => {
   const outcome = await challengeFromLogin();
   const error = await verify(outcome, "12").catch((caught) => caught);
-  expect((error as LinkedInLoginError).reason).toBe("bad_credentials");
+  expect((error as LinkedInLoginError).reason).toBe("malformed_code");
   expect(calls).toHaveLength(0);
 });
 

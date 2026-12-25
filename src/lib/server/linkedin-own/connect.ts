@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomBytes } from "node:crypto";
 import { completeLinkedInAccountRetirement, saveLinkedInAccount } from "../data";
+import { LinkedInResponseError } from "../linkedin-errors";
 import { endpoints } from "./endpoints";
 import { ownAccountIdForMember } from "./ids";
 import { mapMeResponse } from "./mappers";
@@ -11,6 +12,21 @@ import { parseCookieHeader, proxyIdentityOf, requireSessionCookies, voyagerReque
 import type { VoyagerResponse } from "./voyager";
 
 export class LinkedInConnectError extends Error {}
+
+// Who a session belongs to, through the same transport real calls use. Often
+// read right after a one-time code was used up, so a dropped connection or a
+// LinkedIn error gets one more try. A refusal does not change by asking again,
+// and after a slow failure the page would give up before the second answer.
+async function readMe(session: OwnSession) {
+  const read = async () => mapMeResponse((await voyagerRequest(session, { path: endpoints.me() })) as VoyagerResponse);
+  const startedAt = Date.now();
+  return read().catch((error) => {
+    const refused = error instanceof LinkedInResponseError
+      && error.errorType !== "errors/network_unreachable" && error.errorType !== "errors/provider_error";
+    if (refused || Date.now() - startedAt > 10_000) throw error;
+    return read();
+  });
+}
 
 // Connects a LinkedIn account to a workspace from the cookies of a browser
 // that is already logged in (the input a browser extension or a pasted cookie
@@ -42,7 +58,7 @@ export async function connectOwnLinkedInAccount(input: {
     throw new LinkedInConnectError(error instanceof Error ? error.message : "LinkedIn cookies are incomplete.");
   }
 
-  // 1. Who is this? One /me read through the same transport real calls use.
+  // 1. Who is this?
   const fresh: ProxyIdentity = input.proxySessionId && /^[a-f0-9]{16}$/.test(input.proxySessionId)
     ? proxyIdentityOf({ ...input, proxySessionId: input.proxySessionId })
     : { proxySessionId: randomBytes(8).toString("hex"), ...(input.proxyCountry ? { proxyCountry: input.proxyCountry } : {}) };
@@ -55,7 +71,7 @@ export async function connectOwnLinkedInAccount(input: {
     ...(input.timezone ? { timezone: input.timezone } : {}),
   });
   let probe = probeThrough(fresh);
-  const me = mapMeResponse((await voyagerRequest(probe, { path: endpoints.me() })) as VoyagerResponse);
+  const me = await readMe(probe);
   if (!me?.provider_id) throw new LinkedInConnectError("LinkedIn did not accept these cookies.");
   const accountId = ownAccountIdForMember(me.provider_id);
 
@@ -67,7 +83,7 @@ export async function connectOwnLinkedInAccount(input: {
   const kept = keptProxyIdentity(stored || undefined, fresh) || fresh;
   if (kept.proxySessionId !== fresh.proxySessionId) {
     probe = probeThrough(kept);
-    const verified = mapMeResponse((await voyagerRequest(probe, { path: endpoints.me() })) as VoyagerResponse);
+    const verified = await readMe(probe);
     if (verified?.provider_id !== me.provider_id) throw new LinkedInConnectError("LinkedIn could not verify this session. Please sign in again.");
   }
   // Account and encrypted credentials commit together.

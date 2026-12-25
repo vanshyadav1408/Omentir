@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { AuthHeading, AuthLoadingLabel, AuthPasswordField } from "@/app/auth-ui";
 
 type Method = "email" | "sms" | "authenticator" | "app" | "code";
 
@@ -35,35 +36,21 @@ const VERIFY_COPY: Record<Method, { title: string; body: string }> = {
 };
 
 const inputClass =
-  "h-11 w-full rounded-xl border border-[var(--app-field-border,var(--site-border))] bg-transparent px-3.5 text-[15px] text-[var(--site-text)] outline-none transition-colors placeholder:text-[var(--site-text-3)] focus:border-[var(--app-field-border-focus,var(--site-text-2))] disabled:opacity-60";
+  "h-11 w-full rounded-full border border-[var(--site-border)] bg-transparent px-4 text-[var(--site-text)] outline-none transition-colors placeholder:text-[var(--site-text-3)] focus:border-[var(--site-primary)] disabled:opacity-60";
 
-function Field({ label, children, aside }: { label: string; children: ReactNode; aside?: ReactNode }) {
+// Signed out, the connect routes and a self-hosted instance's proxy all say
+// just "Unauthorized".
+export async function readResult(response: Response): Promise<ConnectResult> {
+  if (response.status === 401) return { error: "You are signed out of Omentir. Reload this page and sign in again." };
+  return response.json().catch(() => ({ error: FAILED }));
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="block">
-      <span className="mb-1.5 flex items-center justify-between text-[13px] font-medium text-[var(--site-text-2)]">
-        {label}
-        {aside}
-      </span>
+    <label className="block min-w-0">
+      <span className="auth-label font-medium">{label}</span>
       {children}
     </label>
-  );
-}
-
-function LockIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  );
-}
-
-// One-colour Google "G" so it matches the lock icon instead of Google's brand colours.
-function GoogleIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-[3px] h-3.5 w-3.5 shrink-0" fill="currentColor">
-      <path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z" />
-    </svg>
   );
 }
 
@@ -74,7 +61,6 @@ export default function LinkedInConnectForm() {
   const [step, setStep] = useState<Step>({ kind: "credentials" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState("");
   const [liAt, setLiAt] = useState("");
   const [jsessionId, setJsessionId] = useState("");
@@ -96,7 +82,7 @@ export default function LinkedInConnectForm() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      return (await response.json().catch(() => ({ error: FAILED }))) as ConnectResult;
+      return await readResult(response);
     } catch {
       return { error: FAILED } satisfies ConnectResult;
     }
@@ -144,6 +130,7 @@ export default function LinkedInConnectForm() {
     if (loading || step.kind !== "verify") return;
     handle(await send("/api/connect/linkedin/own/verify", {
       loginId: step.loginId,
+      method: step.method,
       ...(step.method === "app" ? {} : { code }),
     }));
   }
@@ -161,36 +148,34 @@ export default function LinkedInConnectForm() {
   }
 
   const errorLine = error ? (
-    <p className="rounded-xl border border-[color-mix(in_oklab,var(--google-error)_35%,transparent)] bg-[color-mix(in_oklab,var(--google-error)_10%,transparent)] px-3.5 py-2.5 text-[13px] leading-5 text-[var(--google-error)]" role="alert">
+    <p className="rounded-xl border border-[color-mix(in_oklab,var(--google-error)_35%,transparent)] bg-[color-mix(in_oklab,var(--google-error)_10%,transparent)] px-3.5 py-2.5 text-[13px] leading-5 wrap-anywhere text-[var(--google-error)]" role="alert">
       {error}
     </p>
   ) : null;
 
-  const primary = "site-btn site-btn-primary h-11 w-full text-[15px] font-medium disabled:cursor-not-allowed disabled:opacity-60";
+  const primary = "site-btn site-btn-primary w-full";
   const quietLink = "text-[13px] text-[var(--site-text-2)] underline-offset-4 transition-colors hover:text-[var(--site-text)] hover:underline";
 
   return (
     <div className="w-full max-w-[440px]">
-      <div className="rounded-2xl border border-[var(--site-border)] bg-[var(--site-card)] p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:p-8">
-        <div className="mb-6 flex items-center gap-3">
+      <div className="rounded-2xl border border-[var(--site-border)] bg-[var(--site-card)] p-5 sm:p-8">
+        <div className={`flex items-center gap-2.5 ${step.kind === "credentials" ? "mb-5 sm:mb-6" : "mb-3"}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/linkedin-icon.svg" alt="" className="h-9 w-9 rounded-lg" />
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--site-text)]">
-              {step.kind === "verify"
-                ? VERIFY_COPY[step.method].title
-                : step.kind === "session"
-                  ? "Connect with a browser session"
-                  : "Connect LinkedIn"}
-            </h1>
-            <p className="text-[13px] text-[var(--site-text-2)]">
-              Sign in with your LinkedIn account
-            </p>
-          </div>
+          <img src="/linkedin-icon.svg" alt="" width={32} height={32} className="size-7 shrink-0 rounded-[5px] sm:size-8" />
+          <AuthHeading
+            className="mb-0! text-balance"
+            title={step.kind === "verify"
+              ? VERIFY_COPY[step.method].title
+              : step.kind === "session"
+                ? "Connect with a browser session"
+                : "Connect LinkedIn"}
+          />
         </div>
 
         {step.kind === "credentials" ? (
-          <form onSubmit={signIn} className="ph-no-capture grid gap-4" data-private>
+          // Posts so that pressing Connect before this script has loaded cannot
+          // put the password in the web address.
+          <form method="post" onSubmit={signIn} className="ph-no-capture grid gap-4" data-private>
             <Field label="Email or phone">
               <input
                 className={inputClass}
@@ -208,29 +193,21 @@ export default function LinkedInConnectForm() {
                 autoFocus
               />
             </Field>
-            <Field
+            <AuthPasswordField
               label="Password"
-              aside={(
-                <button type="button" className="text-[12px] font-normal text-[var(--site-text-3)] hover:text-[var(--site-text)]" onClick={() => setShowPassword((shown) => !shown)}>
-                  {showPassword ? "Hide" : "Show"}
-                </button>
-              )}
-            >
-              <input
-                className={inputClass}
-                type={showPassword ? "text" : "password"}
-                name="linkedin-password"
-                value={password}
-                onChange={(event) => setPassword(event.currentTarget.value)}
-                autoComplete="off"
-                maxLength={1024}
-                required
-                disabled={loading}
-              />
-            </Field>
+              labelClassName="font-medium"
+              className={inputClass}
+              name="linkedin-password"
+              value={password}
+              onChange={(event) => setPassword(event.currentTarget.value)}
+              autoComplete="off"
+              maxLength={1024}
+              required
+              disabled={loading}
+            />
             {errorLine}
             <button type="submit" className={primary} disabled={loading}>
-              {loading ? "Signing in to LinkedIn..." : "Connect LinkedIn"}
+              {loading ? <AuthLoadingLabel text="Signing in" /> : "Connect LinkedIn"}
             </button>
             {sessionOffered ? (
               <button
@@ -245,27 +222,21 @@ export default function LinkedInConnectForm() {
                 Use a browser session instead
               </button>
             ) : null}
-            <div className="flex gap-2 rounded-xl bg-[var(--site-card-2)] px-3.5 py-3 text-xs leading-5 text-[var(--site-text-2)]">
-              <LockIcon />
-              <span>
-                Your password is only used to sign in to LinkedIn and is never stored. Omentir keeps an encrypted LinkedIn session instead.{" "}
-                <Link href="/linkedin-account-safety" className="font-medium text-[var(--site-text)] underline underline-offset-4">
-                  How Omentir handles your LinkedIn account
+            <div className="mt-1 grid gap-1.5 border-t border-[var(--site-border)] pt-4 text-pretty text-xs leading-5 text-[var(--site-text-2)] sm:text-[13px]">
+              <p>
+                Your password is never stored.{" "}
+                <Link href="/linkedin-account-safety" className="site-link whitespace-nowrap underline! underline-offset-4">
+                  Learn more
                 </Link>
-              </span>
-            </div>
-            <div className="flex gap-2 rounded-xl bg-[var(--site-card-2)] px-3.5 py-3 text-xs leading-5 text-[var(--site-text-2)]">
-              <GoogleIcon />
-              <span>
-                Sign in to LinkedIn with Google? Set a LinkedIn password first in LinkedIn&apos;s Settings, under Sign in &amp; security.
-              </span>
+              </p>
+              <p>Sign in with Google? Set a LinkedIn password first.</p>
             </div>
           </form>
         ) : null}
 
         {step.kind === "verify" ? (
           <form onSubmit={verify} className="ph-no-capture grid gap-4" data-private>
-            <p className="text-sm leading-6 text-[var(--site-text-2)]">{step.hint || VERIFY_COPY[step.method].body}</p>
+            <p className="text-sm leading-6 wrap-anywhere text-[var(--site-text-2)]">{step.hint || VERIFY_COPY[step.method].body}</p>
             {step.method === "app" ? null : (
               <Field label="Verification code">
                 <input
@@ -284,10 +255,10 @@ export default function LinkedInConnectForm() {
             )}
             {errorLine}
             <button type="submit" className={primary} disabled={loading}>
-              {loading ? "Checking..." : step.method === "app" ? "I approved it" : "Verify and connect"}
+              {loading ? <AuthLoadingLabel text="Checking" /> : step.method === "app" ? "I approved it" : "Verify and connect"}
             </button>
             <button type="button" className={quietLink} onClick={startOver} disabled={loading}>
-              Use a different account
+              Start again
             </button>
           </form>
         ) : null}
@@ -332,22 +303,19 @@ export default function LinkedInConnectForm() {
             </Field>
             {errorLine}
             <button type="submit" className={primary} disabled={loading}>
-              {loading ? "Checking the session..." : "Connect LinkedIn"}
+              {loading ? <AuthLoadingLabel text="Checking session" /> : "Connect LinkedIn"}
             </button>
-            <div className="flex gap-2 rounded-xl bg-[var(--site-card-2)] px-3.5 py-3 text-xs leading-5 text-[var(--site-text-2)]">
-              <LockIcon />
-              <span>
-                Omentir encrypts both values and never shows them again. They become the same session a password sign-in
-                creates.
-              </span>
-            </div>
+            <p className="text-pretty text-[13px] leading-5 text-[var(--site-text-2)]">
+              Omentir encrypts both values and never shows them again. They become the same session a password sign-in
+              creates.
+            </p>
             <button type="button" className={quietLink} onClick={startOver} disabled={loading}>
               Back to password sign-in
             </button>
           </form>
         ) : null}
       </div>
-      <div className="mt-5 text-center">
+      <div className="mt-4 text-center">
         <Link href="/overview" className={quietLink}>Back to overview</Link>
       </div>
     </div>

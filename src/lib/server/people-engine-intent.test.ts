@@ -62,7 +62,7 @@ mock.module("./data", () => ({
   getAgent: async () => running,
   listLeads: async () => known,
   listLinkedInAccounts: async () => [],
-  consumeDailyQuota: async () => true,
+  consumeLeadCheck: async () => true,
   loadWorkspaceLeadRejections: async () => (key: string) => rejected.has(key),
   logAutomationRun: async ({ status, message }: { status: string; message: string }) => {
     if (status === "error") errors.push(message);

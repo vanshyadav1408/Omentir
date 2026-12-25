@@ -16,12 +16,62 @@ export type WhatsNewEntry = {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    date: "2026-12-25",
+    sections: [
+      {
+        label: "New",
+        items: [
+          "Backfeed now helps find leads. Agents that search by job title also look for people who recently commented on posts about what you sell, or posted themselves. Their invites go out first.",
+        ],
+      },
+      {
+        label: "Changed",
+        items: [
+          "If you switch the LinkedIn account on an agent, new people are contacted from the new account. People it already contacted stay with the old one.",
+          "When you import a list, people you already have as leads stay with their current agent. You see how many were left out.",
+          "Intent Signals agents count comments on a competitor's posts, not likes.",
+        ],
+      },
+      {
+        label: "Improved",
+        items: [
+          "When you stop a lead, pause an agent or raise a daily limit, the people already waiting move up.",
+          "Agents tell you when LinkedIn limits or pauses your search, or shows nobody. A failed search runs again the same day.",
+          "Agents read locations and job titles better. One that looks for founders now also finds CEOs and owners.",
+          "Restrictions recognize more company names, including names in other scripts and company links. Lines Omentir can't read stay in the box.",
+          "When you press Send message now and it can't go out, you see the reason.",
+          "If Leads or Agents can't load, you get a Try again button instead of an empty page.",
+          "Agent API and MCP: your assistant can go through all queued messages and conversations, not only the first 200 and 100.",
+          "Daily lead checks are shared between all the agents in a workspace. Before, the first few could use them all and the rest found nobody.",
+          "The Connect LinkedIn page is shorter and uses your color theme.",
+        ],
+      },
+      {
+        label: "Fixed",
+        items: [
+          "When LinkedIn doesn't confirm an invite or message, Omentir checks whether it went out before sending again. Leads that were stuck on this continue.",
+          "The AI no longer starts writing again after a lead says no, after you stop them, or once the conversation is yours.",
+          "Leads no longer get the next follow-up while their reply is still unread.",
+          "Someone who is in two campaigns gets one invite.",
+          "One lead or reply with an error no longer holds up the others.",
+          "The AI follow-up switch in Settings now works. When it's off, AI doesn't write to people who stay silent.",
+          "Outreach you write yourself can have more than three messages. Any message after the third was not saved before, so add it again.",
+          "Agents that ask for a company size, such as 10 to 60 employees, no longer turn away everyone.",
+          "People imported with only a LinkedIn link are invited. They used to be skipped.",
+          "Text you typed in agent setup is kept when you press Continue, even if you didn't press Enter.",
+          "When LinkedIn asks for a second check while you connect, you see that check instead of a wrong code error.",
+          "You can see and disconnect your LinkedIn account in Settings without an active plan.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-24",
     sections: [
       {
         label: "New",
         items: [
-          "Backfeed learns from your own results and adjusts your outreach. It can invite the kinds of leads who accept most first, shape new AI messages and pick better follow-up times. It changes nothing until your results are clear enough. It's on by default, and you can turn it off in Settings > Automations.",
+          "Backfeed learns from your own results and adjusts your outreach. It invites the leads most likely to accept and talk first, shapes new AI messages and picks better follow-up times. It's on by default, and you can turn it off in Settings > Automations.",
         ],
       },
       {

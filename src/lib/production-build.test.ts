@@ -23,6 +23,12 @@ describe("production VPS build", () => {
     expect(tsconfig.exclude).toContain(".next/types/validator.ts");
   });
 
+  test("ships the file the LinkedIn sign-in browser needs to start", () => {
+    // Without it playwright-core fails to load in the standalone build that
+    // Docker runs, and nobody can sign in to LinkedIn with a password.
+    expect(nextConfig).toContain("./node_modules/playwright-core/browsers.json");
+  });
+
   test("keeps the live process up until a CI-prebuilt .next is ready to swap", () => {
     // 2b6d2eb still compiled on the box because GH_TOKEN never arrived, then
     // SIGKILLed at "Generating static pages using 1 worker (0/52)" with PM2

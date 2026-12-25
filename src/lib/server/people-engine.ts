@@ -1533,6 +1533,8 @@ export async function runPeopleEngineForAgent(input: {
   // title/keyword search hits so refill runs are not stuck on one market.
   locationSlot?: number;
   backfeedEnabled?: boolean;
+  // How many of the workspace's lead filters this agent may use today.
+  leadFilterPart?: number;
 }) {
   const runStartedAt = Date.now();
   const deadline = runStartedAt + PEOPLE_ENGINE_RUN_MS;
@@ -2487,6 +2489,7 @@ export async function runPeopleEngineForAgent(input: {
         agent,
         input.timezone,
         signalAgent ? { evidence, roleChecked: roleSeen } : undefined,
+        input.leadFilterPart,
       );
     } catch (error) {
       if (error instanceof LeadFilterCapReached) {

@@ -5,7 +5,7 @@ import type { useClerk } from "@clerk/nextjs";
 import { FormEvent, useEffect, useState } from "react";
 import { authPath, STATS_HOST } from "@/lib/auth-return";
 import { AuthFormError, authErrorMessage, INVALID_CREDENTIALS } from "@/lib/clerk-errors";
-import { AuthField, AuthHeading, AuthLoadingLabel, AUTH_TAGLINE, AuthSwitchLine, GoogleMark } from "./auth-ui";
+import { AuthField, AuthHeading, AuthLoadingLabel, AuthPasswordField, AUTH_TAGLINE, AuthSwitchLine, GoogleMark } from "./auth-ui";
 
 /**
  * Clerk bot-protection host. Only mount after hydration so clerk-js does not
@@ -290,7 +290,6 @@ export default function AuthChoice({ primary, returnTo, next }: AuthChoiceProps)
   const [mode, setMode] = useState<FormMode>("default");
   const [strategy, setStrategy] = useState<ClerkSignInCodeStrategy>("email_code");
   const [email, setEmail] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const isSignup = primary === "signup";
   const disabled = pending !== null;
 
@@ -305,7 +304,6 @@ export default function AuthChoice({ primary, returnTo, next }: AuthChoiceProps)
 
   function showStep(step: FormMode) {
     setError("");
-    setShowPassword(false);
     setMode(step);
     setPending(null);
   }
@@ -482,26 +480,16 @@ export default function AuthChoice({ primary, returnTo, next }: AuthChoiceProps)
         )}
 
         {initial || mode === "reset-verify" ? (
-          <div className="relative grid gap-1.5">
-            <AuthField
+          <div className="grid gap-1.5">
+            <AuthPasswordField
               label={mode === "reset-verify" ? "New password" : "Password"}
               name="password"
-              type={showPassword ? "text" : "password"}
               autoComplete={isSignup || resetting ? "new-password" : "current-password"}
               placeholder={isSignup || resetting ? "Min 8 characters" : "Your password"}
               minLength={isSignup || resetting ? 8 : undefined}
               required
               readOnly={disabled}
             />
-            <button
-              type="button"
-              className="auth-link absolute right-0 -top-1 min-h-6"
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              disabled={disabled}
-              onClick={() => setShowPassword((shown) => !shown)}
-            >
-              {showPassword ? "Hide" : "Show"}
-            </button>
             {initial && !isSignup ? (
               <button
                 type="button"

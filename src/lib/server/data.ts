@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash, randomBytes } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { hashAgentApiToken } from "@/lib/agent-api-token";
-import type { AppTheme } from "@/lib/app-theme";
+import { DEFAULT_APP_THEME, isAppTheme, type AppTheme } from "@/lib/app-theme";
 import { planHasApiAccess } from "@/lib/plan-limits";
 import { isValidTimeZone } from "@/lib/time-zone";
 import { getDb, nowIso, cleanId, normalizeLinkedInProfileUrl } from "./firebase";
@@ -69,6 +69,7 @@ import {
 import { httpsAvatarUrl } from "@/lib/lead-avatar";
 import { lastInboundMessage, sequenceOutboundMessageTimes } from "./action-timeline";
 import { queueLeadAvatarPersist } from "./lead-avatar-cache";
+import { checksWanted, shareLeadChecks, type AgentToCome, type LeadCheckUse } from "./lead-check-share";
 import {
   canEnrollLeadForOutreach,
   enrollmentBlocksAiReply,
@@ -936,6 +937,14 @@ export async function updateWorkspaceNotificationEmail(workspaceId: string, emai
     },
     { merge: true },
   );
+}
+
+export async function getOwnerAppTheme(userId: string): Promise<AppTheme> {
+  const [account] = await getDb().getAll(collection<Workspace>("workspaces").doc(userId), {
+    fieldMask: ["ownerAppTheme"],
+  });
+  const theme = account.data()?.ownerAppTheme;
+  return isAppTheme(theme) ? theme : DEFAULT_APP_THEME;
 }
 
 export async function updateOwnerAppTheme(userId: string, theme: AppTheme) {
@@ -5465,30 +5474,27 @@ function quotaDayKey(timezone: string | undefined) {
 // own allowance. They count in `sender-<account>-<day>` docs. The old
 // workspace-wide doc is still added on read: on the day this shipped it held
 // that day's sends, and every day after it has no invites or messages left in
-// it, so adding it can only under-send. "leadFilters" stays per workspace.
+// it, so adding it can only under-send.
 function usageRefs(
   workspaceId: string,
   day: string,
-  kind: "invites" | "messages" | "leadFilters",
   linkedInAccountId?: string,
 ) {
   const workspaceRef = getDb().collection("usageDays").doc(`${workspaceId}-${day}`);
   const senderRef =
-    linkedInAccountId && kind !== "leadFilters"
-      ? getDb().collection("usageDays").doc(`sender-${cleanId(linkedInAccountId)}-${day}`)
-      : null;
+    linkedInAccountId ? getDb().collection("usageDays").doc(`sender-${cleanId(linkedInAccountId)}-${day}`) : null;
   return { workspaceRef, senderRef };
 }
 
 export async function hasDailyQuotaRemaining(
   workspaceId: string,
-  kind: "invites" | "messages" | "leadFilters",
+  kind: "invites" | "messages",
   limit: number,
   timezone: string | undefined,
   linkedInAccountId?: string,
 ) {
   const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, kind, linkedInAccountId);
+  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, linkedInAccountId);
   const [workspaceSnap, senderSnap] = await Promise.all([
     workspaceRef.get(),
     senderRef ? senderRef.get() : null,
@@ -5509,7 +5515,7 @@ export async function getDailyQuotaUsage(
   linkedInAccountId?: string,
 ) {
   const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, "invites", linkedInAccountId);
+  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, linkedInAccountId);
   const [workspaceSnap, senderSnap] = await Promise.all([
     workspaceRef.get(),
     senderRef ? senderRef.get() : null,
@@ -5578,17 +5584,15 @@ export async function recordDailyLeadDiscoveryRun(
 // Reserves one unit of today's quota. Call this only after the LinkedIn send
 // succeeds - failed LinkedIn sends must not burn the daily budget, or the
 // rest of the day is stuck on invite-limit / message-limit with zero outreach.
-// "leadFilters" is the exception: it caps model spend, so it is reserved before
-// the Jev call, which keeps parallel agents from overshooting the cap.
 export async function consumeDailyQuota(
   workspaceId: string,
-  kind: "invites" | "messages" | "leadFilters",
+  kind: "invites" | "messages",
   limit: number,
   timezone: string | undefined,
   linkedInAccountId?: string,
 ) {
   const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, kind, linkedInAccountId);
+  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, linkedInAccountId);
   const ref = senderRef ?? workspaceRef;
 
   return getDb().runTransaction(async (transaction) => {
@@ -5611,6 +5615,98 @@ export async function consumeDailyQuota(
       { merge: true },
     );
     return true;
+  });
+}
+
+/** How many of the workspace's lead checks this agent may use today, see shareLeadChecks. */
+export async function getLeadCheckShare(agent: Agent, limit: number, timezone: string | undefined) {
+  const now = Date.now();
+  const { year, month, day, dayKey } = zonedParts(timezone, now);
+  const dayStarts = zonedTimeToUtc(timezone, { year, month, day });
+  const dayEnds = zonedTimeToUtc(timezone, { year, month, day: day + 1 });
+  const [today, yesterday, agents] = await Promise.all([
+    usageRefs(agent.workspaceId, dayKey).workspaceRef.get(),
+    usageRefs(agent.workspaceId, zonedParts(timezone, dayStarts - 1).dayKey).workspaceRef.get(),
+    listAgents(agent.workspaceId),
+  ]);
+  const usedToday: Record<string, LeadCheckUse> = today.data()?.leadFiltersByAgent || {};
+  const usedYesterday: Record<string, LeadCheckUse> | undefined = yesterday.data()?.leadFiltersByAgent;
+
+  // Its daily search is still to come. A search right after midnight does not
+  // count: that was the last try of an agent that searches late in the evening.
+  const awaitsTurn = ({ lastRunAt, nextRunAt, runAnchorAt, runAtHour }: Agent) => {
+    if (!lastRunAt || Date.parse(lastRunAt) < dayStarts) return true;
+    const due = Date.parse(nextRunAt);
+    const slot = runAnchorAt
+      ? nextAnchoredAgentRunAt(runAnchorAt, timezone, due - 1)
+      : nextLocalAgentRunAt(normalizeRunAtHour(runAtHour), timezone, due - 1);
+    return Date.parse(slot) === due;
+  };
+
+  // One that cannot search right now holds nothing back from the others.
+  const searching = agents.filter(({ id, mode, status }) =>
+    id !== agent.id && mode !== "outreach" && (status === "active" || status === "running"));
+  const others: AgentToCome[] = searching
+    .filter(({ status, nextRunAt }) => status === "running" || Date.parse(nextRunAt) < dayEnds)
+    .map((other) => {
+      const use = usedToday[other.id] || {};
+      // No entry for yesterday: it needed none, unless it is new or nobody has one.
+      const before = usedYesterday && other.lastRunAt ? usedYesterday[other.id] || {} : undefined;
+      const toCome = awaitsTurn(other);
+      return {
+        used: use.used || 0,
+        // One that had its turn and got enough holds nothing back.
+        wants: use.short ? Infinity : toCome ? checksWanted(before) : 0,
+        firstSearchAt: toCome ? Date.parse(other.nextRunAt) : undefined,
+      };
+    });
+
+  const total = Number(today.data()?.leadFilters || 0);
+  const { used, short } = usedToday[agent.id] || {};
+  const share = shareLeadChecks({ limit, total, own: { used, short: short && !awaitsTurn(agent) }, others, now });
+  const ifToday = (at: number | null) => (at && at < dayEnds ? new Date(at).toISOString() : null);
+  return {
+    ...share,
+    day: dayKey,
+    // Agents that need more checks than they get, where the limit is what stops them.
+    othersAreShort:
+      Math.max(total, Number(yesterday.data()?.leadFilters || 0)) >= 0.9 * limit &&
+      searching.some(({ id }) => usedToday[id]?.short || usedYesterday?.[id]?.short),
+    lookAgainAt: ifToday(share.lookAgainAt),
+    searchMoreAt: ifToday(share.searchMoreAt),
+  };
+}
+
+/**
+ * Reserves one lead check, before the model is asked, so that agents searching
+ * at the same time cannot pass the workspace's limit. `part` is what this agent
+ * may use of it.
+ */
+export async function consumeLeadCheck(
+  agent: Agent,
+  limit: number,
+  part: number,
+  timezone: string | undefined,
+) {
+  const day = quotaDayKey(timezone);
+  const ref = usageRefs(agent.workspaceId, day).workspaceRef;
+  return getDb().runTransaction(async (transaction) => {
+    const data = (await transaction.get(ref)).data() || {};
+    const total = Number(data.leadFilters || 0);
+    const used = Number(data.leadFiltersByAgent?.[agent.id]?.used || 0);
+    const allowed = total < limit && used < part;
+    transaction.set(
+      ref,
+      {
+        workspaceId: agent.workspaceId,
+        day,
+        ...(allowed ? { leadFilters: total + 1 } : {}),
+        leadFiltersByAgent: { [agent.id]: allowed ? { used: used + 1 } : { short: true } },
+        updatedAt: nowIso(),
+      },
+      { merge: true },
+    );
+    return allowed;
   });
 }
 

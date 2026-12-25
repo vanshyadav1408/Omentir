@@ -7846,9 +7846,9 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   transition: none !important;
 }
 
-/* Stats uses the default palette. App themes sit on :root so dialogs and
-   mobile actions portaled to body inherit the same colors as the shell. */
-:root:has(.dashboard-shell, .stats-root),
+/* The dashboard and standalone account pages share the saved palette.
+   Set it on :root for dialogs portaled to body. Stats keeps the default. */
+:root:has([data-app-theme], .stats-root),
 [data-theme-preview="midnight"] {
   --site-bg: #090f1c;
   --app-panel-bg: #0e1626;
@@ -7875,56 +7875,56 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   --site-text: #edf2fa;
 }
 
-:root:has(.dashboard-shell[data-app-theme="graphite"]),
+:root:has([data-app-theme="graphite"]),
 [data-theme-preview="graphite"] {
   --site-bg: #09090b;
   --site-card: #1c1c20;
   --site-primary: #e0e0e6;
 }
 
-:root:has(.dashboard-shell[data-app-theme="violet"]),
+:root:has([data-app-theme="violet"]),
 [data-theme-preview="violet"] {
   --site-bg: #120e20;
   --site-card: #261f3c;
   --site-primary: #bc9aff;
 }
 
-:root:has(.dashboard-shell[data-app-theme="ocean"]),
+:root:has([data-app-theme="ocean"]),
 [data-theme-preview="ocean"] {
   --site-bg: #06161c;
   --site-card: #102e39;
   --site-primary: #55d4ed;
 }
 
-:root:has(.dashboard-shell[data-app-theme="forest"]),
+:root:has([data-app-theme="forest"]),
 [data-theme-preview="forest"] {
   --site-bg: #081712;
   --site-card: #153126;
   --site-primary: #70dca8;
 }
 
-:root:has(.dashboard-shell[data-app-theme="olive"]),
+:root:has([data-app-theme="olive"]),
 [data-theme-preview="olive"] {
   --site-bg: #131609;
   --site-card: #272f18;
   --site-primary: #c2da79;
 }
 
-:root:has(.dashboard-shell[data-app-theme="rose"]),
+:root:has([data-app-theme="rose"]),
 [data-theme-preview="rose"] {
   --site-bg: #1c0d16;
   --site-card: #391b2b;
   --site-primary: #ff94ba;
 }
 
-:root:has(.dashboard-shell[data-app-theme="ember"]),
+:root:has([data-app-theme="ember"]),
 [data-theme-preview="ember"] {
   --site-bg: #1c100b;
   --site-card: #382017;
   --site-primary: #ff9966;
 }
 
-:root:has(.dashboard-shell[data-app-theme="mocha"]),
+:root:has([data-app-theme="mocha"]),
 [data-theme-preview="mocha"] {
   --site-bg: #17130f;
   --site-card: #302820;
@@ -7933,7 +7933,7 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
 
 /* Build each palette from its canvas, card and accent. Keep the original
    Midnight values above for accounts without an appearance preference. */
-:root:has(.dashboard-shell[data-app-theme]:not([data-app-theme="midnight"])),
+:root:has([data-app-theme]:not([data-app-theme="midnight"])),
 [data-theme-preview]:not([data-theme-preview="midnight"]) {
   --app-panel-bg: color-mix(in srgb, var(--site-bg) 54%, var(--site-card));
   --app-panel-glow: color-mix(in srgb, var(--site-primary) 7%, transparent);
