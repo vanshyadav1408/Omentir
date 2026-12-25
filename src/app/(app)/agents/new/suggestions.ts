@@ -235,3 +235,46 @@ export const SIGNAL_KEYWORD_SUGGESTIONS = [
   "AI", "GenAI", "LLM", "RAG", "automation", "workflow",
   "compliance", "SOC 2", "HIPAA", "GDPR",
 ];
+
+// What the picker lists for a typed text: the exact name, then the names that
+// start with it, then the ones that only contain it.
+export function matchingSuggestions(suggestions: string[], typed: string, chosen: string[]) {
+  const query = typed.trim().toLowerCase();
+  const taken = new Set(chosen.map((value) => value.toLowerCase()));
+  const rank = (item: string) => {
+    const at = item.toLowerCase().indexOf(query);
+    if (at < 0) return 3;
+    if (at > 0) return 2;
+    return item.length === query.length ? 0 : 1;
+  };
+  return suggestions
+    .filter((item) => !taken.has(item.toLowerCase()) && rank(item) < 3)
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, 10);
+}
+
+// Enter takes a suggestion without an arrow key only when the typed text breaks
+// off inside its name, as "germ" does. A whole word can be what is meant
+// ("Head", "VP"), and short names also start other places ("UK", Ukraine).
+export function isBeingTyped(suggestion: string | undefined, typed: string) {
+  const text = typed.trim().toLowerCase();
+  return text.length > 3 && Boolean(suggestion?.toLowerCase().startsWith(text)) && /\p{L}/u.test(suggestion![text.length] || "");
+}
+
+// Adds what was typed to the chosen values. "CEO, CTO" is two values, unless
+// the comma belongs to a known name ("Leisure, Travel & Tourism") or to a place
+// ("Austin, Texas").
+export function withTypedValues(
+  chosen: string[],
+  typed: string,
+  suggestions: string[] = [],
+  keepCommas = false,
+) {
+  const known = (text: string) => suggestions.find((item) => item.toLowerCase() === text.toLowerCase());
+  const whole = typed.trim();
+  const values = keepCommas || known(whole) ? [whole] : whole.split(",");
+  return values.reduce((next, value) => {
+    const text = known(value.trim()) || value.trim();
+    return !text || next.some((item) => item.toLowerCase() === text.toLowerCase()) ? next : [...next, text];
+  }, chosen);
+}

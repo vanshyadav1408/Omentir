@@ -21,7 +21,6 @@ import {
   ownerWorkspaceForBilling,
   setAgentApiKeyWorkspace,
   stopLeadOutreach,
-  upsertLead,
   upsertProductProfile,
 } from "./data";
 import { isLocalMode } from "@/lib/runtime-mode";
@@ -37,9 +36,10 @@ import {
 import { analyzeWebsiteOrSearch, draftAgentSetup } from "./ai";
 import { parseLinkedInLeadCsv } from "@/lib/linkedin-csv";
 import { buildLeadsCsv } from "@/lib/leads-csv";
-import { normalizeLinkedInProfileUrl } from "./firebase";
+import { assertNewPeople, importLeads } from "./lead-import";
 import { resolveTimeZone } from "@/lib/time-zone";
 import { dedupeLinkedInInboxThreads } from "@/lib/inbox-threads";
+import { resultMessage } from "@/lib/run-now-result";
 import {
   listLinkedInChatMessagesPage,
   linkedInChatBelongsToAccount,
@@ -50,12 +50,17 @@ import { matchInboxLeads } from "./inbox-leads";
 import { cachedInboxLeads, invalidateWorkspaceLists } from "./workspace-list-cache";
 import { findLeadChat, refreshWorkspaceIdentity } from "./workspace-actions";
 
+// A refusal is written for people. A database or network error is not: its text
+// names our project and servers, so that is logged and the fallback is sent.
+function isRefusal(error: unknown): error is Error {
+  return error instanceof Error && !(error instanceof TypeError) && !("code" in error) && !/firestore/i.test(error.message);
+}
+
 export function asAgentError(error: unknown, fallback: string, status = 400): never {
   if (error instanceof AgentApiOperationError) throw error;
-  throw new AgentApiOperationError(
-    error instanceof Error ? error.message : fallback,
-    status,
-  );
+  const refused = isRefusal(error);
+  if (!refused) console.error(`[agent-api] ${fallback}`, error);
+  throw new AgentApiOperationError(refused ? error.message : fallback, status);
 }
 
 const groupIdSchema = z.object({ groupId: z.string().trim().min(1) });
@@ -205,6 +210,20 @@ export async function analyzeWebsiteResource(context: AgentApiContext, payload: 
   return { productProfile };
 }
 
+function csvLeads(csvContents: string) {
+  try {
+    return parseLinkedInLeadCsv(csvContents);
+  } catch (error) {
+    asAgentError(error, "Could not parse the CSV.");
+  }
+}
+
+/** Refuses an upload that would add nobody, before an agent is made for it. */
+export async function checkCsvLeads(context: AgentApiContext, csvContents: string) {
+  await assertNewPeople(context.workspace.id, csvLeads(csvContents).leads).catch((error) =>
+    asAgentError(error, "Could not check the list.", 409));
+}
+
 export async function importCsvLeadsResource(context: AgentApiContext, payload: unknown) {
   const parsed = z
     .object({
@@ -222,34 +241,15 @@ export async function importCsvLeadsResource(context: AgentApiContext, payload: 
     throw new AgentApiOperationError("Outreach agent not found.", 404);
   }
 
-  let parsedCsv;
-  try {
-    parsedCsv = parseLinkedInLeadCsv(parsed.data.csvContents);
-  } catch (error) {
-    asAgentError(error, "Could not parse the CSV.");
-  }
-
-  const source = parsed.data.importSource === "search" ? "a LinkedIn search" : "CSV";
-  const reason = `Imported by the user from ${source}`;
-  const existingLeads = await listLeads(context.workspace.id);
-  const existingByUrl = new Map(
-    existingLeads.map((lead) => [normalizeLinkedInProfileUrl(lead.linkedInUrl), lead]),
+  const parsedCsv = csvLeads(parsed.data.csvContents);
+  const { imported, alreadySaved } = await importLeads(
+    agent,
+    parsedCsv.leads,
+    parsed.data.importSource === "search" ? "a LinkedIn search" : "CSV",
   );
-  for (const lead of parsedCsv.leads) {
-    const existing = existingByUrl.get(normalizeLinkedInProfileUrl(lead.linkedInUrl));
-    await upsertLead(context.workspace.id, agent.targetGroupId, {
-      ...lead,
-      sourceAgentId: existing?.sourceAgentId || agent.id,
-      fitScore: 100,
-      scoreReasons: [reason],
-      summary: `Imported from ${source} for outreach.`,
-      leadReason: reason,
-      outreachStatus: "new",
-    }, agent);
-  }
 
   invalidateWorkspaceLists(context.workspace.id);
-  return { imported: parsedCsv.leads.length, skipped: parsedCsv.skipped, agentId: agent.id };
+  return { imported, alreadySaved, skipped: parsedCsv.skipped, agentId: agent.id };
 }
 
 export async function exportLeadsResource(context: AgentApiContext, payload: unknown) {
@@ -296,7 +296,8 @@ export async function runScheduledActionNowResource(context: AgentApiContext, pa
   try {
     const result = await executeScheduledActionNow(context.workspace.id, parsed.data.enrollmentId);
     invalidateWorkspaceLists(context.workspace.id);
-    return { ok: true, enrollmentId: parsed.data.enrollmentId, result };
+    const { text: message } = resultMessage(result, "message");
+    return { ok: true, enrollmentId: parsed.data.enrollmentId, result, message };
   } catch (error) {
     asAgentError(error, "Could not run that scheduled action.", 409);
   }

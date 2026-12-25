@@ -26,10 +26,12 @@ import {
 } from "@/app/toast";
 import CompleteSetupPrompt from "@/app/(app)/complete-setup-prompt";
 import MobileHeaderPortal from "@/app/mobile-header-portal";
+import LoadFailed from "@/app/ui/load-failed";
 import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
 import { formatZonedDate } from "@/lib/time-zone";
 import { useHydrated } from "@/app/use-hydrated";
 import {
+  agentIsOn,
   agentModeLabel,
   describeAgentStatus,
   formatStatusTime,
@@ -136,6 +138,7 @@ export default function AgentsView({
     agentMetrics,
   } = agentsResource.value;
   const isInitialLoading = agentsResource.loading;
+  const loadFailed = agentsResource.failed;
   const [pendingToggleIds, setPendingToggleIds] = useState<Set<string>>(new Set());
   const [optimisticStatuses, setOptimisticStatuses] = useState<Record<string, Agent["status"]>>({});
   const [deleteAgent, setDeleteAgent] = useState<{ id: string; name: string } | null>(null);
@@ -177,7 +180,7 @@ export default function AgentsView({
   // open create. After load (or local delete), use the live visible count.
   const effectiveAtAgentLimit =
     agentLimit != null &&
-    (isInitialLoading ? atAgentLimit : visibleAgents.length >= agentLimit);
+    (isInitialLoading || loadFailed ? atAgentLimit : visibleAgents.length >= agentLimit);
 
   function setTogglePending(agentId: string, pending: boolean) {
     setPendingToggleIds((current) => {
@@ -191,9 +194,7 @@ export default function AgentsView({
   async function toggleAgent(agent: Agent) {
     if (pendingToggleIds.has(agent.id)) return;
 
-    const currentStatus = optimisticStatuses[agent.id] ?? agent.status;
-    // Error is treated like paused: toggle resumes discovery instead of no-op.
-    const isActive = currentStatus === "active" || currentStatus === "running";
+    const isActive = agentIsOn(optimisticStatuses[agent.id] ?? agent.status);
     const nextStatus: Agent["status"] = isActive ? "paused" : "active";
     const formData = new FormData();
     formData.set("agentId", agent.id);
@@ -224,7 +225,7 @@ export default function AgentsView({
         );
       }
       // Drop optimistic override so the next server payload (active after
-      // resume, including recovery from status "error") is what we render.
+      // resume) is what we render.
       setOptimisticStatuses((current) => {
         const next = { ...current };
         delete next[agent.id];
@@ -363,7 +364,7 @@ export default function AgentsView({
       });
   }, [visibleAgents, optimisticStatuses, statusFilter, sortBy, agentMetrics]);
 
-  if (!isInitialLoading && visibleAgents.length === 0) {
+  if (!isInitialLoading && !loadFailed && visibleAgents.length === 0) {
     return (
       <CompleteSetupPrompt message="Finish the 4 steps on Overview, then start an AI agent." />
     );
@@ -495,6 +496,8 @@ export default function AgentsView({
         <div className="app-x">
         {isInitialLoading ? (
           <OutreachListSkeleton label="Loading agents" />
+        ) : loadFailed ? (
+          <LoadFailed message="Agents could not be loaded." onRetry={agentsResource.retry} />
         ) : (
           <ContentReveal>
           <div className="mb-3">{listControls}</div>
@@ -507,7 +510,7 @@ export default function AgentsView({
             {listedAgents.map((agent) => {
               const metrics = agentMetrics[agent.id] ?? NO_AGENT_METRICS;
               const displayStatus = optimisticStatuses[agent.id] ?? agent.status;
-              const isActive = displayStatus === "active" || displayStatus === "running";
+              const isActive = agentIsOn(displayStatus);
               const togglePending = pendingToggleIds.has(agent.id);
               const contactedPercent =
                 metrics.target > 0

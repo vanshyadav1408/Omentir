@@ -1,5 +1,7 @@
 // Payloads returned by /api/stats for stats.omentir.com.
 
+import type { BackfeedKindResult, MessageHour, MessageTrial } from "./server/backfeed";
+
 export type StatsFilter = { key: string; value: string; label: string };
 
 export type StatsComparison = { current: number; previous: number };
@@ -150,7 +152,7 @@ export type BackfeedRow = {
   bookings: number;
 };
 
-type BackfeedHalf = { invites: number; accepted: number; interested: number; negative: number };
+type BackfeedSide = { invites: number; accepted: number; interested: number; negative: number };
 
 // What Backfeed's last daily run found and did in each workspace.
 export type BackfeedLearnerRow = {
@@ -160,27 +162,24 @@ export type BackfeedLearnerRow = {
   // The workspace's name, when the label above is the owner's email.
   sub?: string;
   mode: "off" | "watching" | "acting" | "paused";
-  messagePreferences?: { copy: number; timing: number; stopped: number };
+  // On, but its daily run is skipped: the reason it gives (backfeed-run.ts).
+  idle?: "no_plan" | "outreach_paused" | "first_run";
+  messageTrials: MessageTrial[];
+  messageHours: MessageHour[];
   messageError?: string;
   reason: string;
-  // Daily runs in a row on which the scores were proven. It acts from the 14th.
-  provenDays: number;
-  // Answered invites it learned from, and how many of them were accepted.
+  // The invites it learned from, and how many of them were accepted so far.
   counted: number;
   accepted: number;
-  // How often its scores picked the accepted invite of a pair. 0.5 is a coin flip.
-  auc: number | null;
-  aucLow: number | null;
-  aucHigh: number | null;
+  kinds: BackfeedKindResult[];
   waiting: number;
   movedLastRun: number;
   movedTotal: number;
-  // Invites answered since it began trading slots: the half it ranks and the
-  // half it leaves alone. sure is how likely the ranked half accepts more. It
-  // is a check for harm: a trade changes when a lead is invited, not whether,
-  // so over months both halves hold the same leads and it drifts to 50%.
-  treated: BackfeedHalf | null;
-  control: BackfeedHalf | null;
+  // Invites since it began trading slots that had three weeks to be answered:
+  // the leads it ranks and the one in five it leaves alone. sure is how likely
+  // the ranked ones accept more.
+  treated: BackfeedSide | null;
+  control: BackfeedSide | null;
   sure: number | null;
   lastRunAt?: string;
   lastError?: string;
@@ -188,8 +187,11 @@ export type BackfeedLearnerRow = {
 
 export type BackfeedData = {
   collectionLimited?: boolean;
-  // Absent when no workspace ever switched Backfeed on.
+  // Absent when Backfeed never ran in any workspace.
   learner?: BackfeedLearnerRow[];
+  // The message trials of all workspaces together. Each workspace still decides
+  // from its own.
+  messageTrials?: (MessageTrial & { workspaces: number })[];
   activity: {
     discovered: number; enrolled: number; invites: number; accepted: number; sent: number; contacted: number;
     replies: number; replied: number; classified: number; interested: number; inferredBookings: number;

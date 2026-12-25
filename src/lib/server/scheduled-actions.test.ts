@@ -19,6 +19,7 @@ const campaign = {
 } as Campaign;
 
 mock.module("./data", () => ({
+  findWorkspace: async () => null,
   listCampaigns: async () => [campaign],
   listAgents: async () => [],
   listGroups: async () => [],

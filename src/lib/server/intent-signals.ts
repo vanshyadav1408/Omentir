@@ -3,8 +3,8 @@ import "server-only";
 import {
   buildSignalEvents,
   companyNameKey,
-  couldBeSameCompany,
   linkedInProfileUrl,
+  titlesForDay,
   withoutPostComments,
   type IntentSignalEvent,
   type SignalPerson,
@@ -126,6 +126,11 @@ export async function findSignalEvents(
 
 type SignalCompany = { id: string; name: string };
 
+function startsTheSame(a: string, b: string) {
+  const [left, right] = [companyNameKey(a), companyNameKey(b)];
+  return Boolean(left && right) && (left.startsWith(right) || right.startsWith(left));
+}
+
 /**
  * The company record an event is about, or null when it cannot be proven.
  * Names collide, so the name alone never counts: the company's own website
@@ -133,7 +138,9 @@ type SignalCompany = { id: string; name: string };
  */
 async function matchSignalCompany(event: IntentSignalEvent): Promise<SignalCompany | null> {
   const company = event.company;
-  if (!company) return null;
+  const site = websiteHost(company?.website || "");
+  // With neither of the two proofs there is nothing to pay a search for.
+  if (!company || (!site && !company.description)) return null;
   const key = `company:${event.url}|${companyNameKey(company.name)}`;
   const cached = await readSignalCache<{ match: SignalCompany | null }>(key, COMPANY_TTL_MS);
   if (cached) return cached.match;
@@ -147,16 +154,18 @@ async function matchSignalCompany(event: IntentSignalEvent): Promise<SignalCompa
     const entity = (result.entities || []).find((item) => item?.type === "company");
     const id = text(entity?.id);
     const name = text(entity?.properties?.name) || text(result.title);
-    if (!id || !couldBeSameCompany(name, company.name)) return [];
+    const website = websiteHost(text(result.url));
+    // A company that renamed itself still has the website the news names, and
+    // "Scale" is listed as "ScaleAI". The model decides about the rest.
+    if (!id || !((site && website === site) || startsTheSame(name, company.name))) return [];
     return [{
       id,
       name,
-      website: websiteHost(text(result.url)),
+      website,
       description: text(entity?.properties?.description),
     }];
   });
 
-  const site = websiteHost(company.website);
   let match = (site && candidates.find((candidate) => candidate.website === site)) || null;
   if (!match && candidates.length && company.description) {
     const index = await pickSignalCompany({
@@ -178,8 +187,9 @@ async function matchSignalCompany(event: IntentSignalEvent): Promise<SignalCompa
 export async function findSignalCompanyPeople(
   event: IntentSignalEvent,
   titles: string[],
+  daySlot: number,
 ): Promise<SignalPerson[]> {
-  const wanted = titles.map((title) => title.trim()).filter(Boolean).slice(0, 4);
+  const wanted = titlesForDay(titles, daySlot);
   if (!event.company || !wanted.length) return [];
   const company = await matchSignalCompany(event);
   if (!company) return [];

@@ -17,6 +17,7 @@
 // Rest.li 2.0 treats ":" as syntax: a literal colon inside a query value must
 // be percent-encoded or LinkedIn answers 400.
 
+import { sizeBandFits } from "../../company-size";
 import { restliEncode, restliList } from "./voyager";
 
 export const VOYAGER_BASE = "https://www.linkedin.com/voyager/api";
@@ -178,8 +179,6 @@ export function companySizeCodes(range: { min: number; max: number }) {
     ["H", 5001, 10000],
     ["I", 10001, Number.POSITIVE_INFINITY],
   ];
-  const max = range.max > 0 ? range.max : Number.POSITIVE_INFINITY;
-  return buckets
-    .filter(([, from, to]) => from <= max && to >= Math.max(1, range.min))
-    .map(([code]) => code);
+  const asked = { min: Math.max(1, range.min), max: range.max > 0 ? range.max : Number.POSITIVE_INFINITY };
+  return buckets.filter(([, from, to]) => sizeBandFits(asked, from, to)).map(([code]) => code);
 }

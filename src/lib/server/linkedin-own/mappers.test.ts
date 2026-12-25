@@ -93,6 +93,19 @@ test("posts carry a stable id, text, url and their real creation time", () => {
   expect(linkedin.normalizeLinkedInActor(post.author)?.linkedInUrl).toBe("https://www.linkedin.com/in/alice-example");
 });
 
+test("a reshared post is not taken for the words of the person who reshared it", () => {
+  // The original travels along in the same response. Its commenters answered
+  // somebody else, so reading it would bring in the wrong company's audience.
+  const original = {
+    ...fx.feedResponse.included[0],
+    entityUrn: "urn:li:fs_updateV2:(urn:li:activity:7111111111111111111,RESHARED,EMPTY,DEFAULT,false)",
+    updateMetadata: { urn: "urn:li:activity:7111111111111111111" },
+    commentary: { text: { text: "Somebody else's news." } },
+  };
+  const posts = mappers.mapFeedUpdates({ ...fx.feedResponse, included: [original, ...fx.feedResponse.included] });
+  expect(posts.map((post) => post.text)).toEqual(["We are hiring SDRs."]);
+});
+
 test("commenters become leads; company-page commenters are skipped", () => {
   const comments = mappers.mapComments(fx.commentsResponse);
   expect(comments).toHaveLength(2);
@@ -313,4 +326,23 @@ test("shared posts and system notices remain visible without being mistaken for 
 test("an incomplete GraphQL response fails instead of authorizing outreach with apparently empty history", () => {
   expect(() => mappers.graphqlElements({ data: {}, errors: [{ message: "Query changed" }] })).toThrow();
   expect(() => mappers.graphqlElements({ unknown: [] })).toThrow();
+});
+
+test("the company is the one the person names, not a side job started later", () => {
+  const job = (company: string) => ({ company, position: "Something", current: true });
+  const companyOf = (headline: string, ...companies: string[]) =>
+    linkedin.normalizeLinkedInActor({
+      provider_id: fx.ALICE, name: "Alice Example", headline, work_experience: companies.map(job),
+    } as never)?.company;
+  expect(companyOf("Head of Sales at Acme | Pavilion member", "Pavilion", "Acme")).toBe("Acme");
+  expect(companyOf("CRO @ Acme, angel investor", "Small Fund", "Acme Inc.")).toBe("Acme Inc.");
+  // Nor a seat they name before their job.
+  expect(companyOf("Mentor at Techstars · Founder & CEO at Kite", "Kite", "Techstars")).toBe("Kite");
+  expect(companyOf("Board member at Beta | CEO of Acme", "Beta", "Acme")).toBe("Acme");
+  expect(companyOf("Member of Technical Staff at Acme | Beta alumni", "Beta", "Acme")).toBe("Acme");
+  // A main job that sounds like a side role.
+  expect(companyOf("Financial Advisor at Acme | Dad of 3", "Rotary Club", "Acme")).toBe("Acme");
+  expect(companyOf("Head of Sales at Acme (ex-Google) | Podcast host", "My Podcast", "Acme")).toBe("Acme");
+  // Nothing named: the newest job.
+  expect(companyOf("Sales leader", "Pavilion", "Acme")).toBe("Pavilion");
 });

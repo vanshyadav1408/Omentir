@@ -249,6 +249,49 @@ test("the lead photo is uploaded first and attached under the content ID the HTM
   expect(String(body.html)).toContain('src="cid:lead-photo"');
 });
 
+// The digest and the reply mails go out from the scheduler, where every other
+// customer waits behind a request that hangs.
+test("a mail service that stops answering is given up after half a minute, wherever it stops", async () => {
+  const photo = Buffer.from("fake-jpeg-bytes");
+  const sha256 = createHash("sha256").update(photo).digest("hex");
+  const answered = [
+    () => json(200, { files: [{ sha256, status: "upload", url: "https://bucket.s3.us-east-1.amazonaws.com/put" }] }),
+    () => new Response(null, { status: 200 }),
+  ];
+  const fakeFetch = globalThis.fetch;
+  globalThis.fetch = ((url: string, init: RequestInit) =>
+    answers.length ? fakeFetch(url, init) : new Promise((_, reject) => {
+      calls.push({ url, init });
+      if (!init.signal) reject(new Error("Nothing ends this request."));
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    })) as typeof fetch;
+  const limits: number[] = [];
+  const realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => {
+    limits.push(ms);
+    return realTimeout.call(AbortSignal, 1);
+  };
+
+  try {
+    for (const stopsAt of [0, 1, 2]) {
+      calls = [];
+      answers = answered.slice(0, stopsAt);
+      await expect(sendInterestedLeadNotification({
+        to: "owner@example.com",
+        lead: { name: "Dana Reyes", photo: { body: photo, contentType: "image/jpeg" } },
+        idempotencyKey: "interest-key",
+      })).rejects.toThrow("timed out");
+      expect(calls).toHaveLength(stopsAt + 1);
+      expect(limits.at(-1)).toBe(30_000);
+    }
+  } finally {
+    AbortSignal.timeout = realTimeout;
+  }
+  // The service may have taken the mail all the same. The caller tries again
+  // with this key, and the service sends one mail for it.
+  expect(header(calls[2], "Idempotency-Key")).toBe("interest-key");
+});
+
 test("without a PostHog secret key nothing is sent and callers see a skip", async () => {
   delete process.env.POSTHOG_PROJECT_SECRET_API_KEY;
 

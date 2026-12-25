@@ -9,7 +9,7 @@ export function AgentStartedToast() {
   const { showAgentStarted } = useToast();
   useEffect(() => {
     const notice = consumeAgentStartedNotice();
-    if (notice) showAgentStarted(notice.name || undefined, notice.kind);
+    if (notice) showAgentStarted(notice.name || undefined, notice.kind, notice.leftOut);
   }, [showAgentStarted]);
   return null;
 }

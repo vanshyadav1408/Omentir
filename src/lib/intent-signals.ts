@@ -7,6 +7,7 @@
  * match that profile AND carry one of the events the user ticked, so the event
  * can be shown on the lead and used as the reason for the first message.
  */
+import { formatZonedDate } from "./time-zone";
 
 export const INTENT_SIGNAL_TRIGGERS = [
   "funding",
@@ -124,6 +125,8 @@ export type SignalSearch = {
   days: number;
   /** The value this search was built from (a role, a title, a topic). */
   subject: string;
+  /** How often the whole list was asked before, for companyEventsForDay. */
+  round: number;
   category?: "news";
   includeDomains?: string[];
 };
@@ -161,6 +164,9 @@ const SEARCHES_PER_DAY: Record<WebSignalTrigger, number> = {
 export const COMPANIES_PER_SEARCH = 4;
 /** People kept per company, so one company is not flooded with messages. */
 export const PEOPLE_PER_COMPANY = 3;
+// Job titles one people search can ask for and still find the right company.
+const TITLES_PER_SEARCH = 4;
+const PLACES_PER_SEARCH = 3;
 
 function clean(values: string[] | undefined) {
   return Array.from(new Set((values || []).map((value) => value.trim()).filter(Boolean)));
@@ -168,12 +174,14 @@ function clean(values: string[] | undefined) {
 
 /** `count` values starting at `slot`, wrapping, so a long list is covered over several days. */
 function rotated<T>(values: T[], slot: number, count: number) {
-  if (!values.length) return [];
+  if (values.length <= count) return values;
   const start = ((slot % values.length) + values.length) % values.length;
-  return Array.from(
-    { length: Math.min(count, values.length) },
-    (_, index) => values[(start + index) % values.length],
-  );
+  return Array.from({ length: count }, (_, index) => values[(start + index) % values.length]);
+}
+
+/** The job titles to ask for at a company today, so a long list gets its turn. */
+export function titlesForDay(titles: string[], daySlot: number) {
+  return rotated(clean(titles), daySlot * TITLES_PER_SEARCH, TITLES_PER_SEARCH);
 }
 
 /**
@@ -191,29 +199,40 @@ export function buildSignalSearches(input: {
   daySlot: number;
 }): SignalSearch[] {
   const industries = clean(input.industries);
-  const where = clean(input.locations).slice(0, 3).join(", ");
+  const locations = clean(input.locations);
   const searches: SignalSearch[] = [];
+  // A second list moves on only when the first one is through. If both moved
+  // every day, two lists of one length would always meet in the same pairs.
+  const roundOf = (list: string[]) => Math.floor(input.daySlot / Math.max(1, list.length));
+  const places = (slot: number) => rotated(locations, slot * PLACES_PER_SEARCH, PLACES_PER_SEARCH).join(", ");
 
   for (const trigger of input.triggers) {
     if (trigger === "funding") {
+      const round = roundOf(industries);
+      const where = places(round);
       for (const industry of rotated(industries.length ? industries : ["B2B"], input.daySlot, SEARCHES_PER_DAY[trigger])) {
         searches.push({
           trigger,
           query: `${industry} company raises funding round${where ? `, ${where}` : ""}`,
           days: SIGNAL_WINDOW_DAYS.funding,
           subject: industry,
+          round,
           category: "news",
         });
       }
     }
     if (trigger === "hiring") {
-      const industry = rotated(industries, input.daySlot, 1)[0];
-      for (const role of rotated(clean(input.hiringRoles), input.daySlot, SEARCHES_PER_DAY[trigger])) {
+      const roles = clean(input.hiringRoles);
+      const round = roundOf(roles);
+      const industry = rotated(industries, round, 1)[0];
+      const where = places(Math.floor(round / Math.max(1, industries.length)));
+      for (const role of rotated(roles, input.daySlot, SEARCHES_PER_DAY[trigger])) {
         searches.push({
           trigger,
           query: `Hiring ${role}${industry ? ` at a ${industry} company` : ""}${where ? ` in ${where}` : ""}`,
           days: SIGNAL_WINDOW_DAYS.hiring,
           subject: role,
+          round,
           includeDomains: JOB_BOARD_DOMAINS,
         });
       }
@@ -225,6 +244,7 @@ export function buildSignalSearches(input: {
           query: `I'm happy to share that I'm starting a new position as ${title}`,
           days: SIGNAL_WINDOW_DAYS.new_job,
           subject: title,
+          round: 0,
           includeDomains: ["linkedin.com"],
         });
       }
@@ -236,6 +256,7 @@ export function buildSignalSearches(input: {
           query: keyword,
           days: SIGNAL_WINDOW_DAYS.topic_post,
           subject: keyword,
+          round: 0,
           includeDomains: ["linkedin.com"],
         });
       }
@@ -317,6 +338,8 @@ export type IntentSignalEvent = {
 export type SignalPerson = {
   name: string;
   title: string;
+  /** How their profile puts the job in `title`, when it already names it. */
+  headline?: string;
   linkedInUrl: string;
   company?: string;
   location?: string;
@@ -407,6 +430,13 @@ export function buildSignalEvents(
 
     const author = linkedInPostAuthor(result);
     if (!author || !source) continue;
+    const newRole = search.trigger === "new_job" ? role : "";
+    // A post often shortens the role ("Director") that the headline spells out.
+    // A headline that names neither the company nor the role is the old job, and
+    // so is one with the role at another company.
+    const names = (name: string) =>
+      Boolean(companyNameKey(name)) && companyNameKey(author.headline).includes(companyNameKey(name));
+    const hasNewJob = names(company) || (names(newRole) && !/\bat\b|@/i.test(author.headline));
     keep(author.linkedInUrl, {
       trigger: search.trigger,
       ...(evidence.length ? { evidence } : {}),
@@ -417,7 +447,14 @@ export function buildSignalEvents(
       quote: excerpt(source, 280),
       url: result.url,
       observedAt: when,
-      person: { name: author.name, title: author.headline, linkedInUrl: author.linkedInUrl },
+      person: {
+        name: author.name,
+        // Someone who just changed jobs often still has the old one as headline.
+        title: newRole || author.headline,
+        ...(newRole && hasNewJob ? { headline: author.headline } : {}),
+        linkedInUrl: author.linkedInUrl,
+        ...(search.trigger === "new_job" && company ? { company } : {}),
+      },
     });
   }
   return [...events.values()].sort((left, right) => right.observedAt.localeCompare(left.observedAt));
@@ -426,36 +463,49 @@ export function buildSignalEvents(
 /**
  * The companies to follow up today out of one search's events. Each one costs
  * two more web searches, so a day takes COMPANIES_PER_SEARCH of them and the
- * next day takes the next ones. The same day always picks the same companies,
- * so repeat runs that day reuse the stored answers and cost nothing.
+ * next time the search is asked (its round) takes the next ones. The same day
+ * always picks the same companies, so repeat runs that day reuse the stored
+ * answers and cost nothing.
  */
-export function companyEventsForDay(events: IntentSignalEvent[], daySlot: number) {
+export function companyEventsForDay(events: IntentSignalEvent[], round: number) {
   return rotated(
     events.filter((event) => event.company),
-    daySlot * COMPANIES_PER_SEARCH,
+    round * COMPANIES_PER_SEARCH,
     COMPANIES_PER_SEARCH,
   );
 }
 
-/** A company name reduced to what two spellings of it share. */
-export function companyNameKey(name: string) {
-  return name
+const LEGAL_FORM = /^(?:inc|llc|ltd|limited|gmbh|corp|corporation|co)$/;
+
+// A name as it grows word by word, without accents, brackets, legal form and a
+// leading "The": "The Acme Robotics Inc." is ["acme", "acmerobotics"].
+function growingNames(name: string) {
+  const words = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/\(.*?\)/g, " ")
-    .replace(/\b(?:inc|llc|ltd|limited|gmbh|corp|corporation|co)\b\.?/g, " ")
-    .replace(/[^\p{L}\p{N}]/gu, "");
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word && !LEGAL_FORM.test(word));
+  if (words.length > 1 && words[0] === "the") words.shift();
+  return words.map((_, index) => words.slice(0, index + 1).join(""));
+}
+
+/** A company name reduced to what two spellings of it share. */
+export function companyNameKey(name: string) {
+  return growingNames(name).at(-1) || "";
 }
 
 /**
  * Whether two names could be one company ("Perk" and "Perk (formerly
- * TravelPerk)"). Only a first filter: different companies share names, so the
- * caller still has to prove which one it is.
+ * TravelPerk)", "Acme" and "Acme Robotics", never "Meta" and "Metabase"). Only
+ * a first filter: different companies share names, so the caller still has to
+ * prove which one it is.
  */
 export function couldBeSameCompany(a: string, b: string) {
-  const left = companyNameKey(a);
-  const right = companyNameKey(b);
-  if (!left || !right) return false;
-  return left === right || left.startsWith(right) || right.startsWith(left);
+  const [left, right] = [growingNames(a), growingNames(b)];
+  if (!left.length || !right.length) return false;
+  return left.includes(right.at(-1)!) || right.includes(left.at(-1)!);
 }
 
 /** `linkedin.com/in/<slug>` in the one form leads are stored in, or "". */
@@ -497,6 +547,16 @@ export function leadHasSignal(signalType: string | undefined, filter: LeadSignal
 /** Short name of the signal a saved lead carries, or "" for a plain search hit. */
 export function leadSignalLabel(signalType: string | undefined) {
   return LEAD_SIGNAL_FILTERS.find((filter) => (filter.types as readonly string[]).includes(signalType || ""))?.label || "";
+}
+
+/**
+ * The day a signal happened. A source that gives a day without a time is stored
+ * as midnight UTC, which in the workspace's zone is the day before anywhere in
+ * the Americas.
+ */
+export function signalDay(observedAt: string | undefined, timeZone: string) {
+  const dayOnly = Date.parse(observedAt || "") % 86_400_000 === 0;
+  return formatZonedDate(observedAt, dayOnly ? "UTC" : timeZone, { month: "short", day: "numeric" });
 }
 
 const SIGNAL_FOR_DRAFTING: Record<WebSignalTrigger, string> = {

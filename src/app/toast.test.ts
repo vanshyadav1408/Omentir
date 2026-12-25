@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  consumeAgentStartedNotice,
   isNextNavigationError,
   isRscDigestMessage,
+  markAgentStartedNotice,
   userFacingError,
 } from "./toast";
 
@@ -63,4 +65,24 @@ describe("userFacingError", () => {
       "Choose a connected LinkedIn account.",
     );
   });
+});
+
+test("the people an import left out are still known on the page after the launch", () => {
+  // The app said "Agent started" while part of the list was skipped in silence.
+  const kept = new Map<string, string>();
+  const browser = globalThis as { window?: unknown };
+  browser.window = { sessionStorage: {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+    removeItem: (key: string) => kept.delete(key),
+  } };
+  try {
+    markAgentStartedNotice("Founders", "outreach_only", 3);
+    expect(consumeAgentStartedNotice()).toEqual({ name: "Founders", kind: "outreach_only", leftOut: 3 });
+    expect(consumeAgentStartedNotice()).toBeNull();
+    markAgentStartedNotice("Founders");
+    expect(consumeAgentStartedNotice()?.leftOut).toBe(0);
+  } finally {
+    delete browser.window;
+  }
 });

@@ -21,7 +21,12 @@ import { fetchLinkedInWebPage, voyagerRequest, type OwnSession, type SessionHook
 import { activityTimestamp, type VoyagerResponse } from "./voyager";
 
 const PAGE_SIZE = 10;
-const NOISE = /mutual connection|followers?|connect|message|follow|visit my|view my|services|website|people also|similar profiles/i;
+// LinkedIn shows a hundred pages for any search.
+const LAST_PAGE = 100;
+// What a card prints besides a name, a headline and a place: buttons, counters
+// and social proof. Matched as whole lines, because "Connecticut" is a place
+// and "Northgate Financial Services" is a company.
+const CARD_EXTRA = /^(?:follow(?:ing)?|message|connect|pending|visit my .*|view my .*|people also .*|similar profiles.*|(?:current|past|summary|skills|services|provides services)\s*[:-].*|.*\bmutual connections?\b.*|[\d.,]+\s*[km]?\+? followers?\b.*)$/i;
 
 function rehydrationText(html: string) {
   const script = html.match(/<script[^>]*id=["']rehydrate-data["'][^>]*>([\s\S]*?)<\/script>/i)?.[1] || "";
@@ -118,7 +123,9 @@ function resultChunks(html: string, kind: "in" | "company") {
     const bySlug = new Map<string, { slug: string; html: string }>();
     for (const rawItem of listItems) {
       const openEnd = rawItem.indexOf(">");
-      const chunk = rawItem.slice(openEnd >= 0 ? openEnd + 1 : 0, 16_000);
+      // The cut leaves the start of the next card's tag behind, which read as a
+      // line of text and then as the person's place.
+      const chunk = rawItem.slice(openEnd >= 0 ? openEnd + 1 : 0, 16_000).replace(/<[^<>]*$/, "");
       // Only take the card's primary entity link (before any social-proof
       // snippet like "Sam Dow & Adam Helmey are mutual connections").
       const headerSlice = chunk.split(/SearchResultssnippet_|are mutual connections|is a mutual connection/i)[0] || chunk;
@@ -147,6 +154,12 @@ function resultChunks(html: string, kind: "in" | "company") {
 // Degree lines look like "• 2nd"; the bullet arrives as a real bullet, a
 // literal \u2022 escape, or another separator depending on the payload.
 const DEGREE = /^(?:[^A-Za-z0-9\s]+\s*)?(1st|2nd|3rd\+?)$/;
+// The same label behind a bullet, also in the member's own language ("• 2e",
+// "• 3º e +"). Taken for the headline, it failed every job title check.
+const BULLET_DEGREE = /\s*•\s*(?:(1st|2nd|3rd)\b.*|\D{0,4}([123])(?!x)\D{0,9})$/i;
+// What follows the degree when a post's author has no headline: the post's age
+// ("1w •") or the Follow button.
+const NOT_A_HEADLINE = /^(?:follow|now|\d+\s*(?:mo|[smhdwy]))\s*(?:•.*)?$/i;
 
 // Past a free account's monthly people-search allowance, LinkedIn still
 // answers every search, with about three results and an upgrade notice.
@@ -158,25 +171,40 @@ export function hasMonthlySearchLimit(html: string, resultCount: number) {
   return resultCount <= LIMITED_RESULT_COUNT && MONTHLY_SEARCH_LIMIT.test(`${textContent(html)}\n${rehydrationText(html)}`);
 }
 
+// After heavy search traffic LinkedIn pauses search on the account. The page
+// still answers 200, with no results and this notice, which read as "nobody
+// matches" and kept the searches coming. Do not match its "Try again later":
+// ordinary pages carry that in their error texts.
+const SEARCH_PAUSED = /unusual search traffic|search activity on your account has been paused/i;
+
+export function hasSearchPause(html: string, resultCount: number) {
+  return resultCount === 0 && SEARCH_PAUSED.test(textContent(html));
+}
+
+// Every result card on the page, including the ones the parsers skip: a member
+// LinkedIn hides from this account has a card but no profile link.
+function resultCardCount(html: string) {
+  const region = html.indexOf("data-sdui-screen");
+  return region < 0 ? 0 : html.slice(region).split(/role=["']listitem["']/i).length - 1;
+}
+
 export function parsePeopleResults(html: string) {
   const flight = rehydrationText(html);
   const memberBySlug = flightMemberIdBySlug(flight);
   const avatarsByLabel = flightAvatarsByLabel(flight);
   return resultChunks(html, "in").flatMap(({ slug, html: chunk }) => {
-    const lines = segments(chunk);
-    const rawFirst = lines[0] || "";
-    const inlineDegree = rawFirst.match(/\s*•\s*(1st|2nd|3rd\+?)\b/i)?.[1];
-    const name = rawFirst.replace(/\s*•\s*(?:1st|2nd|3rd\+?)\b.*$/i, "").trim();
-    if (!name || NOISE.test(name) || name.toLowerCase() === "linkedin member") return [];
-    const degreeIndex = lines.findIndex((line) => DEGREE.test(line));
-    const inlineSecondDegree = lines[1]?.match(/\s*•\s*(1st|2nd|3rd\+?)\b/i)?.[1];
-    const degreeToken = degreeIndex >= 0 ? lines[degreeIndex] : inlineSecondDegree || inlineDegree;
-    const headlineIndex =
-      degreeIndex >= 0
-        ? degreeIndex + 1
-        : lines[1] === name || Boolean(inlineSecondDegree)
-          ? 2
-          : 1;
+    // Many cards have no place. Read on into the snippet below, "Current: Head of
+    // Sales at Acme" became the place and the person was dropped as out of region.
+    const lines = segments(chunk.split("SearchResultssnippet_")[0].replace(/<[^<>]*$/, ""));
+    const name = (lines[0] || "").replace(BULLET_DEGREE, "").trim();
+    if (!name || CARD_EXTRA.test(name) || name.toLowerCase() === "linkedin member") return [];
+    // The label stands alone or behind the name, which the card may print twice.
+    const degreeIndex = lines.findIndex(
+      (line, index) => DEGREE.test(line) || (BULLET_DEGREE.test(line) && (index < 2 || line.startsWith(name) || line.startsWith("•"))),
+    );
+    const degreeLabel = lines[degreeIndex]?.match(DEGREE) || lines[degreeIndex]?.match(BULLET_DEGREE);
+    const degree = (degreeLabel?.[1] || degreeLabel?.[2] || "").replace(/[^123]/g, "");
+    const headlineIndex = degreeIndex >= 0 ? degreeIndex + 1 : lines[1] === name ? 2 : 1;
     const headline = lines[headlineIndex];
     const location = lines[headlineIndex + 1];
     const memberId =
@@ -193,9 +221,9 @@ export function parsePeopleResults(html: string) {
       profile_url: `https://www.linkedin.com/in/${slug}/`,
       name,
       ...(headline ? { headline } : {}),
-      ...(location && !NOISE.test(location) && location.length <= 90 ? { location } : {}),
+      ...(location && !CARD_EXTRA.test(location) && location.length <= 90 ? { location } : {}),
       ...(picture ? { profile_picture_url: picture } : {}),
-      ...(degreeToken ? { network_distance: `DISTANCE_${degreeToken.replace(/[^123]/g, "")}` } : {}),
+      ...(degree ? { network_distance: `DISTANCE_${degree}` } : {}),
     }];
   });
 }
@@ -206,7 +234,7 @@ export function parseCompanyResults(html: string) {
   return resultChunks(html, "company").flatMap(({ slug, html: chunk }) => {
     const lines = segments(chunk);
     const name = lines[0];
-    if (!name || NOISE.test(name)) return [];
+    if (!name || CARD_EXTRA.test(name)) return [];
     const detail = lines[lines[1] === name ? 2 : 1];
     const location = lines[(lines[1] === name ? 2 : 1) + 1];
     const numericId = companyIdBySlug.get(slug);
@@ -216,7 +244,7 @@ export function parseCompanyResults(html: string) {
       profile_url: `https://www.linkedin.com/company/${slug}/`,
       name,
       ...(detail ? { industry: detail } : {}),
-      ...(location && !NOISE.test(location) && location.length <= 90 ? { location } : {}),
+      ...(location && !CARD_EXTRA.test(location) && location.length <= 90 ? { location } : {}),
       ...(pictureIn(chunk) ? { profile_picture_url: pictureIn(chunk) } : {}),
     }];
   });
@@ -263,7 +291,10 @@ export function parsePostResults(html: string) {
       const authorUrl = chunk.match(/href=["'](https:\/\/www\.linkedin\.com\/(?:in|company)\/[^"'?#]+)\/?["']/i)?.[1];
       const isCompany = Boolean(authorUrl?.includes("/company/"));
       const rawLabel = decodeHtml(chunk.match(/aria-label=["']([^"']+)["']/i)?.[1] || "").trim();
-      const author = rawLabel.replace(/\s*(?:Verified Profile|Premium Profile)?\s*(?:1st|2nd|3rd\+?)?$/i, "").trim() || segments(chunk)[1];
+      const lines = segments(chunk);
+      const author = rawLabel.replace(/\s*(?:Verified Profile|Premium Profile)?\s*(?:1st|2nd|3rd\+?)?$/i, "").trim() || lines[1];
+      const degreeIndex = lines.findIndex((line) => DEGREE.test(line));
+      const headline = degreeIndex >= 0 ? lines[degreeIndex + 1] : undefined;
       const textBoxStart = chunk.search(/data-testid=["']expandable-text-box["']/i);
       let bodyText = "";
       if (textBoxStart >= 0) {
@@ -283,6 +314,8 @@ export function parsePostResults(html: string) {
         ...(activityTimestamp(activityId) ? { parsed_datetime: activityTimestamp(activityId) } : {}),
         author: {
           ...(author ? { name: author } : {}),
+          ...(headline && !NOT_A_HEADLINE.test(headline) ? { headline } : {}),
+          ...(degreeIndex >= 0 ? { network_distance: `DISTANCE_${lines[degreeIndex].replace(/[^123]/g, "")}` } : {}),
           ...(authorUrl ? { profile_url: authorUrl } : {}),
           ...(isCompany ? { is_company: true } : {}),
         },
@@ -373,6 +406,10 @@ export function parseLinkedInSearchUrl(raw: string): ParsedLinkedInUrl | null {
           ? [{ key: "companyHqGeo", values: geo }]
           : [];
     const pageUrl = new URL(url.toString());
+    // Pages are only read from www. The All tab previews about three people
+    // among posts and companies; the People tab lists all of them.
+    pageUrl.hostname = "www.linkedin.com";
+    if (classic[1] === "all") pageUrl.pathname = "/search/results/people/";
     pageUrl.hash = "";
     pageUrl.searchParams.delete("page");
     return { kind: "search", resultType, keywords: url.searchParams.get("keywords") || "", filters, pageUrl: pageUrl.toString() };
@@ -437,12 +474,31 @@ export async function webSearch(
   let page = Math.floor(input.start / PAGE_SIZE) + 1;
   let more = false;
   let limitReached = false;
+  let paused = false;
+  let failed = false;
+  let empty = false;
+  let hiddenPages = 0;
   let pagesFetched = 0;
   while (items.length < input.limit && pagesFetched < 5) {
     pagesFetched += 1;
-    const html = await fetchLinkedInWebPage(session, searchUrl({ ...input, page }), hooks);
+    let html: string;
+    try {
+      html = await fetchLinkedInWebPage(session, searchUrl({ ...input, page }), hooks);
+    } catch (error) {
+      // The people on the pages before this one are still good. If the account
+      // has a problem, the next search meets it on its first page.
+      if (!items.length) throw error;
+      more = false;
+      failed = true;
+      break;
+    }
     const parsed = input.resultType === "PEOPLE" ? parsePeopleResults(html) : input.resultType === "COMPANIES" ? parseCompanyResults(html) : parsePostResults(html);
     if (input.resultType === "PEOPLE" && pagesFetched === 1 && hasMonthlySearchLimit(html, parsed.length)) limitReached = true;
+    if (hasSearchPause(html, parsed.length)) {
+      paused = true;
+      more = false;
+      break;
+    }
     let added = 0;
     for (const item of parsed) {
       const id = String(item.id || "");
@@ -451,8 +507,18 @@ export async function webSearch(
       items.push(item);
       added += 1;
     }
-    const expectedMin = input.resultType === "CONTENT" ? 1 : PAGE_SIZE - 1;
-    more = added >= expectedMin;
+    // A page is the last one when it is short on cards, not when it is short on
+    // people we could read. Counting only readable people ended a search at the
+    // first page that held two hidden members or two people already seen.
+    const cards = Math.max(resultCardCount(html), parsed.length);
+    // The people LinkedIn hides from this account come last, so two pages of
+    // nobody else are followed by more of the same.
+    hiddenPages = parsed.length ? 0 : hiddenPages + 1;
+    more =
+      page < LAST_PAGE &&
+      (input.resultType === "CONTENT" ? added > 0 : cards >= PAGE_SIZE - 1 && (added > 0 || !parsed.length) && hiddenPages < 2);
+    // Full pages and then one without a single card.
+    empty = input.resultType !== "CONTENT" && page > 1 && !cards;
     if (!more) break;
     page += 1;
   }
@@ -470,5 +536,7 @@ export async function webSearch(
       }
     }
   }
-  return { items: sliced, more, limitReached };
+  // Pages, not people: short pages would otherwise be read a second time.
+  const next = items.length > input.limit ? input.start + input.limit : (page - 1) * PAGE_SIZE;
+  return { items: sliced, more, next, limitReached, paused, failed, empty };
 }

@@ -5,6 +5,8 @@ let events = 0;
 let downloaded = 0;
 let addedAfterCount = 0;
 let states = 0;
+let stateDocs: Record<string, object> = {};
+let workspaceDocs: Record<string, object> = {};
 let gapMonth = "";
 let budget: { day: string; used: number } | undefined;
 let day = 0;
@@ -47,12 +49,29 @@ function gapQuery(from = "", until = "") {
   };
 }
 
+const listed = (docs: Record<string, object>, only: (doc: object) => boolean = () => true) => {
+  const rows = Object.entries(docs).filter(([, doc]) => only(doc)).map(([id, doc]) => ({ id, data: () => doc }));
+  return { size: rows.length, docs: rows };
+};
+const switchedOn = (doc: object) => (doc as { settings?: { backfeedEnabled?: boolean } }).settings?.backfeedEnabled === true;
+
 mock.module("../firebase", () => ({
   getDb: () => ({
-    collection: (name: string) => name === "outreachEvents" ? query() : name === "automationLocks" ? gapQuery() : {
+    collection: (name: string) => name === "outreachEvents" ? query() : name === "automationLocks" ? gapQuery() : name === "workspaces" ? {
+      doc: (id: string) => id,
+      where() { return this; },
+      select() { return this; },
       limit() { return this; },
-      count: () => ({ get: async () => ({ data: () => ({ count: states }) }) }),
+      count: () => ({ get: async () => ({ data: () => ({ count: listed(workspaceDocs, switchedOn).size }) }) }),
+      get: async () => listed(workspaceDocs, switchedOn),
+    } : {
+      limit() { return this; },
+      count: () => ({ get: async () => ({ data: () => ({ count: states || listed(stateDocs).size }) }) }),
+      get: async () => listed(stateDocs),
     },
+    getAll: async (...ids: unknown[]) => ids.filter((id) => typeof id === "string").map((id) => ({
+      id, data: () => workspaceDocs[id as string],
+    })),
     runTransaction: async (fn: (transaction: unknown) => Promise<boolean>) => fn({
       get: async (id: string) => {
         expect(id).toBe("backfeed-reads-report");
@@ -69,6 +88,8 @@ beforeEach(() => {
   budget = undefined;
   gapMonth = "";
   events = downloaded = addedAfterCount = states = 0;
+  stateDocs = {};
+  workspaceDocs = {};
 });
 afterEach(() => setSystemTime());
 
@@ -135,4 +156,46 @@ test("the report warns about gaps in the outcome window even when the selected m
   expect((await loadBackfeedData(range)).collectionLimited).toBe(true);
   gapMonth = "2026-12";
   expect((await loadBackfeedData(range)).collectionLimited).toBeUndefined();
+});
+
+test("the page can tell a busy report, which it asks for again, from a limit that will not pass", async () => {
+  events = 20;
+  const first = loadBackfeedData(range);
+  const busy = await loadBackfeedData(range).catch((error) => error);
+  expect(busy).toMatchObject({ busy: true });
+  await first;
+  events = 50_001;
+  expect(await loadBackfeedData(range).catch((error) => error)).toMatchObject({ busy: false });
+});
+
+test("a workspace where Backfeed is on but skipped says why, instead of showing what it did before", async () => {
+  const active = { status: "active" };
+  const on = { backfeedEnabled: true };
+  const state = { mode: "acting", reason: "proven", lastRunAt: "2026-11-01T00:00:00Z" };
+  workspaceDocs = {
+    running: { name: "Running", settings: on, billing: active },
+    ended: { name: "Ended plan", settings: on, billing: { status: "canceled" } },
+    paused: { name: "Paused", settings: { ...on, outreachPaused: true }, billing: active },
+    fresh: { name: "Fresh", settings: on, billing: active },
+    // Never paid and never ran: nothing to report.
+    visitor: { name: "Visitor", settings: on },
+    off: { name: "Off", settings: { backfeedEnabled: false }, billing: active },
+  };
+  stateDocs = { running: state, ended: state, paused: state, off: { mode: "off" } };
+  const rows = (await loadBackfeedData(range)).learner!;
+  expect(Object.fromEntries(rows.map((row) => [row.workspace, row.idle ?? row.mode]))).toEqual({
+    Running: "acting", "Ended plan": "no_plan", Paused: "outreach_paused", Fresh: "first_run", Off: "off",
+  });
+});
+
+test("the report adds up the message trials of every workspace", async () => {
+  const trial = (sent: number) => ({
+    message: 1, style: "short", chance: 0.6, gain: 0.02, spread: 0.08,
+    usual: { sent, answered: 2, refused: 1 }, changed: { sent, answered: 3, refused: 0 },
+  });
+  workspaceDocs = { a: {}, b: {} };
+  stateDocs = { a: { messageTrials: [trial(30)] }, b: { messageTrials: [trial(50)] } };
+  expect((await loadBackfeedData(range)).messageTrials).toMatchObject([
+    { message: 1, style: "short", workspaces: 2, usual: { sent: 80, answered: 4, refused: 2 }, changed: { sent: 80 } },
+  ]);
 });

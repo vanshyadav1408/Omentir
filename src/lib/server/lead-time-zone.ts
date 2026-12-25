@@ -13,8 +13,10 @@
 // outright, and the metro/state tables below only ever have to disambiguate
 // *within* the handful of countries that span several zones. That ordering is
 // what keeps "Cambridge, England" out of Boston and "San Jose, Costa Rica" out
-// of California. Anything we can't place returns null and the caller falls back
-// to the workspace zone, which is the pre-existing behaviour.
+// of California. A location is read from its widest part inwards, and a state
+// counts before a city: "Birmingham, Alabama" is not in England, nor "Portland,
+// Maine" in Oregon. Anything we can't place returns null and the caller falls
+// back to the workspace zone, which is the pre-existing behaviour.
 
 // Extension-qualified so this module resolves under `node --test`'s type
 // stripping as well as the bundler - same as runtime-mode.ts's importers.
@@ -144,6 +146,7 @@ const COUNTRY_NAME_ALIASES: Record<string, string> = {
   czechia: "czech republic",
   israeli: "israel",
   "south african": "south africa",
+  turkiye: "turkey",
   brazilian: "brazil",
   brasil: "brazil",
   mexican: "mexico",
@@ -157,6 +160,9 @@ type CountrySubzones = {
   // Postal abbreviations. Kept per-country because two letters collide freely
   // across countries ("WA" is Washington and Western Australia both).
   codes?: Record<string, string>;
+  // Codes that are ordinary English words too ("in", "or", "me"). Read only
+  // where one stands alone, as in "Portland, ME".
+  wordCodes?: Record<string, string>;
 };
 
 // Only countries that actually span zones need narrowing. Everything else is
@@ -177,6 +183,7 @@ const SUBZONES: Record<string, CountrySubzones> = {
       miami: "America/New_York",
       "fort lauderdale": "America/New_York",
       tampa: "America/New_York",
+      "tampa bay": "America/New_York",
       orlando: "America/New_York",
       jacksonville: "America/New_York",
       charlotte: "America/New_York",
@@ -294,6 +301,7 @@ const SUBZONES: Record<string, CountrySubzones> = {
       "new hampshire": "America/New_York",
       "new jersey": "America/New_York",
       "new mexico": "America/Denver",
+      "new york": "America/New_York",
       "north carolina": "America/New_York",
       "north dakota": "America/Chicago",
       ohio: "America/New_York",
@@ -313,13 +321,11 @@ const SUBZONES: Record<string, CountrySubzones> = {
       wisconsin: "America/Chicago",
       wyoming: "America/Denver",
     },
-    // Codes that are also ordinary English words ("in", "or", "me", "la",
-    // "ok", "hi", "co") are left out: matching them inside a location string
-    // costs more than the leads they would place.
     codes: {
       al: "America/Chicago", ak: "America/Anchorage", az: "America/Phoenix",
       ar: "America/Chicago", ca: "America/Los_Angeles", ct: "America/New_York",
-      dc: "America/New_York", fl: "America/New_York", ga: "America/New_York",
+      dc: "America/New_York", "d c": "America/New_York",
+      fl: "America/New_York", ga: "America/New_York",
       il: "America/Chicago", ks: "America/Chicago", ky: "America/New_York",
       md: "America/New_York", mi: "America/New_York", mn: "America/Chicago",
       ms: "America/Chicago", mo: "America/Chicago", mt: "America/Denver",
@@ -330,6 +336,13 @@ const SUBZONES: Record<string, CountrySubzones> = {
       tx: "America/Chicago", ut: "America/Denver", vt: "America/New_York",
       va: "America/New_York", wa: "America/Los_Angeles", wv: "America/New_York",
       wi: "America/Chicago", wy: "America/Denver",
+    },
+    wordCodes: {
+      co: "America/Denver", de: "America/New_York", hi: "Pacific/Honolulu",
+      ia: "America/Chicago", id: "America/Denver", in: "America/Indiana/Indianapolis",
+      la: "America/Chicago", ma: "America/New_York", me: "America/New_York",
+      ne: "America/Chicago", oh: "America/New_York", ok: "America/Chicago",
+      or: "America/Los_Angeles",
     },
   },
   canada: {
@@ -484,11 +497,62 @@ const COUNTRY_LOOKUP: Record<string, string> = (() => {
 
 const COUNTRY_LOOKUP_KEYS = Object.keys(COUNTRY_LOOKUP).sort((a, b) => b.length - a.length);
 
-function detectCountry(haystack: string) {
-  for (const key of COUNTRY_LOOKUP_KEYS) {
-    if (containsPhrase(haystack, key)) return COUNTRY_LOOKUP[key];
+// Countries, states and provinces. The other keys are cities, and those have
+// namesakes abroad.
+const isWideName = (key: string) =>
+  key in COUNTRY_ZONES || key in COUNTRY_NAME_ALIASES || key in (SUBZONES[COUNTRY_LOOKUP[key]]?.regions || {});
+const WIDE_NAME_KEYS = COUNTRY_LOOKUP_KEYS.filter(isWideName);
+const CITY_KEYS = COUNTRY_LOOKUP_KEYS.filter((key) => !isWideName(key));
+
+// Codes that mean something at home and are an American state or a Canadian
+// province as well: "Toronto, CA" is in Canada and "Chennai, TN" in India.
+const HOME_CODES: Record<string, string[]> = {
+  canada: ["ca"],
+  germany: ["de"],
+  india: ["in", "tn"],
+  israel: ["il"],
+  italy: ["mi"],
+  mexico: ["nl"],
+  netherlands: ["nl", "nh", "ut", "nb"],
+  panama: ["pa"],
+};
+
+const hasCode = (country: string, code: string) =>
+  Boolean(SUBZONES[country]?.codes?.[code] || SUBZONES[country]?.wordCodes?.[code]);
+
+// "City, State, Country" as ["country", "state", "city"].
+function partsFromWidest(location: string) {
+  return location.split(",").map(canonical).filter(Boolean).reverse();
+}
+
+function countryNamedIn(parts: string[], keys: string[]) {
+  for (const part of parts) {
+    const key = keys.find((phrase) => ` ${part} `.includes(` ${phrase} `));
+    if (key) return COUNTRY_LOOKUP[key];
   }
   return undefined;
+}
+
+function detectCountry(location: string) {
+  const parts = partsFromWidest(location);
+  const wide = countryNamedIn(parts, WIDE_NAME_KEYS);
+  const city = countryNamedIn(parts, CITY_KEYS);
+  const country = city || wide;
+  if (!country) return undefined;
+
+  // LinkedIn's search shortens "Cambridge, Massachusetts" to "Cambridge, MA".
+  const code = /^[^,]+,\s*([A-Z]{2})\s*$/.exec(location)?.[1].toLowerCase();
+  if (code && !hasCode(country, code) && !HOME_CODES[country]?.includes(code)) {
+    const owner = ["united states", "canada"].find((key) => hasCode(key, code));
+    if (owner) return owner;
+  }
+  if (parts.join() === "ca,ontario") return "united states";
+  const says = (name: string) => parts.some((part) => containsPhrase(part, name));
+  // "Hong Kong, China": both have a zone and a key of their own.
+  if (wide === "china") return ["hong kong", "taiwan"].find(says) || wide;
+  // The state has a Rome and a Dublin. The country has none of these cities.
+  if (!wide && says("georgia")) return "united states";
+  return wide || city;
 }
 
 // Every country a location can be placed in, as lowercase keys. Settings
@@ -501,8 +565,17 @@ export const RESOLVABLE_COUNTRIES = Object.keys(COUNTRY_ZONES);
  * when the location is blank or names nowhere we recognise.
  */
 export function resolveLeadCountry(location: string | undefined): string | null {
-  const haystack = canonical(location || "");
-  return (haystack && detectCountry(haystack)) || null;
+  return detectCountry(location || "") || null;
+}
+
+function zoneWithin(country: string, parts: string[]) {
+  const { cities, regions, codes, wordCodes } = SUBZONES[country] || {};
+  for (const part of parts) {
+    const zone =
+      firstMatch(part, cities) || firstMatch(part, regions) || wordCodes?.[part] || firstMatch(part, codes);
+    if (zone) return zone;
+  }
+  return COUNTRY_ZONES[country];
 }
 
 // Last resort for a location that names no country at all ("Boise", "Greater
@@ -510,10 +583,9 @@ export function resolveLeadCountry(location: string | undefined): string | null 
 // Ordered so the largest market wins a genuine tie.
 const UNSCOPED_ORDER = ["united states", "canada", "australia", "brazil", "mexico", "russia", "indonesia"];
 
-function resolveWithoutCountry(haystack: string) {
+function resolveWithoutCountry(haystack: string, parts: string[]) {
   for (const country of UNSCOPED_ORDER) {
-    const hit = firstMatch(haystack, SUBZONES[country]?.cities);
-    if (hit) return hit;
+    if (firstMatch(haystack, SUBZONES[country]?.cities)) return zoneWithin(country, parts);
   }
   for (const country of UNSCOPED_ORDER) {
     const hit = firstMatch(haystack, SUBZONES[country]?.regions);
@@ -541,23 +613,9 @@ export function resolveLeadTimeZone(location: string | undefined): string | null
   const cached = resolutionCache.get(raw);
   if (cached !== undefined) return cached;
 
-  const haystack = canonical(raw);
-  let zone: string | null = null;
-
-  if (haystack) {
-    const country = detectCountry(haystack);
-    if (!country) {
-      zone = resolveWithoutCountry(haystack) || null;
-    } else {
-      const subzones = SUBZONES[country];
-      zone =
-        firstMatch(haystack, subzones?.cities) ||
-        firstMatch(haystack, subzones?.regions) ||
-        firstMatch(haystack, subzones?.codes) ||
-        COUNTRY_ZONES[country] ||
-        null;
-    }
-  }
+  const parts = partsFromWidest(raw);
+  const country = detectCountry(raw);
+  const zone = (country ? zoneWithin(country, parts) : resolveWithoutCountry(canonical(raw), parts)) || null;
 
   // Bounded so a workspace with tens of thousands of distinct locations can't
   // grow this without limit across a long-lived process.

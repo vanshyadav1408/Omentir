@@ -11,7 +11,7 @@ import {
 } from "@/lib/server/data";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
-import { loadAgentStatusFacts } from "@/lib/server/agent-status";
+import { loadAgentStatusFacts, sendingAccount } from "@/lib/server/agent-status";
 import { listScheduledActions, loadScheduledActionData } from "@/lib/server/scheduled-actions";
 import { enrollmentsBeforeTakeover } from "@/lib/server/takeover-counts";
 import type { Agent, Campaign, CampaignEnrollmentPreview, CampaignStep, Lead, Workspace } from "@/lib/server/types";
@@ -231,7 +231,7 @@ async function AgentOverview({
 
   const campaign = contactingCampaign(agent, campaigns, agentEnrollments);
   const accountId = campaign?.linkedInAccountId ?? agent.linkedInAccountId;
-  const account = accounts.find((item) => item.id === accountId) ?? accounts[0];
+  const account = await sendingAccount(workspace.id, accounts, accountId);
   // Rotating campaigns send from several accounts; name them all.
   const senderNames = campaign && rotatesSenders(campaign)
     ? campaignSenderIds(campaign)
@@ -265,9 +265,17 @@ async function AgentOverview({
       : []),
   ];
 
+  // The queue leaves out what is held, so an empty one says nothing about it.
+  const held = workspace.settings.outreachPaused
+    ? "Outreach is off in Settings"
+    : agent.status === "paused"
+      ? "Turn the agent on to send again"
+      : "";
   const upcoming: { label: string; value: string; detail: string; warn?: boolean }[] = [];
   if (findsLeads) upcoming.push({ label: "Next lead search", ...nextSearch(agent, timezone, formatAt) });
-  if (sends) {
+  if (sends && held) {
+    upcoming.push({ label: "Next send", value: "Paused", detail: held });
+  } else if (sends) {
     upcoming.push(
       nextAction
         ? {
@@ -294,7 +302,7 @@ async function AgentOverview({
       detail: `${foundThisWeek} ${foundThisWeek === 1 ? "lead" : "leads"} found this week`,
     });
   }
-  if (sends && facts?.inviteLimitUntil) {
+  if (sends && !held && facts?.inviteLimitUntil) {
     upcoming.push({
       label: "LinkedIn invite limit",
       value: `Until ${formatAt(facts.inviteLimitUntil)}`,
@@ -696,9 +704,10 @@ function nextSearch(agent: Agent, timezone: string | undefined, formatAt: (iso: 
   const schedule = searchSchedule(agent, timezone);
   if (agent.status === "running") return { value: "Searching now", detail: schedule };
   if (agent.status === "paused") return { value: "Paused", detail: "Turn the agent on to search again" };
-  if (agent.status === "error") return { value: "Stopped", detail: "The last search failed", warn: true };
-  if (!agent.nextRunAt) return { value: "Not scheduled", detail: schedule };
-  return { value: capitalize(formatAt(agent.nextRunAt)), detail: schedule };
+  // A failed search is tried again by itself, so its time stands.
+  const failed = agent.status === "error";
+  const detail = failed ? "The last search failed" : schedule;
+  return { value: agent.nextRunAt ? capitalize(formatAt(agent.nextRunAt)) : "Not scheduled", detail, warn: failed };
 }
 
 // Discovery runs once a day at the wall-clock time the agent was created

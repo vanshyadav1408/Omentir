@@ -32,6 +32,7 @@ import {
   listLinkedInAccounts,
   getLinkedInAccountForWorkspace,
   getProductProfile,
+  listAgents,
   listCampaigns,
   listLeads,
   pauseAgent,
@@ -48,12 +49,13 @@ import {
   updateWorkspaceSettings,
   updateWorkspaceTimezone,
   upsertProductProfile,
-  upsertLead,
   stopLeadOutreach,
+  takeBackAgent,
 } from "@/lib/server/data";
 import { MAX_WRITING_INSTRUCTIONS_CHARS, parseAgentMessageTone } from "@/lib/agent-setup-defaults";
+import { accountAfterAgentEdit } from "@/lib/sender-rotation";
 import { parseLinkedInLeadCsv } from "@/lib/linkedin-csv";
-import { normalizeLinkedInProfileUrl } from "@/lib/server/firebase";
+import { assertNewPeople, importLeads } from "@/lib/server/lead-import";
 import {
   INVALID_SCHEDULING_LINK_MESSAGE,
   normalizeSchedulingLink,
@@ -91,7 +93,12 @@ import { deleteOwnerLinkedInData, forgetLinkedInSession } from "@/lib/server/lin
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
 import { cancelOwnPlan } from "@/lib/server/plan-cancellation";
 import { addExclusions, listExclusions, removeExclusion } from "@/lib/server/blacklist";
-import { BLOCKABLE_COUNTRIES, parseCountryExclusion, parseExclusionInput } from "@/lib/exclusions";
+import {
+  BLOCKABLE_COUNTRIES,
+  parseCountryExclusion,
+  parseExclusionInput,
+  unreadableExclusions,
+} from "@/lib/exclusions";
 import type { AgentSignalSources, CampaignReplyHandling, CampaignStep, SendWindow } from "@/lib/server/types";
 import { classicAgentSignalSources, cleanIntentSignalTriggers } from "@/lib/intent-signals";
 import { isLocalMode } from "@/lib/runtime-mode";
@@ -363,6 +370,12 @@ function listFromForm(
 ) {
   if (!formData.has(name)) return currentValue || [];
   return formData.getAll(name).flatMap((value) => splitList(value));
+}
+
+// The agent form submits each value on its own, and a value may hold a comma
+// ("Leisure, Travel & Tourism", "Austin, Texas").
+function valuesFromForm(formData: FormData, name: string) {
+  return formData.getAll(name).map((value) => String(value).trim()).filter(Boolean);
 }
 
 function stringFromForm(
@@ -1203,8 +1216,8 @@ function parseAgentMode(rawMode: string): "prompt" | "filters" | "signals" | "ou
 // does. Infer mode from that so a missing/stale mode field cannot run Steal
 // Customers through the classic ICP assert (job titles / industries / locations).
 function resolveAgentModeFromForm(formData: FormData) {
-  const competitorUrls = listFromForm(formData, "competitorUrls", []);
-  const founderUrls = listFromForm(formData, "founderUrls", []);
+  const competitorUrls = valuesFromForm(formData, "competitorUrls");
+  const founderUrls = valuesFromForm(formData, "founderUrls");
   const parsed = parseAgentMode(String(formData.get("mode") || ""));
   if (parsed === "outreach") return { mode: parsed, competitorUrls, founderUrls };
   // A signals agent also submits competitor pages, for its "engaged with a
@@ -1226,11 +1239,11 @@ function signalTriggersFromForm(formData: FormData) {
 // What a classic (ICP) agent form says about signals.
 function signalSourcesFromForm(formData: FormData): AgentSignalSources {
   return classicAgentSignalSources({
-    competitorUrls: listFromForm(formData, "competitorUrls", []),
-    founderUrls: listFromForm(formData, "founderUrls", []),
-    keywords: listFromForm(formData, "signalKeywords", []),
+    competitorUrls: valuesFromForm(formData, "competitorUrls"),
+    founderUrls: valuesFromForm(formData, "founderUrls"),
+    keywords: valuesFromForm(formData, "signalKeywords"),
     triggers: signalTriggersFromForm(formData),
-    hiringRoles: listFromForm(formData, "hiringRoles", []),
+    hiringRoles: valuesFromForm(formData, "hiringRoles"),
   });
 }
 
@@ -1276,10 +1289,10 @@ async function createAgentFromForm(
     mode,
     prompt: String(formData.get("prompt") || "").trim(),
     filters: {
-      titles: listFromForm(formData, "titles", []),
-      industries: listFromForm(formData, "industries", []),
-      locations: listFromForm(formData, "locations", []),
-      keywords: listFromForm(formData, "keywords", []),
+      titles: valuesFromForm(formData, "titles"),
+      industries: valuesFromForm(formData, "industries"),
+      locations: valuesFromForm(formData, "locations"),
+      keywords: valuesFromForm(formData, "keywords"),
     },
     signalSources: signalSourcesFromForm(formData),
     linkedInAccountId: account.id,
@@ -1310,31 +1323,15 @@ async function importLinkedInCsvLeadsActionImpl(formData: FormData) {
     throw new Error("Outreach agent not found.");
   }
   const { leads } = parseLinkedInLeadCsv(String(formData.get("csvContents") || ""));
-  const reason =
-    formData.get("importSource") === "search"
-      ? "Imported by the user from a LinkedIn search"
-      : "Imported by the user from CSV";
-  const existingLeads = await listLeads(workspace.id, undefined, 5000);
-  const existingByUrl = new Map(
-    existingLeads.map((lead) => [normalizeLinkedInProfileUrl(lead.linkedInUrl), lead]),
+  const { imported, alreadySaved } = await importLeads(
+    agent,
+    leads,
+    formData.get("importSource") === "search" ? "a LinkedIn search" : "CSV",
   );
-  for (const lead of leads) {
-    const existing = existingByUrl.get(normalizeLinkedInProfileUrl(lead.linkedInUrl));
-    await upsertLead(workspace.id, groupId, {
-      ...lead,
-      // A person may already belong to another agent. Preserve that source so
-      // pausing this campaign never changes the ownership of existing outreach.
-      sourceAgentId: existing?.sourceAgentId || agent.id,
-      fitScore: 100,
-      scoreReasons: [reason],
-      summary: `${reason.replace("Imported by the user", "Imported")} for outreach.`,
-      leadReason: reason,
-      outreachStatus: "new",
-    }, agent);
-  }
+  if (!imported) throw new Error("Everyone in this list is already a lead in this workspace.");
   invalidateWorkspaceLists(workspace.id);
   revalidatePath("/leads");
-  return { imported: leads.length };
+  return { imported, alreadySaved };
 }
 
 export async function importLinkedInCsvLeadsAction(...args: Parameters<typeof importLinkedInCsvLeadsActionImpl>) {
@@ -1394,10 +1391,10 @@ async function updateAgentFromForm(
     mode,
     prompt: String(formData.get("prompt") || "").trim(),
     filters: {
-      titles: listFromForm(formData, "titles", []),
-      industries: listFromForm(formData, "industries", []),
-      locations: listFromForm(formData, "locations", []),
-      keywords: listFromForm(formData, "keywords", []),
+      titles: valuesFromForm(formData, "titles"),
+      industries: valuesFromForm(formData, "industries"),
+      locations: valuesFromForm(formData, "locations"),
+      keywords: valuesFromForm(formData, "keywords"),
     },
     signalSources: signalSourcesFromForm(formData),
     linkedInAccountId: account.id,
@@ -1433,11 +1430,9 @@ function writingInstructionsFromForm(formData: FormData) {
 async function updateAgentActionImpl(formData: FormData) {
   const workspace = await requireWorkspace();
   requireActiveSubscription(workspace);
+  const agentsBefore = await listAgents(workspace.id);
   const agent = await updateAgentFromForm(workspace, formData);
-  const replyHandling =
-    formData.get("manualDefaultOutreach") === "on"
-      ? "handoff"
-      : parseReplyHandling(formData.get("replyHandling"));
+  const replyHandling = parseReplyHandling(formData);
   const bookingLink = await bookingLinkFromForm(formData, replyHandling, workspace.id);
   const messageTone = parseAgentMessageTone(String(formData.get("messageTone") || ""));
   const campaignGoal = parseCampaignGoal(formData.get("campaignGoal"));
@@ -1477,26 +1472,34 @@ async function updateAgentActionImpl(formData: FormData) {
     for (const campaign of campaigns) {
       sendersByCampaign.set(
         campaign.id,
-        await senderAccountIdsFromForm(workspace.id, formData, campaign.linkedInAccountId),
+        await senderAccountIdsFromForm(
+          workspace.id,
+          formData,
+          accountAfterAgentEdit(campaign, agent, agentsBefore),
+        ),
       );
     }
   }
-  await Promise.all(
-    campaigns.map((campaign) =>
-      updateCampaign(workspace.id, campaign.id, {
-        replyHandling,
-        bookingLink: bookingLink || "",
-        ...(messageTone ? { messageTone } : {}),
-        ...(campaignGoal ? { campaignGoal } : {}),
-        ...(writingRulesEnabled !== undefined ? { writingRulesEnabled } : {}),
-        ...(replyWritingRules ? { replyWritingRules } : {}),
-        ...(writingInstructions !== undefined ? { writingInstructions } : {}),
-        ...(skipExistingConnections !== undefined ? { skipExistingConnections } : {}),
-        ...(steps ? { steps } : {}),
-        ...(editsSenders ? { senderAccountIds: sendersByCampaign.get(campaign.id) || [] } : {}),
-      }),
-    ),
-  );
+  // One after the other: a new account's line is planned around the ones before.
+  for (const campaign of campaigns) {
+    await updateCampaign(workspace.id, campaign.id, {
+      replyHandling,
+      bookingLink: bookingLink || "",
+      ...(messageTone ? { messageTone } : {}),
+      ...(campaignGoal ? { campaignGoal } : {}),
+      ...(writingRulesEnabled !== undefined ? { writingRulesEnabled } : {}),
+      ...(replyWritingRules ? { replyWritingRules } : {}),
+      ...(writingInstructions !== undefined ? { writingInstructions } : {}),
+      ...(skipExistingConnections !== undefined ? { skipExistingConnections } : {}),
+      // The switch is only on the manual sequence.
+      ...(formData.get("manualDefaultOutreach") === "on"
+        ? { notifyOnReply: formData.get("notifyOnReply") !== "off" }
+        : {}),
+      ...(steps ? { steps } : {}),
+      linkedInAccountId: accountAfterAgentEdit(campaign, agent, agentsBefore),
+      ...(editsSenders ? { senderAccountIds: sendersByCampaign.get(campaign.id) || [] } : {}),
+    });
+  }
 
   revalidateWorkspaceDataPages();
   revalidatePath("/leads");
@@ -1548,10 +1551,10 @@ async function createAgentAndDiscoverLeadsActionImpl(formData: FormData) {
     mode: mode === "prompt" || mode === "filters" ? mode : "signals",
     prompt: String(formData.get("prompt") || "").trim(),
     filters: {
-      titles: listFromForm(formData, "titles", []),
-      industries: listFromForm(formData, "industries", []),
-      locations: listFromForm(formData, "locations", []),
-      keywords: listFromForm(formData, "keywords", []),
+      titles: valuesFromForm(formData, "titles"),
+      industries: valuesFromForm(formData, "industries"),
+      locations: valuesFromForm(formData, "locations"),
+      keywords: valuesFromForm(formData, "keywords"),
     },
     signalSources: signalSourcesFromForm(formData),
     linkedInAccountId: account.id,
@@ -1669,10 +1672,13 @@ function parseSendWindow(value: FormDataEntryValue | null): SendWindow {
   return raw === "business" || raw === "extended" ? raw : "always";
 }
 
-function parseReplyHandling(value: FormDataEntryValue | null): CampaignReplyHandling {
-  const raw = String(value || "").trim();
-  if (raw === "handoff" || raw === "ai_until_booked") return raw;
-  return "ai_until_interest";
+// Written messages usually mean the owner answers too, but an assistant can set
+// up both. The form sends what is saved: always reading handoff here ended the
+// AI's answers with any save.
+function parseReplyHandling(formData: FormData): CampaignReplyHandling {
+  const raw = String(formData.get("replyHandling") || "").trim();
+  if (raw === "handoff" || raw === "ai_until_booked" || raw === "ai_until_interest") return raw;
+  return formData.get("manualDefaultOutreach") === "on" ? "handoff" : "ai_until_interest";
 }
 
 async function bookingLinkFromForm(
@@ -1707,10 +1713,7 @@ async function createCampaignActionImpl(formData: FormData) {
       : rawGroupId;
   const status = formData.get("status") === "draft" ? "draft" : "active";
   const account = await requireSelectedLinkedInAccount(workspace.id, formData);
-  const replyHandling =
-    formData.get("manualDefaultOutreach") === "on"
-      ? "handoff"
-      : parseReplyHandling(formData.get("replyHandling"));
+  const replyHandling = parseReplyHandling(formData);
   const bookingLink = await bookingLinkFromForm(formData, replyHandling, workspace.id);
 
   if (status === "active") {
@@ -1756,7 +1759,11 @@ async function createCampaignActionImpl(formData: FormData) {
   // advanced enrollments. When a draft is later activated, syncNewEnrollments
   // enrolls its leads on the next tick.
   if (campaign.groupId && campaign.status === "active") {
-    await enrollGroupInCampaign(workspace.id, campaign);
+    // That same tick also queues whoever this misses. Failing here made a
+    // second press on Launch start a second campaign for the group.
+    await enrollGroupInCampaign(workspace.id, campaign).catch((error) => {
+      console.error(`Queueing the leads of campaign ${campaign.id} failed. The next tick does it.`, error);
+    });
   }
 
   revalidateWorkspaceDataPages();
@@ -1767,10 +1774,11 @@ export async function createCampaignAction(...args: Parameters<typeof createCamp
 }
 
 async function cleanupAgentAfterFailedLaunch(agentId: string, context: string) {
-  const cleanup = new FormData();
-  cleanup.set("agentId", agentId);
   try {
-    await deleteAgentActionImpl(cleanup);
+    const workspace = await requireWorkspace();
+    await takeBackAgent(workspace.id, agentId);
+    invalidateWorkspaceLists(workspace.id);
+    revalidateWorkspaceDataPages();
   } catch (cleanupError) {
     console.error(context, cleanupError);
   }
@@ -1808,11 +1816,15 @@ async function launchOutreachAgentFromSetupActionImpl(formData: FormData) {
   const groupName = String(formData.get("groupName") || "").trim();
   formData.set("name", String(formData.get("name") || groupName || "LinkedIn outreach").trim());
   formData.set("mode", "outreach");
+  const workspace = await requireWorkspace();
+  requireActiveSubscription(workspace);
+  await assertNewPeople(workspace.id, parseLinkedInLeadCsv(String(formData.get("csvContents") || "")).leads);
   const createdAgent = await createAgentForSetupActionImpl(formData);
   formData.set("agentId", createdAgent.agentId);
   formData.set("groupId", createdAgent.groupId);
+  let leftOut = 0;
   try {
-    await importLinkedInCsvLeadsActionImpl(formData);
+    leftOut = (await importLinkedInCsvLeadsActionImpl(formData)).alreadySaved;
     await createCampaignActionImpl(formData);
   } catch (error) {
     await cleanupAgentAfterFailedLaunch(
@@ -1821,7 +1833,7 @@ async function launchOutreachAgentFromSetupActionImpl(formData: FormData) {
     );
     throw error;
   }
-  return { agentId: createdAgent.agentId };
+  return { agentId: createdAgent.agentId, leftOut };
 }
 
 export async function launchOutreachAgentFromSetupAction(...args: Parameters<typeof launchOutreachAgentFromSetupActionImpl>) {
@@ -1983,12 +1995,13 @@ export async function listBlacklistAction() {
 
 async function addToBlacklistActionImpl(text: string) {
   const workspace = await requireWorkspace();
-  const entries = parseExclusionInput(String(text || "").slice(0, 500_000));
+  const lines = String(text || "").slice(0, 500_000);
+  const entries = parseExclusionInput(lines);
   if (!entries.length) {
     throw new Error("Add LinkedIn profile links or company names, one per line.");
   }
   const result = await addExclusions(workspace.id, entries);
-  return { added: result.added, parsed: entries.length };
+  return { added: result.added, parsed: entries.length, unreadable: unreadableExclusions(lines) };
 }
 
 export async function addToBlacklistAction(...args: Parameters<typeof addToBlacklistActionImpl>) {

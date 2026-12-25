@@ -8,13 +8,14 @@
 //      RECIPIENT's timezone - the window protects the lead's evening, so it is
 //      read on their clock, not the sender's (see lead-time-zone.ts). Leads we
 //      cannot place fall back to the workspace's zone.
-//   2. The per-LinkedIn-account drip: at most one action per SPACING_MINUTES.
+//   2. The per-LinkedIn-account drip: at most one action per SPACING_MINUTES,
+//      planned SLOT_MINUTES apart.
 //   3. The workspace's daily invite / message caps, counted over LOCAL days.
 //      These stay on the WORKSPACE clock: they protect the sending LinkedIn
 //      account, so "10 invites a day" has to mean one sender's day, not a
 //      different day boundary per recipient.
 //
-// With a 9-6 window there are 108 slots a day against caps of 10 + 20, so the
+// With a 9-6 window there are 90 slots a day against caps of 10 + 20, so the
 // caps bind long before the spacing does - which is why a queue of 75 leads
 // resolves to "day four, 09:20" rather than "6.5 hours from now".
 //
@@ -30,6 +31,12 @@ import type { Campaign, CampaignEnrollment, SendWindow } from "./types";
 // the same line, which is what makes collisions possible and this planner
 // necessary.
 export const SPACING_MINUTES = 5;
+
+// How far apart the planner puts slots. The tick runs every two minutes, so
+// with a slot every five every second one fell due four minutes after the send
+// before it, was refused by the five-minute gate and lost its place in the
+// queue. Six is the first step the tick can keep.
+export const SLOT_MINUTES = 6;
 
 // A failed plan can be retried in ten minutes, but advancing past a wait
 // step also consumes it. The next tick must still honor its full delay.
@@ -54,13 +61,13 @@ export function nextAiReplyAt(fromMs = Date.now(), delayMs = randomReplyDelayMs(
   return new Date(fromMs + delayMs).toISOString();
 }
 
-// Due now, or parked past the 15-minute pause by an older planner (send window,
-// packed invite queue, daily cap). A fresh arm at now+2..15 minutes is not due yet.
+// A reply waits until its own time, however far off that is: hours after a
+// failed draft, a day while its agent is paused. Counting every wait over 15
+// minutes as due retried those on each tick, and each try took the account's
+// send slot. An unreadable time counts as due, so the lead still gets an answer.
 export function aiReplyIsDue(nextActionAt: string, nowMs = Date.now()) {
   const dueAt = Date.parse(nextActionAt);
-  if (!Number.isFinite(dueAt)) return true;
-  if (dueAt <= nowMs) return true;
-  return dueAt - nowMs > REPLY_DELAY_MAX_MINUTES * 60 * 1000;
+  return !Number.isFinite(dueAt) || dueAt <= nowMs;
 }
 
 // Where an invite goes while its LinkedIn account's invite breaker is armed:
@@ -199,7 +206,14 @@ export function zonedTimeToUtc(
     return targetLocalMs - offset;
   };
 
-  return resolve(resolve(targetLocalMs));
+  const first = resolve(targetLocalMs);
+  const second = resolve(first);
+  // Santiago, Havana and the Azores move their clocks forward at midnight, so
+  // that day has no 00:00 to 00:59. The second pass then lands at 23:xx of the
+  // day before, the first an hour later on the day asked for.
+  return second === first || zonedParts(timezone, second).day === new Date(targetLocalMs).getUTCDate()
+    ? second
+    : first;
 }
 
 export function isWithinSendWindow(
@@ -343,10 +357,20 @@ export type PlannedAction = {
   // back to the workspace zone below - the behaviour every action had before
   // send windows became recipient-local.
   timezone?: string;
+  // The window of its own campaign, for a plan that covers several.
+  window?: SendWindow;
+  // Where it is booked now. It keeps this time unless a day before it has room,
+  // or its own day has none left behind the ones planned ahead of it. One in the
+  // past is due and stands on today.
+  heldAt?: number;
 };
 
 // A send already queued on a LinkedIn account's line.
-export type ReservedSend = { id: string; at: number; kind: SendActionKind };
+export type ReservedSend = { id: string; at: number; kind: SendActionKind   // Another workspace's, on the same LinkedIn account. It holds its place and
+  // counts for its day, but does not push out what is booked there already: the
+  // two workspaces plan in turn and would do that to each other for ever.
+  elsewhere?: boolean;
+};
 
 // What a queued enrollment will send when nextActionAt arrives, or undefined
 // when nothing goes out then: a wait step, or an enrollment the tick will park
@@ -449,17 +473,23 @@ function insertSorted(taken: number[], value: number) {
 // same output, which is what lets the Actions page display the planner's
 // answer verbatim instead of maintaining a second, drifting estimate.
 export function planSendSchedule(input: SchedulePlanInput): Map<string, number> {
-  const spacingMs = (input.spacingMinutes ?? SPACING_MINUTES) * 60 * 1000;
-  // An action being planned gives up the slot it held before.
+  const spacingMs = (input.spacingMinutes ?? SLOT_MINUTES) * 60 * 1000;
+  // An action being planned gives up the slot it held before, or keeps it
+  // (heldAt) until its turn comes.
   const planning = new Set(input.actions.map((action) => action.id));
-  const reserved = (input.reservedSends || [])
-    .filter((send) => !planning.has(send.id))
-    .sort((a, b) => a.at - b.at);
-  const taken = reserved.map((send) => send.at);
+  const reserved = (input.reservedSends || []).filter((send) => !planning.has(send.id));
+  const heldSlot = (heldAt: number) => Math.max(heldAt, input.nowMs);
+  const slotsHeld = [
+    ...reserved,
+    ...input.actions.flatMap(({ id, kind, heldAt }) =>
+      heldAt === undefined ? [] : [{ id, kind, at: heldSlot(heldAt) }],
+    ),
+  ].sort((a, b) => a.at - b.at);
+  const taken = slotsHeld.map((send) => send.at);
   // A follow-up only keeps clear of other messages. Queued invites yield to it:
   // they used to push a first message behind every one of them, days past its
   // wait step. claimActionSlot still keeps the real sends a full interval apart.
-  const takenByMessages = reserved
+  const takenByMessages = slotsHeld
     .filter((send) => send.kind !== "invite")
     .map((send) => send.at);
   const used = new Map<string, { invites: number; messages: number }>();
@@ -468,12 +498,16 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
   }
   // Queued sends spend their day's cap too. Actions are mostly planned one at a
   // time, and with only today's sends counted every invite past the cap saw an
-  // empty tomorrow: hundreds were booked into a day that sends 30.
+  // empty tomorrow: hundreds were booked into a day that sends 30. A held action
+  // counts once it had its turn, so a day with too many keeps the first ones.
+  const usedElsewhere: typeof used = new Map();
   for (const send of reserved) {
     const dayKey = zonedParts(input.timezone, send.at).dayKey;
-    const dayUsed = used.get(dayKey) || { invites: 0, messages: 0 };
-    dayUsed[send.kind === "invite" ? "invites" : "messages"] += 1;
-    used.set(dayKey, dayUsed);
+    for (const days of send.elsewhere ? [used, usedElsewhere] : [used]) {
+      const dayUsed = days.get(dayKey) || { invites: 0, messages: 0 };
+      dayUsed[send.kind === "invite" ? "invites" : "messages"] += 1;
+      days.set(dayKey, dayUsed);
+    }
   }
 
   // Replies first, then follow-ups, then invites; ties broken by the earliest
@@ -482,10 +516,15 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
     (a, b) =>
       ACTION_PRIORITY[a.kind] - ACTION_PRIORITY[b.kind] ||
       a.earliestAt - b.earliestAt ||
+      (a.heldAt ?? 0) - (b.heldAt ?? 0) ||
       a.id.localeCompare(b.id),
   );
 
   const result = new Map<string, number>();
+  // How far the search has come for each kind, window and zone. Places only
+  // fill up during a plan, so the next action of the same sort can start there.
+  // From the start of the line, a queue months long took seconds to plan.
+  const searchedTo = new Map<string, number>();
 
   for (const action of ordered) {
     // A waiting prospect outranks the drip queue. Skip window, reserved
@@ -504,10 +543,18 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
     const quotaKind = action.kind === "invite" ? "invites" : "messages";
     const limit = quotaKind === "invites" ? input.dailyInviteLimit : input.dailyMessageLimit;
     // The window is the recipient's; the quota day below stays the workspace's.
+    const window = action.window ?? input.window;
     const windowZone = action.timezone || input.timezone;
     const blocking = action.kind === "invite" ? taken : takenByMessages;
+    const held = action.heldAt === undefined ? undefined : heldSlot(action.heldAt);
+    const heldDay = held === undefined ? undefined : zonedParts(input.timezone, held).dayKey;
+    const mayStay =
+      held !== undefined &&
+      (used.get(heldDay!)?.[quotaKind] ?? 0) - (usedElsewhere.get(heldDay!)?.[quotaKind] ?? 0) < limit &&
+      isWithinSendWindow(window, windowZone, held);
 
-    let candidate = Math.max(action.earliestAt, input.nowMs);
+    const search = `${action.kind} ${window} ${windowZone}`;
+    let candidate = Math.max(action.earliestAt, input.nowMs, searchedTo.get(search) ?? 0);
 
     // Each pass fixes one constraint and re-checks the others, since snapping
     // into a window can push past a day boundary and vice versa. Each pass now
@@ -516,7 +563,7 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
     // reached by a config that cannot be satisfied at all.
     let settled = false;
     for (let pass = 0; pass < MAX_PLAN_PASSES; pass += 1) {
-      const inWindow = nextSendWindowOpen(input.window, windowZone, candidate);
+      const inWindow = nextSendWindowOpen(window, windowZone, candidate);
       if (inWindow !== candidate) {
         candidate = inWindow;
         continue;
@@ -529,16 +576,20 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
         continue;
       }
 
-      const dayKey = zonedParts(input.timezone, candidate).dayKey;
+      let dayKey = zonedParts(input.timezone, candidate).dayKey;
+      // A booked action that moves frees its place, so the next search must not
+      // start behind it. One on a full day or outside the window is of no use to
+      // anybody, and starting there again took seconds on a long queue.
+      searchedTo.set(search, mayStay ? Math.min(candidate, held) : candidate);
+      if (mayStay && dayKey >= heldDay!) break;
       const dayUsed = used.get(dayKey) || { invites: 0, messages: 0 };
       if (dayUsed[quotaKind] >= limit) {
         // Skip the whole run of full days in this one pass. At one day a pass, a
         // queue months long ran out of passes and piled up on the last day.
         do {
           candidate = nextLocalDayStart(input.timezone, candidate);
-        } while (
-          (used.get(zonedParts(input.timezone, candidate).dayKey)?.[quotaKind] ?? -1) >= limit
-        );
+          dayKey = zonedParts(input.timezone, candidate).dayKey;
+        } while ((used.get(dayKey)?.[quotaKind] ?? -1) >= limit);
         continue;
       }
 
@@ -555,7 +606,7 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
           if (later > candidate && later - candidate <= 4 * 3_600_000 &&
               target.dayKey === local.dayKey && target.hour >= hour && target.hour < hour + 3 &&
               zonedParts(input.timezone, later).dayKey === dayKey &&
-              isWithinSendWindow(input.window, windowZone, later)) {
+              isWithinSendWindow(window, windowZone, later)) {
             candidate = later;
           }
         }
@@ -563,6 +614,18 @@ export function planSendSchedule(input: SchedulePlanInput): Map<string, number> 
       used.set(dayKey, { ...dayUsed, [quotaKind]: dayUsed[quotaKind] + 1 });
       settled = true;
       break;
+    }
+
+    if (held !== undefined) {
+      if (!settled) {
+        const dayUsed = used.get(heldDay!) || { invites: 0, messages: 0 };
+        used.set(heldDay!, { ...dayUsed, [quotaKind]: dayUsed[quotaKind] + 1 });
+        result.set(action.id, action.heldAt!);
+        continue;
+      }
+      // It moves. The slot it held is free for the ones behind it.
+      taken.splice(taken.indexOf(held), 1);
+      if (action.kind !== "invite") takenByMessages.splice(takenByMessages.indexOf(held), 1);
     }
 
     // Exhausting the passes means the returned time violates at least one

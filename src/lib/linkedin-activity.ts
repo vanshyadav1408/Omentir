@@ -9,6 +9,10 @@ export type LinkedInActivityEvidence = {
   source: LinkedInActivitySource;
 };
 
+// Ends the source of someone a search found who has posted lately. The post can
+// be about anything, so it says when to write to them and not why.
+export const ALSO_POSTS = ", also a post author";
+
 type ActivitySignal = {
   signalType: string;
   signalSource: string;
@@ -27,7 +31,7 @@ function parseRecentTimestamp(value: string | undefined, nowMs: number, windowDa
   return timestamp;
 }
 
-function signalActivitySource(signal: ActivitySignal): LinkedInActivitySource | null {
+export function signalActivitySource(signal: ActivitySignal): LinkedInActivitySource | null {
   if (signal.signalType === "new_job" || signal.signalType === "topic_post") return "post";
   if (signal.signalType === "post_comment") return "comment";
   if (signal.signalType === "post_reaction") return "reaction";

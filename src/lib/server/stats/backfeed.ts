@@ -2,8 +2,11 @@ import "server-only";
 
 import { BACKFEED_STATE_COLLECTION, type BackfeedState } from "../backfeed";
 import { DAILY_READS, reserveBackfeedReads } from "../backfeed-budget";
+import { poolTrials } from "../backfeed-messages";
 import { getDb } from "../firebase";
 import { MESSAGE_DAYS, OUTREACH_COLLECTION, outreachTimeline, sameSender, type OutreachEvent } from "../outreach-events";
+import { hasActiveSubscription } from "../subscription";
+import type { Workspace } from "../types";
 import type { BackfeedData, BackfeedLearnerRow, BackfeedRow } from "@/lib/stats-types";
 
 type Range = { from: Date; to: Date };
@@ -81,13 +84,18 @@ export function summarizeOutreach(events: OutreachEvent[], range: Range, now: nu
   const uniqueLeads = (items: OutreachEvent[]) => new Set(items.map((e) => e.leadKey)).size;
   const { modes, following, matching, labelFor } = outreachTimeline(events);
   const mature = (e: OutreachEvent, days: number) => Date.parse(e.at) + days * DAY <= now;
-  const accepted = (e: OutreachEvent) => following(e, ACCEPT_DAYS).find((n) =>
-    n.kind === "accepted" && e.enrollmentKey && n.enrollmentKey === e.enrollmentKey);
-  const stage = (label: string, items: OutreachEvent[], days: number, outcome: (e: OutreachEvent) => OutreachEvent | undefined) => {
+  // Any message after the invite proves it was accepted too: LinkedIn lets only
+  // connections write, and the lead or the owner can be faster than the check
+  // for acceptances. That check looks for the last time on day 21, so what it
+  // finds is recorded just after it.
+  const accepted = (e: OutreachEvent) => following(e, ACCEPT_DAYS + 1).find((n) =>
+    n.kind === "accepted" || n.result === "owner-takeover" ? e.enrollmentKey && n.enrollmentKey === e.enrollmentKey
+      : (n.kind === "inbound" || n.kind === "outbound") && sameSender(e, n));
+  const stage = (label: string, items: OutreachEvent[], days: number, result: (e: OutreachEvent) => OutreachEvent | undefined) => {
     const eligible = items.filter((e) => mature(e, days));
     const delays: number[] = [];
     for (const e of eligible) {
-      const hit = outcome(e);
+      const hit = result(e);
       if (hit) delays.push((Date.parse(hit.at) - Date.parse(e.at)) / 3600000);
     }
     delays.sort((a, b) => a - b);
@@ -107,14 +115,15 @@ export function summarizeOutreach(events: OutreachEvent[], range: Range, now: nu
     n.kind === "outbound" && sameSender(e, n) &&
     (n.enrollmentKey ? n.enrollmentKey === e.enrollmentKey : !n.campaignKey || n.campaignKey === e.campaignKey));
   const waiting = acceptances.filter((e) => mature(e, MESSAGE_DAYS) && !firstMessage(e));
-  function enrolledOutcome(e: OutreachEvent, metric: "interested" | "inferredBooking") {
-    if (!e.enrollmentKey) return;
-    const sequence = following(e, ACCEPT_DAYS).filter((n) => n.enrollmentKey === e.enrollmentKey && sameSender(e, n));
-    const contact = sequence.find((n) => n.kind === "invite" || n.kind === "outbound");
-    if (contact) return sequence.find((n) => n.kind === "inbound" && n.at >= contact.at && labelFor(n)?.[metric]);
-  }
+  // From the first contact, not from the day it was enrolled: a lead can wait in
+  // the queue for months, and that says nothing about the lead or the message.
+  const contacts = [...timedInvites, ...outbound.filter((e) =>
+    !e.historical && e.enrollmentKey && e.priorSends === 0 && e.sinceInviteSec == null)];
+  const outcome = (e: OutreachEvent, metric: "interested" | "inferredBooking") =>
+    following(e, ACCEPT_DAYS).find((n) => n.kind === "inbound" && sameSender(e, n) && labelFor(n)?.[metric]);
   const stages = [
-    stage("Found to enrolled", ofKind("discovered").filter((e) => !e.leadsOnly), 7, (e) =>
+    // An imported lead does not say whether its agent only collects leads.
+    stage("Found to enrolled", ofKind("discovered").filter((e) => !e.leadsOnly && !e.historical), 7, (e) =>
       following(e, 7).find((n) => n.kind === "enrolled")),
     stage("Enrolled to first outreach", enrollments, 7, (e) =>
       following(e, 7).find((n) => (n.kind === "invite" || n.kind === "outbound") && !!e.enrollmentKey && n.enrollmentKey === e.enrollmentKey)),
@@ -125,8 +134,8 @@ export function summarizeOutreach(events: OutreachEvent[], range: Range, now: nu
     stage("Message to inferred booking", outbound, MESSAGE_DAYS, (e) => matching(e, MESSAGE_DAYS).find((r) => labelFor(r)?.inferredBooking)),
     stage("Reply to next message", inbound, 1, (e) =>
       following(e, 1).find((n) => n.kind === "outbound" && sameSender(e, n))),
-    stage("Enrolled to strong interest", enrollments, ACCEPT_DAYS, (e) => enrolledOutcome(e, "interested")),
-    stage("Enrolled to inferred booking", enrollments, ACCEPT_DAYS, (e) => enrolledOutcome(e, "inferredBooking")),
+    stage("First contact to strong interest", contacts, ACCEPT_DAYS, (e) => outcome(e, "interested")),
+    stage("First contact to inferred booking", contacts, ACCEPT_DAYS, (e) => outcome(e, "inferredBooking")),
   ];
 
   const breakdowns = new Map<string, Map<string, BackfeedRow & { owners: Set<string> }>>();
@@ -186,48 +195,49 @@ export function summarizeOutreach(events: OutreachEvent[], range: Range, now: nu
 
 const LEARNER_ORDER: BackfeedLearnerRow["mode"][] = ["acting", "paused", "watching", "off"];
 
-// One row per workspace that ever switched Backfeed on, from the record its
-// daily run keeps (../backfeed-run.ts). Not tied to the selected period.
-async function loadBackfeedLearner(limit: number): Promise<BackfeedLearnerRow[]> {
-  if (!limit) return [];
+const switchedOn = () => getDb().collection("workspaces").where("settings.backfeedEnabled", "==", true);
+
+// One row per workspace Backfeed ever ran in, from the record its daily run
+// keeps (../backfeed-run.ts), and per paying one where it is on but has not run
+// yet. Not tied to the selected period.
+async function loadBackfeedLearner(limit: { states: number; on: number }): Promise<BackfeedLearnerRow[]> {
   const db = getDb();
-  const states = (await db.collection(BACKFEED_STATE_COLLECTION).limit(limit + 1).get()).docs;
-  if (states.length > limit) throw new BackfeedReportLimit("The workspace list changed. Refresh to include new workspaces.");
-  if (!states.length) return [];
-  const workspaces = await db.getAll(
-    ...states.map((doc) => db.collection("workspaces").doc(doc.id)),
-    { fieldMask: ["name", "notificationEmail"] },
-  );
-  const labels = new Map(
-    workspaces.map((doc) => {
-      const email = String(doc.get("notificationEmail") || "");
-      const name = String(doc.get("name") || "");
-      return [doc.id, { workspace: email || name || doc.id, sub: email ? name : "" }];
-    }),
-  );
-  return states
-    .map((doc): BackfeedLearnerRow => {
-      const state = doc.data() as Partial<BackfeedState>;
-      const label = labels.get(doc.id);
-      const preferences = state.messagePreferences ?? [];
+  const fields = ["name", "notificationEmail", "settings.outreachPaused", "billing"];
+  const [stateSnap, onSnap] = await Promise.all([
+    limit.states ? db.collection(BACKFEED_STATE_COLLECTION).limit(limit.states + 1).get() : { docs: [] },
+    limit.on ? switchedOn().select(...fields).limit(limit.on + 1).get() : { docs: [] },
+  ]);
+  if (stateSnap.docs.length > limit.states || onSnap.docs.length > limit.on) {
+    throw new BackfeedReportLimit("The workspace list changed. Refresh to include new workspaces.");
+  }
+  const states = new Map(stateSnap.docs.map((doc) => [doc.id, doc.data() as Partial<BackfeedState>]));
+  const workspaces = new Map(onSnap.docs.map((doc) => [doc.id, doc.data() as Partial<Workspace>]));
+  const rest = [...states.keys()].filter((id) => !workspaces.has(id));
+  if (rest.length) {
+    const docs = await db.getAll(...rest.map((id) => db.collection("workspaces").doc(id)), { fieldMask: fields });
+    for (const doc of docs) workspaces.set(doc.id, (doc.data() ?? {}) as Partial<Workspace>);
+  }
+  return [...workspaces]
+    .filter(([id, workspace]) => states.has(id) || hasActiveSubscription(workspace))
+    .map(([id, workspace]): BackfeedLearnerRow => {
+      const state = states.get(id) ?? {};
+      const email = workspace.notificationEmail || "";
+      const idle = !hasActiveSubscription(workspace) ? "no_plan" as const
+        : workspace.settings?.outreachPaused ? "outreach_paused" as const
+        : states.has(id) ? undefined : "first_run" as const;
       return {
-        id: doc.id,
-        workspace: label?.workspace ?? doc.id,
-        ...(label?.sub ? { sub: label.sub } : {}),
+        id,
+        workspace: email || workspace.name || id,
+        ...(email && workspace.name ? { sub: workspace.name } : {}),
         mode: state.mode ?? "watching",
-        messagePreferences: {
-          copy: preferences.filter((p) => p.short !== undefined || p.question !== undefined).length,
-          timing: preferences.filter((p) => p.hour !== undefined).length,
-          stopped: preferences.filter((p) => p.stopped).length,
-        },
+        ...(idle ? { idle } : {}),
+        messageTrials: state.messageTrials ?? [],
+        messageHours: state.messageHours ?? [],
         ...(state.messageError ? { messageError: state.messageError } : {}),
         reason: state.reason ?? "",
-        provenDays: state.provenDays ?? 0,
         counted: state.counted ?? 0,
         accepted: state.accepted ?? 0,
-        auc: state.auc ?? null,
-        aucLow: state.aucLow ?? null,
-        aucHigh: state.aucHigh ?? null,
+        kinds: state.kinds ?? [],
         waiting: state.waiting ?? 0,
         movedLastRun: state.movedLastRun ?? 0,
         movedTotal: state.movedTotal ?? 0,
@@ -250,16 +260,21 @@ async function loadBackfeedLearner(limit: number): Promise<BackfeedLearnerRow[]>
 const MAX_REPORT_EVENTS = 50_000;
 let loadingReport = false;
 
-export class BackfeedReportLimit extends Error {}
+export class BackfeedReportLimit extends Error {
+  // Busy is over in a moment, so the page asks again. The other limits are not.
+  constructor(message: string, readonly busy = false) {
+    super(message);
+  }
+}
 
 export async function loadBackfeedData(range: Range): Promise<BackfeedData> {
-  if (loadingReport) throw new BackfeedReportLimit("Another report is loading. Try again in a minute.");
+  if (loadingReport) throw new BackfeedReportLimit("Another report is loading. Try again in a minute.", true);
   loadingReport = true;
   try {
     const now = Date.now();
     const db = getDb();
     // Outcomes for a past cohort may fall in a later month.
-    const until = new Date(Math.min(now, range.to.getTime() + ACCEPT_DAYS * DAY));
+    const until = new Date(Math.min(now, range.to.getTime() + (ACCEPT_DAYS + 1) * DAY));
     const cohort = db.collection(OUTREACH_COLLECTION)
       .where("at", ">=", range.from.toISOString()).where("at", "<", until.toISOString())
       .orderBy("at");
@@ -268,10 +283,10 @@ export async function loadBackfeedData(range: Range): Promise<BackfeedData> {
       throw new BackfeedReportLimit("This report covers more than 50,000 events. Choose a shorter period.");
     }
     // Even an empty period loads the latest learner records and workspace labels.
-    const states = (await db.collection(BACKFEED_STATE_COLLECTION)
-      .limit(DAILY_READS.report / 2 + 1).count().get()).data().count;
-    const overhead = 10 + Math.ceil(count / 1000) + Math.ceil(states / 1000);
-    if (!(await reserveBackfeedReads("report", count + 2 * states + overhead))) {
+    const [states, on] = await Promise.all([db.collection(BACKFEED_STATE_COLLECTION), switchedOn()].map(async (query) =>
+      (await query.limit(DAILY_READS.report / 2 + 1).count().get()).data().count));
+    const overhead = 10 + Math.ceil(count / 1000) + Math.ceil((states + on) / 1000);
+    if (!(await reserveBackfeedReads("report", count + 2 * states + on + overhead))) {
       throw new BackfeedReportLimit("This report exceeds today's read budget. Try a shorter period or come back after midnight UTC.");
     }
     const gaps = await db.collection("automationLocks")
@@ -279,10 +294,12 @@ export async function loadBackfeedData(range: Range): Promise<BackfeedData> {
       .where("backfeedGapMonth", "<=", new Date(until.getTime() - 1).toISOString().slice(0, 7))
       .limit(1).get();
     const events = await readReportEvents(cohort, count);
-    const learner = await loadBackfeedLearner(states);
+    const learner = await loadBackfeedLearner({ states, on });
+    const messageTrials = poolTrials(learner.flatMap((row) => row.messageTrials));
     return {
       ...summarizeOutreach(events, range, now),
       ...(learner.length ? { learner } : {}),
+      ...(messageTrials.length ? { messageTrials } : {}),
       ...(!gaps.empty ? { collectionLimited: true } : {}),
     };
   } finally {
@@ -300,6 +317,7 @@ async function readReportEvents(cohort: FirebaseFirestore.Query, limit: number) 
     "characters", "words", "questions", "links", "mentionsMeeting", "mentionsPrice", "mentionsFirstName",
     "mentionsCompany", "noteMode", "noteDropped", "source", "attachments", "reusedDraft", "secondsAfterOutbound",
     "priorSends", "priorReplies", "variant", "revisionKey", "step", "result", "replyIntent", "interested", "inferredBooking",
+    "sinceInviteSec",
   ];
   const events: OutreachEvent[] = [];
   let next = cohort;

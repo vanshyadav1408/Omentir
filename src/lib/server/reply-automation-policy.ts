@@ -98,6 +98,10 @@ export const USER_STOPPED_OUTREACH_ERROR =
   "Outreach stopped by the user from the Actions page.";
 export const OWNER_MESSAGED_OUTREACH_ERROR =
   "Outreach stopped because you messaged this lead yourself.";
+// The answer to the send was lost: LinkedIn may have delivered it.
+export const UNCONFIRMED_PROVIDER_SEND_PREFIX = "Unconfirmed provider send";
+export const LEADS_ONLY_OUTREACH_ERROR =
+  "This lead was found by a leads-only agent and must not be messaged automatically.";
 
 const PERMANENT_AI_REPLY_BLOCK = [
   /agent that sourced this lead was deleted/i,
@@ -106,11 +110,35 @@ const PERMANENT_AI_REPLY_BLOCK = [
   /recipient unreachable/i,
   /outreach stopped by the user/i,
   /messaged this lead yourself/i,
+  // Someone the owner knew before. They write to the owner, not to a campaign.
+  /skipped: already a connection/i,
 ];
 
 export function enrollmentBlocksAiReply(enrollment: Pick<CampaignEnrollment, "lastError">) {
   const err = enrollment.lastError || "";
   return PERMANENT_AI_REPLY_BLOCK.some((pattern) => pattern.test(err));
+}
+
+// The reply that ended this enrollment, from the reason stored with the stop.
+// The label on the conversation is no substitute: it moves on with every message.
+function replyThatStoppedAi(enrollment: Pick<CampaignEnrollment, "lastError">) {
+  return enrollment.lastError?.match(/^Skipped AI reply \(intent: (\w+)\)/)?.[1] as
+    | ReplyIntent
+    | undefined;
+}
+
+// The lead said no, or was handed to the owner. Their next message is not for
+// the AI either. An automatic out-of-office answer ends nothing.
+export function leadIsDoneWithAi(
+  replyHandling: CampaignReplyHandling | undefined,
+  enrollment: Pick<CampaignEnrollment, "lastError">,
+) {
+  const intent = replyThatStoppedAi(enrollment);
+  return (
+    Boolean(intent) &&
+    intent !== "ooo" &&
+    shouldStopForReply({ replyHandling, intent, confidence: 1 })
+  );
 }
 
 export function canEnrollLeadForOutreach(outreachStatus: string | undefined) {
@@ -147,14 +175,16 @@ export function shouldArmAiReply(input: {
 }) {
   if (enrollmentBlocksAiReply({ lastError: input.lastError })) return false;
   if (input.replyHandling === "handoff") return false;
+  if (leadIsDoneWithAi(input.replyHandling, { lastError: input.lastError })) return false;
 
   // connection_sent: LinkedIn often delivers the accept-and-message webhook
   // before the relation webhook, so the enrollment is still waiting on the
   // invite when the first inbound lands. error/stopped: a missed arm, a
   // sequence that finished unanswered, or a recovered provider blip must not
-  // discard a real reply.
+  // discard a real reply. queued: the invite went out, but its answer was lost.
   if (
     [
+      "queued",
       "connection_sent",
       "connected",
       "message_sent",

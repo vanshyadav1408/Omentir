@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
-import type { Lead } from "./types";
+import { ALSO_POSTS } from "../linkedin-activity";
+import type { Lead, MessageStyles } from "./types";
 
 const prompts: string[] = [];
 const responses: unknown[] = [];
@@ -68,27 +69,70 @@ test("exhausting both batches must hold a follow-up for retry", async () => {
   expect(prompts).toHaveLength(2);
 });
 
-test("Backfeed guides the writer and reviewer without displacing the owner's closing question", async () => {
-  responses.push({ candidates: [valid] }, { choice: 1, approved: true });
-  expect(await draftCampaignMessage({
-    ...input, sequencePosition: 2, backfeed: { short: true, question: false },
-  })).toBe(valid);
+// What the writer and the reviewer were told about one message.
+async function brief(message: number, styles?: Partial<MessageStyles>, extra: object = {}) {
+  prompts.length = 0;
+  const body = message === 1 ? "Hi, saw your hotel. Are bookings still by phone?" : "Bookings can run by themselves at night.";
+  responses.push({ candidates: [body] }, { choice: 1, approved: true });
+  await draftCampaignMessage({
+    ...input, writingInstructions: undefined, writingRules: undefined, sequencePosition: message,
+    styles: styles && { message, short: false, question: false, ...styles }, ...extra,
+  });
   expect(prompts).toHaveLength(2);
-  for (const prompt of prompts) {
-    expect(prompt).toContain("Prefer 25 words or fewer");
-    expect(prompt).toContain("Always finish with one relevant");
-    expect(prompt).not.toContain("Prefer a statement");
+  return prompts.join("\n");
+}
+
+test("a style Backfeed tries replaces that line of our own brief, so the writer never gets two orders", async () => {
+  // Per message: the usual length and the short one, then the usual ending and the other one.
+  for (const [message, length, shorter, ending, other] of [
+    [1, "120 to 220 characters", "80 to 150 characters", "whether this matters to them right now", "how they handle it today"],
+    [2, "80 to 180 characters", "50 to 110 characters", "You may end with one easy question", "Don't ask a question."],
+    [3, "60 to 150 characters", "40 to 90 characters", "it doesn't need a question", "end with one easy question they can answer"],
+  ] as const) {
+    const usual = await brief(message);
+    expect(usual).toContain(length);
+    expect(usual).toContain(ending);
+    // The usual side of a trial is the brief as it was, word for word.
+    expect(await brief(message, {})).toBe(usual);
+    const short = await brief(message, { short: true });
+    expect(short).toContain(shorter);
+    expect(short).not.toContain(length);
+    expect(short).toContain(ending);
+    const question = await brief(message, { question: true });
+    expect(question).toContain(other);
+    expect(question).not.toContain(ending);
+    expect(question).toContain(length);
   }
 });
 
-test("a style that worked before any reply must not steer a live conversation", async () => {
-  responses.push({ candidates: [valid] }, { choice: 1, approved: true });
-  await draftCampaignMessage({
-    ...input, sequencePosition: 2, backfeed: { short: true },
-    conversation: [{ direction: "inbound", senderName: "Adrian", id: "1", body: "What do you mean?", createdAt: "" }],
+test("a style meant for silence must not steer a lead who wrote back", async () => {
+  const conversation = [{ direction: "inbound", senderName: "Adrian", id: "1", body: "What do you mean?", createdAt: "" }];
+  expect(await brief(2, { short: true, question: true }, { conversation })).toBe(await brief(2, undefined, { conversation }));
+});
+
+test("a lead who engaged with the sender's own post is not described as a stranger from someone else's", async () => {
+  const lead = (sourceLabel: string) => ({
+    ...input.lead, engagementContext: { kind: "comment", sourceLabel, postText: "Night bookings" },
   });
-  expect(prompts).toHaveLength(2);
-  for (const prompt of prompts) expect(prompt).not.toContain("Prefer 25 words or fewer");
+  const own = await brief(1, undefined, { lead: lead("connected account own post") });
+  expect(own).toContain("they commented on your own LinkedIn post.");
+  expect(own).not.toContain("similar product market");
+  expect(await brief(1, undefined, { lead: lead("Acme") })).toContain("they commented on a Acme LinkedIn post (similar product market).");
+  // A topic is not a company, and the post is not from a similar product.
+  const topic = await brief(1, undefined, { lead: lead('topic "cold outreach"') });
+  expect(topic).toContain("they commented on a LinkedIn post about cold outreach.");
+  expect(topic).not.toContain("similar product market");
+});
+
+test("someone found by keyword who also posts is not said to have posted about that keyword", async () => {
+  const leadReason = 'Matched LinkedIn keyword "cold outreach"';
+  const found = {
+    ...input.lead, signalType: "keyword_search", signalText: "cold outreach", signalSource: 'LinkedIn keyword "cold outreach"',
+    leadReason, scoreReasons: [leadReason],
+  };
+  const posting = { ...found, signalSource: `${found.signalSource}${ALSO_POSTS}` };
+  expect(await brief(1, undefined, { lead: found })).toContain('Buying signal (via LinkedIn keyword "cold outreach"): cold outreach');
+  expect(await brief(1, undefined, { lead: posting })).toBe(await brief(1, undefined, { lead: found }));
 });
 
 test("the reply writer also filters banned phrases before selecting a reply", async () => {

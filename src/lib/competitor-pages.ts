@@ -124,10 +124,13 @@ export function linkedInSource(value: string): (CompetitorPage & { kind: "compan
   try {
     const url = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`);
     if (!/(?:^|\.)linkedin\.com$/i.test(url.hostname)) return null;
-    const [, section, slug] = url.pathname.match(/^\/(company|school|in|pub)\/([^/]+)/i) || [];
+    // Links copied from an email, a phone or Sales Navigator carry one part
+    // more, and a comma is what stood behind a pasted link.
+    const [, section, slug] =
+      url.pathname.match(/^\/(?:(?:comm|mwlite|m|sales|organization-guest)\/)?(company|school|showcase|in|pub)\/([^/,]+)/i) || [];
     if (!slug) return null;
     return {
-      kind: /^(?:company|school)$/i.test(section) ? "company" : "profile",
+      kind: /^(?:in|pub)$/i.test(section) ? "profile" : "company",
       name: decodeURIComponent(slug)
         .replace(/[-_]+/g, " ")
         .trim()

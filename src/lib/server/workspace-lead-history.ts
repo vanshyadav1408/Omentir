@@ -5,7 +5,8 @@ import { getDb, normalizeLinkedInProfileUrl } from "./firebase";
 import type { Lead } from "./types";
 
 function historyRefs(workspaceId: string, lead: Partial<Lead>) {
-  const url = normalizeLinkedInProfileUrl(lead.linkedInUrl);
+  // Lower case, because everyone judged so far was stored under such a link.
+  const url = normalizeLinkedInProfileUrl(lead.linkedInUrl).toLowerCase();
   const identities = [
     url ? `url:${url}` : "",
     lead.providerProfileId ? `provider:${lead.providerProfileId.toLowerCase()}` : "",
@@ -48,4 +49,10 @@ export async function claimWorkspaceLead(workspaceId: string, lead: Partial<Lead
       }
     });
   };
+}
+
+// Judged, but then the lead could not be saved. Without this the workspace
+// counts the person as done and never gets them.
+export async function releaseWorkspaceLead(workspaceId: string, lead: Partial<Lead>) {
+  await Promise.all(historyRefs(workspaceId, lead).map((ref) => ref.delete()));
 }

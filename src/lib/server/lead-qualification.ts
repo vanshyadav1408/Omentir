@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHash } from "crypto";
+import { companySizeFits, requestedCompanySize } from "../company-size";
 import { consumeDailyQuota } from "./data";
 import { claimWorkspaceLead } from "./workspace-lead-history";
 import { expandedTargetTitles, matchesTargetTitle } from "./ai";
@@ -30,6 +31,9 @@ export class LeadFilterCapReached extends Error {
     this.name = "LeadFilterCapReached";
   }
 }
+
+// How retrieveLinkedInCompanyEvidence starts the employer's line among the jobs.
+const COMPANY_FACTS_PREFIX = "Current company: ";
 
 let warnedMissingKey = false;
 
@@ -90,9 +94,11 @@ export function leadQualificationContext(profile: ProductProfile | null, agent: 
     basis === "agent"
       ? {
           agent_request: {
-            prospect_definition: String(agent.prompt || "").slice(0, 250),
+            // Who to leave out usually comes last, so a short cut drops it.
+            prospect_definition: String(agent.prompt || "").slice(0, 1000),
             titles: agent.filters.titles,
             industries: agent.filters.industries,
+            keywords: agent.filters.keywords,
           },
           sender_product: profile
             ? { companyName: profile.companyName, description: String(profile.description || "").slice(0, 120) }
@@ -129,6 +135,10 @@ export type LeadScore = {
   summary: string;
   // Present only on a real Jev verdict; see the return at the bottom.
   questionKey?: string;
+  // Why there is no Jev verdict. "rule": a fixed rule refused this person and
+  // will again. "processed": this workspace already has a verdict on them.
+  // "unavailable": the service did not answer, which says nothing about them.
+  unscored?: "rule" | "processed" | "unavailable";
 };
 
 export async function scoreLeadForProduct(
@@ -150,6 +160,7 @@ export async function scoreLeadForProduct(
       fitScore: 40,
       scoreReasons: ["Lead scoring is unavailable without a Typesafe API key."],
       summary: lead.summary || "",
+      unscored: "unavailable",
     };
   }
 
@@ -162,6 +173,7 @@ export async function scoreLeadForProduct(
       fitScore: 45,
       scoreReasons: ["The profile carries no current job title to judge fit from."],
       summary: lead.summary || "",
+      unscored: "rule",
     };
   }
 
@@ -173,6 +185,7 @@ export async function scoreLeadForProduct(
       fitScore: 0,
       scoreReasons: ["The lead works at the product company."],
       summary: lead.summary || "",
+      unscored: "rule",
     };
   }
 
@@ -200,38 +213,37 @@ export async function scoreLeadForProduct(
       fitScore: 40,
       scoreReasons: ["The lead's current role does not match the agent's requested roles."],
       summary: lead.summary || "",
+      unscored: "rule",
     };
   }
 
-  const requestedSize = [agent.prompt, ...agent.filters.keywords]
-    .join(" ")
-    .match(
-      /(\d{1,6})\s*(?:-|\u2013|\u2014|to)\s*(\d{1,6})\s*(?:employees?|staff|people|personnel)\b/i,
-    );
-  if (requestedSize) {
-    const min = Number(requestedSize[1]);
-    const max = Number(requestedSize[2]);
-    const evidence = [lead.summary, JSON.stringify(lead.profileContext || {})].join(" ");
-    const sizeEvidence = new RegExp(
-      `\\b${min}\\s*(?:-|\\u2013|\\u2014|to)\\s*${max}\\s*(?:employees?|staff|people|personnel)\\b`,
-      "i",
-    );
-    if (!sizeEvidence.test(evidence)) {
-      return {
-        fitScore: 40,
-        scoreReasons: [
-          `The profile evidence does not verify the requested ${min}-${max} employee company size.`,
-        ],
-        summary: lead.summary || "",
-      };
-    }
+  // A company with no known size is left to Jev, like an unknown location.
+  const size = agent.mode === "steal_customers"
+    ? null
+    : requestedCompanySize([agent.prompt, ...agent.filters.keywords]);
+  const profileJobs = scoringLead.profileContext?.experience || [];
+  if (size && companySizeFits(size, [lead.summary, ...profileJobs].join(" ")) === false) {
+    return {
+      fitScore: 40,
+      scoreReasons: [`The company is not in the requested ${size.min}-${size.max} employee range.`],
+      summary: lead.summary || "",
+      unscored: "rule",
+    };
   }
 
-  const fallback = {
+  const fallback: LeadScore = {
     fitScore: 40,
-    scoreReasons: ["The available profile evidence does not prove the agent's targeting requirements."],
+    scoreReasons: ["The lead could not be scored."],
     summary: lead.summary || "",
+    unscored: "unavailable",
   };
+  // withCompanyFacts puts the employer's LinkedIn page in front of the jobs.
+  const companyFacts = profileJobs.find((entry) => entry.startsWith(COMPANY_FACTS_PREFIX));
+  // The job at the company shown: a newer mentor seat or the job someone just
+  // left would describe another role.
+  const jobs = profileJobs.filter((entry) => entry !== companyFacts);
+  const employer = lead.company?.trim().toLowerCase();
+  const currentRole = employer ? jobs.find((entry) => entry.toLowerCase().includes(employer)) : jobs[0];
 
   // Jev reads only what the decision needs: unrelated profile detail costs it
   // accuracy, and state plus the longest question must fit in 32k tokens.
@@ -255,13 +267,12 @@ export async function scoreLeadForProduct(
           about: scoringLead.summary?.trim()
             ? undefined
             : String(scoringLead.profileContext?.about || "").slice(0, 200) || undefined,
-          currentRole: String(scoringLead.profileContext?.experience?.[0] || "").slice(0, 150) || undefined,
+          currentRole: currentRole?.slice(0, 150),
+          companyFacts: companyFacts?.slice(0, 200),
         }
       : {
           about: String(scoringLead.profileContext?.about || "").slice(0, 300) || undefined,
-          experience: (scoringLead.profileContext?.experience || [])
-            .slice(0, 3)
-            .map((entry) => String(entry).slice(0, 150)),
+          experience: profileJobs.slice(0, 3).map((entry) => String(entry).slice(0, 150)),
         }),
     engagementContext: scoringLead.engagementContext
       ? {
@@ -287,7 +298,14 @@ export async function scoreLeadForProduct(
     : context.questions;
 
   const finish = await claimWorkspaceLead(agent.workspaceId, lead);
-  if (!finish) return { fitScore: 0, scoreReasons: ["Already processed in this workspace."], summary: fallback.summary };
+  if (!finish) {
+    return {
+      fitScore: 0,
+      scoreReasons: ["Already processed in this workspace."],
+      summary: fallback.summary,
+      unscored: "processed",
+    };
+  }
   try {
     if (!(await consumeDailyQuota(agent.workspaceId, "leadFilters", DAILY_LEAD_FILTER_LIMIT, timezone))) {
       throw new LeadFilterCapReached(agent.workspaceId);

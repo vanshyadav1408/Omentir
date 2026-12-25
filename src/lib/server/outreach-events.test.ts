@@ -61,6 +61,14 @@ test("the stored projection keeps job, country, local time and actual copy featu
   expect(Object.values(result)).not.toContain(undefined);
 });
 
+test("only new copy starts a new version, because saving an agent moves updatedAt and would restart what Backfeed learned", () => {
+  const version = (patch: Partial<Campaign>) =>
+    event("outbound", 0, { messageId: "m", campaign: { ...campaign, ...patch } }).revisionKey;
+  expect(version({ name: "Renamed", updatedAt: at(5) })).toBe(version({}));
+  expect(version({ draftRevision: "new copy" })).not.toBe(version({}));
+  expect(version({ draftRevision: "new copy", updatedAt: at(5) })).toBe(version({ draftRevision: "new copy" }));
+});
+
 test("unknown geography stays unknown and the CSV import placeholder cannot masquerade as perfect fit", () => {
   expect(event("discovered", 0, {
     lead: { ...lead, fitScore: 100, leadReason: "Imported by the user from CSV", location: "" },
@@ -116,7 +124,7 @@ test("later native LinkedIn messages take precedence over the older campaign tra
 test("only mature windows enter rates, and acceptances must belong to the same enrollment", () => {
   const items = [
     event("discovered", 0, { agent: { mode: "signals", leadsOnly: true } as Agent }),
-    event("invite", 0, { enrollment }), event("accepted", 2, { enrollment: { ...enrollment, id: "other" } }),
+    event("invite", 0, { enrollment, accountId: "invites" }), event("accepted", 2, { enrollment: { ...enrollment, id: "other" } }),
     event("accepted", 21, { enrollment }), event("outbound", 22, { enrollment, messageId: "late" }),
     event("outbound", 1, { messageId: "early", accountId: "one" }),
     event("inbound", 3, { messageId: "wrong-account", previous: [send("early", 1)], accountId: "two" }),
@@ -262,7 +270,52 @@ test("a stalled acceptance uses its own latest decision and no conversation gets
     event("classified", 12, { messageId: "booking", intent: "meeting_booked", confidence: 0.75 }),
   ], { from: date(0), to: date(4) }, date(24).getTime());
   expect(report.stalled).toEqual([{ label: "message-limit", count: 1 }]);
-  expect(report.stages.find((s) => s.label === "Enrolled to strong interest")?.converted).toBe(0);
-  expect(report.stages.find((s) => s.label === "Enrolled to inferred booking")?.converted).toBe(1);
+  expect(report.stages.find((s) => s.label === "First contact to strong interest")).toMatchObject({ total: 1, converted: 0 });
+  expect(report.stages.find((s) => s.label === "First contact to inferred booking")).toMatchObject({ total: 1, converted: 1 });
   expect(report.activity.inferredBookings).toBe(0);
+});
+
+test("the headline rates start at the first contact, or a long queue would hide every booking", () => {
+  const booked = (invited: number, from = 0) => {
+    const sent = { ...enrollment, connectionSentAt: at(invited) };
+    return summarizeOutreach([
+      event("enrolled", 0, { enrollment }),
+      event("invite", invited, { enrollment }),
+      event("accepted", invited + 1, { enrollment }),
+      event("outbound", invited + 1, { enrollment: sent, messageId: "first", previous: [] }),
+      event("inbound", invited + 2, { enrollment: sent, messageId: "yes", previous: [send("first", invited + 1)] }),
+      event("classified", invited + 2, { messageId: "yes", intent: "meeting_booked", confidence: 0.9 }),
+    ].filter((e) => e.at >= at(from)), { from: date(from), to: date(80) }, date(90).getTime())
+      .stages.find((s) => s.label === "First contact to inferred booking");
+  };
+  expect(booked(1)).toMatchObject({ total: 1, converted: 1 });
+  expect(booked(41)).toMatchObject({ total: 1, converted: 1 });
+  // The report starts between the invite and the first message. That message
+  // is not the first contact, and its lead belongs to the earlier period.
+  expect(booked(41, 41.5)).toMatchObject({ total: 0 });
+});
+
+test("an invite counts as accepted when a message proves it, or the last check finds it just after day 21", () => {
+  const invite = event("invite", 0, { enrollment, accountId: "sender" });
+  const converted = (...later: ReturnType<typeof event>[]) =>
+    summarizeOutreach([invite, ...later], { from: date(-1), to: date(1) }, date(30).getTime())
+      .stages.find((s) => s.label === "Invite accepted")!.converted;
+  expect(converted()).toBe(0);
+  expect(converted(event("accepted", 21.01, { enrollment }))).toBe(1);
+  // Answered, or written to by the owner, before the check for acceptances.
+  expect(converted(event("inbound", 0.1, { messageId: "hi", accountId: "sender", previous: [] }))).toBe(1);
+  expect(converted(event("outbound", 1, { messageId: "phone", source: "linkedin", accountId: "sender" }))).toBe(1);
+  expect(converted(event("decision", 1, { enrollment, result: "owner-takeover" }))).toBe(1);
+  // None of these says anything about this invite.
+  expect(converted(event("inbound", 0.1, { messageId: "hi", accountId: "colleague", previous: [] }))).toBe(0);
+  expect(converted(event("decision", 1, { enrollment, result: "user-stopped" }))).toBe(0);
+  expect(converted(event("accepted", 2, { enrollment: { ...enrollment, id: "other" } }))).toBe(0);
+});
+
+test("an import cannot make lead finding look worse: it does not know which agents only collect leads", () => {
+  const found = (historical: boolean) => summarizeOutreach(
+    [event("discovered", 0, { historical })], { from: date(-1), to: date(1) }, date(30).getTime(),
+  ).stages[0];
+  expect(found(false)).toMatchObject({ label: "Found to enrolled", total: 1 });
+  expect(found(true)).toMatchObject({ total: 0 });
 });

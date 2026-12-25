@@ -125,7 +125,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(await refreshSection(key, load, range, interval, every));
   } catch (error) {
     if (backfeed && error instanceof BackfeedReportLimit) {
-      return NextResponse.json({ error: error.message }, { status: 429 });
+      return NextResponse.json({ error: error.message, ...(error.busy ? { busy: true } : {}) }, { status: 429 });
     }
     console.error("[stats] query failed", section, error);
     // Only the allowlisted owner reaches this point, so the real reason is safe to show.

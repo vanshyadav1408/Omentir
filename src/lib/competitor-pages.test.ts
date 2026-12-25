@@ -152,6 +152,15 @@ describe("linkedInSource", () => {
     expect(linkedInSource("https://www.linkedin.com/in/jane-doe")).toMatchObject({ kind: "profile", name: "Jane Doe" });
   });
 
+  test("reads a page however its link was copied", () => {
+    for (const value of [
+      "https://www.linkedin.com/comm/company/acme?trk=email", "https://www.linkedin.com/sales/company/acme",
+      "https://www.linkedin.com/Company/acme/", "https://www.linkedin.com/company/acme,",
+      "https://www.linkedin.com/company/acme, https://www.linkedin.com/company/globex",
+    ]) expect([value, linkedInSource(value)?.url]).toEqual([value, "https://www.linkedin.com/company/acme"]);
+    expect(linkedInSource("https://www.linkedin.com/mwlite/in/jane-doe")?.kind).toBe("profile");
+  });
+
   test("refuses text that would give the agent nothing to scan", () => {
     for (const value of ["acme", "https://acme.com", "https://linkedin.com/feed", "https://evil-linkedin.com/company/acme"]) {
       expect(linkedInSource(value)).toBeNull();

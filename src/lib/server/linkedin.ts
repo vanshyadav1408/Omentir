@@ -16,6 +16,7 @@ import {
 } from "../linkedin-identity";
 import { httpsAvatarUrl } from "../lead-avatar";
 import { dedupeLinkedInInboxThreads } from "../inbox-threads";
+import { companyNameKey, couldBeSameCompany } from "../intent-signals";
 import { LinkedInResponseError } from "./linkedin-errors";
 import { ownAccountIdForRequest, ownLinkedInAttachment, ownLinkedInRequest } from "./linkedin-own/router";
 import { isOwnLinkedInId } from "./linkedin-own/ids";
@@ -28,14 +29,18 @@ export { LinkedInResponseError };
 const LINKEDIN_SEARCH_MIN_REQUEST_SPACING_MS = 2_000;
 const LINKEDIN_RATE_LIMIT_RETRY_MS = 15_000;
 const LINKEDIN_RATE_LIMIT_RETRIES = 1;
+// Every other customer's sends stand behind a request that waits.
+const LINKEDIN_LONGEST_RETRY_WAIT_MS = 60_000;
 const LINKEDIN_TRANSIENT_READ_RETRY_MS = 5_000;
 const RECENT_INBOUND_MAX_PAGES = 20;
 // Free LinkedIn accounts reject notes over ~200 chars (the send fails with
 // errors/too_many_characters). Paid accounts allow 300; 200 is safe for both.
 const LINKEDIN_CONNECTION_NOTE_LIMIT = 200;
 const LINKEDIN_MESSAGE_LIMIT = 8000;
-let nextLinkedInSearchAt = 0;
-let linkedInSearchThrottle = Promise.resolve();
+// Spaced per LinkedIn account. One spacing for the whole server made every
+// workspace's searches wait for each other, and runs ended with nobody scored.
+const nextLinkedInSearchAt = new Map<string, number>();
+const linkedInSearchThrottle = new Map<string, Promise<void>>();
 
 // Every /users/{id} retrieval registers as a profile view on the customer's
 // LinkedIn account. Unbounded views trip LinkedIn's "high volume of profile
@@ -50,7 +55,7 @@ const PROFILE_VIEW_MIN_SPACING_MS = 2_000;
 // At most this many chats get a profile lookup per inbox load, and only when
 // the chat itself carries no usable attendee name.
 const INBOX_ENRICHMENT_LIMIT = 5;
-let nextProfileViewAt = 0;
+const nextProfileViewAt = new Map<string, number>();
 
 function takeProfileViewBudget(accountId: string) {
   return consumeProfileViewBudget(accountId, PROFILE_VIEW_DAILY_LIMIT);
@@ -64,9 +69,10 @@ function isInvalidRecipientError(error: unknown) {
   return error instanceof LinkedInResponseError && error.errorType === "errors/invalid_recipient";
 }
 
-function waitForProfileViewSlot() {
-  const waitMs = nextProfileViewAt - Date.now();
-  nextProfileViewAt = Math.max(Date.now(), nextProfileViewAt) + PROFILE_VIEW_MIN_SPACING_MS;
+function waitForProfileViewSlot(accountId: string) {
+  const slotAt = Math.max(Date.now(), nextProfileViewAt.get(accountId) || 0);
+  nextProfileViewAt.set(accountId, slotAt + PROFILE_VIEW_MIN_SPACING_MS);
+  const waitMs = slotAt - Date.now();
   return waitMs > 0 ? wait(waitMs) : Promise.resolve();
 }
 
@@ -74,17 +80,17 @@ function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function throttleLinkedInSearch() {
-  const previous = linkedInSearchThrottle;
+async function throttleLinkedInSearch(accountId: string) {
+  const previous = linkedInSearchThrottle.get(accountId);
   let release = () => {};
-  linkedInSearchThrottle = new Promise<void>((resolve) => {
+  linkedInSearchThrottle.set(accountId, new Promise<void>((resolve) => {
     release = resolve;
-  });
+  }));
 
   await previous;
-  const waitMs = Math.max(0, nextLinkedInSearchAt - Date.now());
+  const waitMs = Math.max(0, (nextLinkedInSearchAt.get(accountId) || 0) - Date.now());
   if (waitMs > 0) await wait(waitMs);
-  nextLinkedInSearchAt = Date.now() + LINKEDIN_SEARCH_MIN_REQUEST_SPACING_MS;
+  nextLinkedInSearchAt.set(accountId, Date.now() + LINKEDIN_SEARCH_MIN_REQUEST_SPACING_MS);
   release();
 }
 
@@ -396,7 +402,13 @@ async function requestOwn<T>(
     } catch (error) {
       if (!(error instanceof LinkedInResponseError)) throw error;
       const delayMs = retryDelayForError(error, options);
-      if (delayMs === null || attempt === LINKEDIN_RATE_LIMIT_RETRIES) throw error;
+      if (
+        delayMs === null ||
+        delayMs > LINKEDIN_LONGEST_RETRY_WAIT_MS ||
+        attempt === LINKEDIN_RATE_LIMIT_RETRIES
+      ) {
+        throw error;
+      }
       await wait(delayMs);
     }
   }
@@ -642,6 +654,10 @@ function profileLocation(profile: LinkedInProfile) {
   );
 }
 
+const WRITTEN_EMPLOYER = /(?:\bat\b|@)\s*([^|]+)/i;
+const SIDE_ROLE =
+  /\b(?:mentor|advis[eo]r|board|investor|angel|member(?! of technical)|ex|former|formerly|previously)\b/i;
+
 function profileCompany(profile: LinkedInProfile) {
   const record = asRecord(profile);
   const direct =
@@ -649,6 +665,25 @@ function profileCompany(profile: LinkedInProfile) {
     pickString(record, ["company_name", "companyName", "current_company", "currentCompany"]);
   if (direct) return direct;
 
+  const { entries, current } = profileJobs(profile);
+  // Current jobs come newest first. A mentor seat or side project started last
+  // year is not the employer the person names in their headline.
+  const employers = current.flatMap((job) => jobCompany(job) || []);
+  // "Head of Sales at Acme | Pavilion member" works at Acme, and so does
+  // "Mentor at Techstars · Founder at Acme". But "Financial Advisor at Edward
+  // Jones | Dad of 3" names the employer only where the side role seems to be.
+  const headline = profile.headline || "";
+  const mainRole = headline.split(/[|·•,;]/).filter((part) => !SIDE_ROLE.test(part)).join(" | ");
+  const employerIn = (text: string) => {
+    const written = text.match(WRITTEN_EMPLOYER)?.[1] || "";
+    return employers.find((company) => couldBeSameCompany(company, written)) ||
+      employers.find((company) => companyWords(text).includes(companyWords(company)));
+  };
+  const named = employerIn(mainRole) || (WRITTEN_EMPLOYER.test(mainRole) ? undefined : employerIn(headline));
+  return named || [...employers, ...entries.map(jobCompany)].find(Boolean) || "";
+}
+
+function profileJobs(profile: LinkedInProfile) {
   const experience = [profile.work_experience, profile.experience].find(Array.isArray) || [];
   const entries = experience.map(asRecord).filter((entry): entry is RecordLike => Boolean(entry));
   const current = entries.filter((entry) =>
@@ -657,15 +692,24 @@ function profileCompany(profile: LinkedInProfile) {
     entry.isCurrent === true ||
     !pickString(entry, ["end", "end_date", "endDate", "ends_at", "endsAt"]),
   );
+  return { entries, current };
+}
 
-  for (const entry of [...current, ...entries]) {
-    const company =
-      pickString(entry, ["company", "company_name", "companyName", "organization", "employer"]) ||
-      pickNestedString(entry, ["company", "organization", "employer"], ["name", "title"]);
-    if (company) return company;
-  }
+function jobCompany(entry: RecordLike) {
+  return (
+    pickString(entry, ["company", "company_name", "companyName", "organization", "employer"]) ||
+    pickNestedString(entry, ["company", "organization", "employer"], ["name", "title"])
+  );
+}
 
-  return "";
+// A company's name as whole words without its legal form, to find it in text.
+function companyWords(value: string) {
+  const words = value
+    .toLowerCase()
+    .replace(/\b(?:inc|llc|ltd|limited|gmbh|corp|corporation|co)\b/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+  return ` ${words} `;
 }
 
 function profileSection(
@@ -760,11 +804,13 @@ export function normalizeLinkedInProfileContext(
     : undefined;
 }
 
+export const NAMELESS_PROFILE = "LinkedIn profile";
+
 function normalizeLinkedInProfile(profile: LinkedInProfile) {
   const name =
     profile.name ||
     [profile.first_name, profile.last_name].filter(Boolean).join(" ") ||
-    "LinkedIn profile";
+    NAMELESS_PROFILE;
 
   return {
     providerProfileId: looksLikeLinkedInProviderId(profile.provider_id)
@@ -1094,15 +1140,73 @@ const searchLimitReachedAt = new Map<string, number>();
 const searchLimitNoticedAt = new Map<string, number>();
 const SEARCH_LIMIT_NOTICE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+export function linkedInSearchLimitReached(accountId: string, sinceMs: number) {
+  return (searchLimitReachedAt.get(accountId) || 0) >= sinceMs;
+}
+
 // True once a day per account while its searches keep hitting the limit:
 // the caller tells the owner, and later runs that day stay quiet.
 export function takeLinkedInSearchLimitNotice(accountId: string, sinceMs: number) {
-  const reachedAt = searchLimitReachedAt.get(accountId) || 0;
-  if (reachedAt < sinceMs) return false;
+  if (!linkedInSearchLimitReached(accountId, sinceMs)) return false;
   if (Date.now() - (searchLimitNoticedAt.get(accountId) || 0) < SEARCH_LIMIT_NOTICE_INTERVAL_MS) return false;
   searchLimitNoticedAt.set(accountId, Date.now());
   return true;
 }
+
+// LinkedIn pauses search on an account after heavy search traffic and does not
+// say for how long. Every search then answers with nobody, and more searching
+// can only prolong it, so that account's searches stop and one is tried again
+// after an hour. Kept per kind of search: a pause was seen on people search,
+// and nothing shows it covers the others.
+const SEARCH_PAUSE_RETRY_MS = 60 * 60 * 1000;
+const searchPausedUntil = new Map<string, number>();
+const searchPauseNoticedAt = new Map<string, number>();
+
+function searchPauseKey(accountId: string, category: LinkedInSearchCategory) {
+  return `${accountId} ${category}`;
+}
+
+// When people search on this account is worth trying again, or 0 if it is not
+// paused.
+export function linkedInPeopleSearchPausedUntil(accountId: string) {
+  const until = searchPausedUntil.get(searchPauseKey(accountId, "people")) || 0;
+  return until > Date.now() ? until : 0;
+}
+
+// True once a day per account while its people search is paused, so the owner
+// is told and later runs that day stay quiet.
+export function takeLinkedInSearchPauseNotice(accountId: string) {
+  if (!linkedInPeopleSearchPausedUntil(accountId)) return false;
+  if (Date.now() - (searchPauseNoticedAt.get(accountId) || 0) < SEARCH_LIMIT_NOTICE_INTERVAL_MS) return false;
+  searchPauseNoticedAt.set(accountId, Date.now());
+  return true;
+}
+
+// What a search tells besides the people it returns.
+export type LinkedInSearchOutcome = {
+  // People LinkedIn showed, the ones the caller already knows included.
+  shown: number;
+  // Every result has been read, so this search has nobody new for now.
+  ended: boolean;
+};
+
+// How far each of an agent's searches has been read: the page to go on from, or
+// no page once every result was read. A search always lists people in much the
+// same order, so starting at the top each run read the same known people again
+// and never reached the rest. The caller keeps this between runs.
+export type LinkedInSearchProgress = Record<string, {
+  next?: string;
+  until: number;
+  // Since when the search looks read to the end, but not surely.
+  doubtedAt?: number;
+}>;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// LinkedIn reorders results over time, so an old position is dropped.
+const SEARCH_POSITION_DAYS = 30;
+const SEARCH_ENDED_DAYS = 7;
+// An account LinkedIn holds back shows about this many people per search.
+const HELD_BACK_RESULTS = 3;
 
 async function searchLinkedIn<T>(input: {
   accountId: string;
@@ -1121,56 +1225,155 @@ async function searchLinkedIn<T>(input: {
   // Bounds how deep a mostly-rejected result set can page; never binds for
   // callers without `take` (their limits fit in the first pages anyway).
   maxPages?: number;
-}) {
-  if (!isLinkedInConfiguredFor(input.accountId)) return [];
+  // Goes on from where the same search stopped last time. Everyone accepted is
+  // returned then, also past `limit`: the next run does not see them again.
+  progress?: LinkedInSearchProgress;
+  // Start over right after the last page instead of resting for a week.
+  startOver?: boolean;
+}): Promise<{ items: T[] } & LinkedInSearchOutcome> {
+  if (!isLinkedInConfiguredFor(input.accountId)) return { items: [], shown: 0, ended: false };
+
+  const progressKey = [
+    input.accountId,
+    input.category,
+    input.keywords,
+    input.locationIds,
+    input.companyIds,
+    input.headcount && [input.headcount.min, input.headcount.max],
+  ].flat().filter(Boolean).join("|");
+  const saved = input.progress?.[progressKey];
+  const resumed = saved && saved.until > Date.now() ? saved : undefined;
+  if (resumed && !resumed.next) return { items: [], shown: 0, ended: true };
 
   const maxPages = input.maxPages ?? 8;
   const items: T[] = [];
   const seenCursors = new Set<string>();
-  let cursor: string | undefined;
+  const pauseKey = searchPauseKey(input.accountId, input.category);
+  let cursor = resumed?.next;
+  let shown = 0;
+  // Only an answer LinkedIn did not cut short says where the results end.
+  let ended = false;
+  let doubtful = false;
+  let heldBack = false;
 
   // The search path reads limit from the query string and pages with a cursor; a
   // single un-paginated request only ever returns the first page.
   for (let page = 0; page < maxPages && items.length < input.limit; page += 1) {
-    await throttleLinkedInSearch();
-    const result = await request<LinkedInListResponse<T>>(
-      withQuery("/api/v1/linkedin/search", {
-        account_id: input.accountId,
-        // With a take filter most of a page may be rejected, so always request
-        // full pages; without one, only fetch what is still missing.
-        limit: input.take ? 50 : Math.min(input.limit - items.length, 50),
-      }),
-      {
-        method: "POST",
-        body: JSON.stringify({
-          api: "classic",
-          category: input.category,
-          type: input.category,
-          keywords: input.keywords,
-          url: input.url,
-          ...(input.locationIds?.length ? { location: input.locationIds } : {}),
-          ...(input.companyIds?.length ? { company: input.companyIds } : {}),
-          ...(input.headcount ? { headcount: [input.headcount] } : {}),
-          cursor,
+    if ((searchPausedUntil.get(pauseKey) || 0) > Date.now()) {
+      heldBack = true;
+      break;
+    }
+    await throttleLinkedInSearch(input.accountId);
+    let result: LinkedInListResponse<T>;
+    try {
+      result = await request<LinkedInListResponse<T>>(
+        withQuery("/api/v1/linkedin/search", {
+          account_id: input.accountId,
+          // With a take filter most of a page may be rejected, so always request
+          // full pages; without one, only fetch what is still missing.
+          limit: input.take ? 50 : Math.min(input.limit - items.length, 50),
         }),
-      },
-      { retryTransientReadErrors: true },
-    );
+        {
+          method: "POST",
+          body: JSON.stringify({
+            api: "classic",
+            category: input.category,
+            type: input.category,
+            keywords: input.keywords,
+            url: input.url,
+            ...(input.locationIds?.length ? { location: input.locationIds } : {}),
+            ...(input.companyIds?.length ? { company: input.companyIds } : {}),
+            ...(input.headcount ? { headcount: [input.headcount] } : {}),
+            cursor,
+          }),
+        },
+        { retryTransientReadErrors: true },
+      );
+    } catch (error) {
+      // What the earlier pages gave is still good, and the next search meets
+      // the same error on its first page.
+      if (!shown) throw error;
+      break;
+    }
 
-    if ((result as { search_limit_reached?: boolean }).search_limit_reached) {
+    const flags = result as {
+      search_limit_reached?: boolean; search_paused?: boolean; search_cut_short?: boolean; search_page_empty?: boolean;
+    };
+    if (flags.search_limit_reached) {
       searchLimitReachedAt.set(input.accountId, Date.now());
+      heldBack = true;
+    }
+    if (flags.search_paused) {
+      searchPausedUntil.set(pauseKey, Date.now() + SEARCH_PAUSE_RETRY_MS);
+      heldBack = true;
+      console.warn(`[linkedin] LinkedIn paused ${input.category} search on ${input.accountId} for unusual search traffic; trying again in an hour.`);
     }
     const pageItems = getListItems<T>(result);
-    if (!pageItems.length) break;
+    shown += pageItems.length;
     items.push(...(input.take ? pageItems.filter(input.take) : pageItems));
 
     const nextCursor = getListCursor(result);
-    if (!nextCursor || seenCursors.has(nextCursor)) break;
+    if (flags.search_page_empty) {
+      cursor = nextCursor;
+      ended = doubtful = !heldBack;
+      break;
+    }
+    if (!nextCursor || seenCursors.has(nextCursor)) {
+      ended = !heldBack;
+      doubtful = shown <= HELD_BACK_RESULTS;
+      break;
+    }
     seenCursors.add(nextCursor);
     cursor = nextCursor;
+    if (flags.search_cut_short) break;
   }
 
-  return items.slice(0, input.limit);
+  if (input.progress) {
+    // An empty page, or a last page with a handful of people, is also what
+    // LinkedIn answers on a bad day. It is the end if it is still so a day later.
+    const doubtedAt = doubtful ? resumed?.doubtedAt ?? Date.now() : undefined;
+    const isSure = !doubtedAt || Date.now() - doubtedAt > DAY_MS;
+    if (cursor && (!ended || (!isSure && !input.startOver))) {
+      input.progress[progressKey] = {
+        next: cursor, until: Date.now() + SEARCH_POSITION_DAYS * DAY_MS, ...(doubtedAt ? { doubtedAt } : {}),
+      };
+    } else if (ended && input.startOver) {
+      delete input.progress[progressKey];
+    } else if (ended && (shown || resumed)) {
+      input.progress[progressKey] = { until: Date.now() + (isSure ? SEARCH_ENDED_DAYS : 1) * DAY_MS };
+    }
+  }
+
+  // An empty first page means LinkedIn found nobody, not that all was read.
+  return { items: input.progress ? items : items.slice(0, input.limit), shown, ended: ended && Boolean(shown || resumed) };
+}
+
+// Tries a search on each account in turn until one has somebody new. LinkedIn
+// shows each account other people, so one that was read to the end, or that
+// LinkedIn holds back, is no reason to stop. One that still shows people has
+// answered, even if the workspace knows them all: its next pages come first.
+// An account that fails (signed out, rate limited) must not stop the others;
+// its error only counts when no account answered.
+async function searchOnAccounts<T>(
+  accountIds: string[],
+  input: Omit<Parameters<typeof searchLinkedIn<T>>[0], "accountId">,
+): Promise<{ items: T[] } & LinkedInSearchOutcome> {
+  let failure: unknown;
+  let answered = false;
+  const outcome: LinkedInSearchOutcome = { shown: 0, ended: false };
+  for (const accountId of accountIds) {
+    try {
+      const result = await searchLinkedIn<T>({ ...input, accountId });
+      if (result.items.length || (result.shown > HELD_BACK_RESULTS && !result.ended)) return result;
+      answered = true;
+      outcome.shown = Math.max(outcome.shown, result.shown);
+      outcome.ended ||= result.ended;
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (failure && !answered) throw failure;
+  return { items: [], ...outcome };
 }
 
 // Whether calls for this account, chat or message id can be served: only ids
@@ -1215,7 +1418,7 @@ function limitText(value: string | undefined, maxLength: number) {
   return text.length > maxLength ? text.slice(0, maxLength).trim() : text;
 }
 
-function linkedInIdentifier(value: string) {
+export function linkedInIdentifier(value: string) {
   if (!value.includes("/")) return value;
 
   try {
@@ -1248,7 +1451,12 @@ export async function deleteLinkedInAccount(accountId: string) {
 // name via the parameter search; ids are LinkedIn-global, so cache by
 // name across accounts. Failed lookups are not cached so a transient error
 // doesn't permanently disable location targeting for that name.
-const locationIdCache = new Map<string, string | null>();
+const locationIdCache = new Map<string, string>();
+// Names an account got no place for, and when to ask again. One that LinkedIn is
+// holding back gets an empty answer for every place, and remembering that until
+// the next restart left the searches for "Germany" worldwide.
+const locationMissUntil = new Map<string, number>();
+const LOCATION_MISS_MS = 60 * 60 * 1000;
 const companyEvidenceCache = new Map<string, LinkedInCompanyEvidence>();
 
 async function resolveLinkedInLocationIds(accountId: string, locations: string[]) {
@@ -1258,7 +1466,8 @@ async function resolveLinkedInLocationIds(accountId: string, locations: string[]
     const key = location.trim().toLowerCase();
     if (!key) continue;
 
-    if (!locationIdCache.has(key)) {
+    const missKey = `${accountId} ${key}`;
+    if (!locationIdCache.has(key) && (locationMissUntil.get(missKey) || 0) <= Date.now()) {
       try {
         const result = await request<LinkedInListResponse<{ id?: string; title?: string }>>(
           withQuery("/api/v1/linkedin/search/parameters", {
@@ -1272,7 +1481,9 @@ async function resolveLinkedInLocationIds(accountId: string, locations: string[]
         // Prefer the exact-title match ("Australia" over "New South Wales,
         // Australia"), falling back to LinkedIn's top suggestion.
         const exact = items.find((item) => (item.title || "").trim().toLowerCase() === key);
-        locationIdCache.set(key, (exact || items[0])?.id || null);
+        const id = (exact || items[0])?.id;
+        if (id) locationIdCache.set(key, id);
+        else locationMissUntil.set(missKey, Date.now() + LOCATION_MISS_MS);
       } catch (error) {
         console.error(`[linkedin] failed to resolve location "${location}":`, error);
         continue;
@@ -1321,6 +1532,10 @@ export async function searchLinkedInProfiles(input: {
   // already judged but did not save (rejected leads), which it can recognise
   // only one profile at a time, not as a list of keys.
   skipProfile?: (profile: Partial<Lead>) => boolean;
+  progress?: LinkedInSearchProgress;
+  // Filled in, so the caller can tell a search that found nobody from one that
+  // found only people it knows.
+  outcome?: LinkedInSearchOutcome;
 }) {
   // A connected LinkedIn account can remain healthy for messaging while its
   // Classic people search returns HTTP 200 with an empty result set. Search
@@ -1389,27 +1604,27 @@ export async function searchLinkedInProfiles(input: {
     if (profiles.size >= input.limit) break;
     if (!keywords) continue;
 
-    let items: LinkedInProfile[] = [];
-    for (const accountId of searchAccountIds) {
-      items = await searchLinkedIn<LinkedInProfile>({
-        accountId,
-        category: "people",
-        keywords,
-        limit: perQueryLimit,
-        locationIds,
-        take: takeFresh,
-        // Up to 250 scanned results per query when known profiles clog the top.
-        maxPages: takeFresh ? 5 : undefined,
-      });
-      if (items.length) break;
+    const result = await searchOnAccounts<LinkedInProfile>(searchAccountIds, {
+      category: "people",
+      keywords,
+      limit: perQueryLimit,
+      locationIds,
+      take: takeFresh,
+      // Up to 250 scanned results per query when known profiles clog the top.
+      maxPages: takeFresh ? 5 : undefined,
+      progress: input.progress,
+    });
+    if (input.outcome) {
+      input.outcome.shown += result.shown;
+      input.outcome.ended ||= result.ended;
     }
 
-    for (const item of items) {
+    for (const item of result.items) {
       const profile = normalizeLinkedInProfile(item);
       const key = profile.providerProfileId || profile.linkedInUrl || profile.name;
       if (!key || profiles.has(key)) continue;
       profiles.set(key, profile);
-      if (profiles.size >= input.limit) break;
+      if (!input.progress && profiles.size >= input.limit) break;
     }
   }
 
@@ -1426,6 +1641,7 @@ export async function searchLinkedInProfilesAtCompanies(input: {
   agent: Agent;
   excludeKeys?: Set<string>;
   skipProfile?: (profile: Partial<Lead>) => boolean;
+  progress?: LinkedInSearchProgress;
 }) {
   const workspaceAccounts = await listLinkedInAccounts(input.agent.workspaceId);
   const searchAccountIds = Array.from(
@@ -1442,21 +1658,21 @@ export async function searchLinkedInProfilesAtCompanies(input: {
 
   const companies = new Map<string, LinkedInCompany>();
   for (const industry of input.industries.slice(0, 5)) {
-    for (const accountId of searchAccountIds) {
-      const items = await searchLinkedIn<LinkedInCompany>({
-        accountId,
-        category: "companies",
-        keywords: industry,
-        limit: 20,
-        locationIds,
-        headcount: input.companySize,
-        maxPages: 2,
-      });
-      if (!items.length) continue;
-      for (const company of items) {
-        if (company.id) companies.set(company.id, company);
-      }
-      break;
+    // Every run named the same first twenty companies per industry and soon knew
+    // everyone in them. A short list starts over at once, so its companies are
+    // still searched each run.
+    const { items } = await searchOnAccounts<LinkedInCompany>(searchAccountIds, {
+      category: "companies",
+      keywords: industry,
+      limit: 20,
+      locationIds,
+      headcount: input.companySize,
+      maxPages: 2,
+      progress: input.progress,
+      startOver: true,
+    });
+    for (const company of items) {
+      if (company.id) companies.set(company.id, company);
     }
     if (companies.size >= 40) break;
   }
@@ -1480,20 +1696,15 @@ export async function searchLinkedInProfilesAtCompanies(input: {
   for (const title of input.titles.slice(0, 6)) {
     for (const companyBatch of companyBatches) {
       if (profiles.size >= input.limit) break;
-      let items: LinkedInProfile[] = [];
-      for (const accountId of searchAccountIds) {
-        items = await searchLinkedIn<LinkedInProfile>({
-          accountId,
-          category: "people",
-          keywords: title,
-          limit: Math.min(20, input.limit - profiles.size),
-          locationIds,
-          companyIds: companyBatch,
-          take: takeFresh,
-          maxPages: 2,
-        });
-        if (items.length) break;
-      }
+      const { items } = await searchOnAccounts<LinkedInProfile>(searchAccountIds, {
+        category: "people",
+        keywords: title,
+        limit: Math.min(20, input.limit - profiles.size),
+        locationIds,
+        companyIds: companyBatch,
+        take: takeFresh,
+        maxPages: 2,
+      });
 
       for (const item of items) {
         const profile = normalizeLinkedInProfile(item);
@@ -1539,34 +1750,21 @@ export async function searchLinkedInEmployeesAtCompany(input: {
       companyId = await resolveLinkedInCompanyProviderId({
         accountId,
         identifier: sourceIdentifier,
-      });
+      }).catch(() => "");
       if (companyId) break;
     }
   }
   if (!companyId) {
-    for (const accountId of searchAccountIds) {
-      const companies = await searchLinkedIn<LinkedInCompany>({
-        accountId,
-        category: "companies",
-        keywords: label,
-        limit: 10,
-        maxPages: 1,
-      });
-      if (!companies.length) continue;
-      const normalized = label.toLowerCase().replace(/[-_]+/g, " ");
-      const exact =
-        companies.find(
-          (company) => company.name?.trim().toLowerCase() === normalized,
-        ) ||
-        companies.find((company) =>
-          company.name?.trim().toLowerCase().includes(normalized),
-        ) ||
-        companies[0];
-      if (exact?.id) {
-        companyId = exact.id;
-        break;
-      }
-    }
+    const { items: companies } = await searchOnAccounts<LinkedInCompany>(searchAccountIds, {
+      category: "companies",
+      keywords: label,
+      limit: 10,
+      maxPages: 1,
+    });
+    // Only the company itself. The nearest name is some other company, and the
+    // people commenting on its staff's posts have nothing to do with this one.
+    const wanted = companyNameKey(label);
+    companyId = companies.find((company) => companyNameKey(company.name || "") === wanted)?.id || "";
   }
   if (!companyId) return [];
 
@@ -1593,19 +1791,14 @@ export async function searchLinkedInEmployeesAtCompany(input: {
 
   for (const keywords of queries) {
     if (profiles.size >= input.limit) break;
-    let items: LinkedInProfile[] = [];
-    for (const accountId of searchAccountIds) {
-      items = await searchLinkedIn<LinkedInProfile>({
-        accountId,
-        category: "people",
-        keywords,
-        limit: Math.min(25, input.limit - profiles.size + 5),
-        companyIds: [companyId],
-        take: takeFresh,
-        maxPages: 2,
-      });
-      if (items.length) break;
-    }
+    const { items } = await searchOnAccounts<LinkedInProfile>(searchAccountIds, {
+      category: "people",
+      keywords,
+      limit: Math.min(25, input.limit - profiles.size + 5),
+      companyIds: [companyId],
+      take: takeFresh,
+      maxPages: 2,
+    });
     for (const item of items) {
       const profile = normalizeLinkedInProfile(item);
       const key = profile.providerProfileId || profile.linkedInUrl || profile.name;
@@ -1622,13 +1815,18 @@ export async function searchLinkedInProfilesByUrl(input: {
   accountId: string;
   url: string;
   limit: number;
+  outcome?: LinkedInSearchOutcome;
 }) {
-  const items = await searchLinkedIn<LinkedInProfile>({
+  const { items, ...outcome } = await searchLinkedIn<LinkedInProfile>({
     accountId: input.accountId,
     category: "people",
     url: input.url,
     limit: input.limit,
   });
+  if (input.outcome) Object.assign(input.outcome, outcome);
+  if (!items.length && linkedInPeopleSearchPausedUntil(input.accountId)) {
+    throw new Error("LinkedIn has paused search on this account for now. Try again in an hour.");
+  }
 
   return items.map(normalizeLinkedInProfile);
 }
@@ -1699,12 +1897,13 @@ export async function searchLinkedInPosts(input: {
   keywords: string;
   limit: number;
 }) {
-  return searchLinkedIn<LinkedInPost>({
+  const { items } = await searchLinkedIn<LinkedInPost>({
     accountId: input.accountId,
     category: "posts",
     keywords: input.keywords,
     limit: input.limit,
   });
+  return items;
 }
 
 // Company posts require LinkedIn's internal numeric id (e.g. "99440945"),
@@ -1737,10 +1936,9 @@ async function resolveLinkedInCompanyProviderId(input: {
       return id;
     }
   } catch (error) {
-    console.error(
-      `[linkedin] resolve company id for "${raw}":`,
-      error instanceof Error ? error.message : error,
-    );
+    // Only a missing page says something about the link. A signed-out or limited
+    // account is the caller's problem to report.
+    if (!(error instanceof LinkedInResponseError && error.status === 404)) throw error;
   }
   return "";
 }
@@ -1759,8 +1957,7 @@ export async function listLinkedInPostsForProfile(input: {
       accountId: input.accountId,
       identifier,
     });
-    // Vanity slugs always 422 without the numeric id; skip rather than fail the run.
-    if (!companyId) return [];
+    if (!companyId) throw new LinkedInResponseError(404, "LinkedIn did not open this company page. Check the link.");
     identifier = companyId;
   }
 
@@ -1802,6 +1999,8 @@ export async function listLinkedInPostComments(input: {
       account_id: input.accountId,
       limit: input.limit,
     }),
+    undefined,
+    { retryTransientReadErrors: true },
   );
 
   return getListItems(result).slice(0, input.limit).map((comment) => ({
@@ -1830,6 +2029,8 @@ export async function listLinkedInPostReactions(input: {
       account_id: input.accountId,
       limit: input.limit,
     }),
+    undefined,
+    { retryTransientReadErrors: true },
   );
 
   return getListItems(result).slice(0, input.limit).map((reaction) => ({
@@ -1851,6 +2052,13 @@ export async function isFirstDegreeConnection(input: {
   // a handful per account and still use the in-process spacing below.
   ignoreViewBudget?: boolean;
 }) {
+  const recipient = await viewRecipient(input);
+  return recipient && !("error" in recipient) ? recipient.connected : null;
+}
+
+// Who somebody is and whether they are a connection already, from one view.
+// null when it was not read, because the day's views are used up.
+export async function viewRecipient(input: ProfileViewInput) {
   if (!isLinkedInConfiguredFor(input.accountId)) return null;
 
   // Accepts a provider id or public identifier; reduce a profile URL to its
@@ -1859,7 +2067,7 @@ export async function isFirstDegreeConnection(input: {
 
   // Over budget reads as "unknown" - callers already defer and retry later.
   if (!input.ignoreViewBudget && !(await takeProfileViewBudget(input.accountId))) return null;
-  await waitForProfileViewSlot();
+  await waitForProfileViewSlot(input.accountId);
 
   try {
     const profile = await request<
@@ -1869,13 +2077,13 @@ export async function isFirstDegreeConnection(input: {
         account_id: input.accountId,
       }),
     );
-    return firstDegreeFromLinkedInProfile(profile);
-  } catch {
-    return null;
+    return { connected: firstDegreeFromLinkedInProfile(profile), person: normalizeLinkedInProfile(profile) };
+  } catch (error) {
+    return { error };
   }
 }
 
-export async function retrieveLinkedInProfile(input: {
+type ProfileViewInput = {
   accountId: string;
   identifier: string;
   // Send-time recipient resolution must not lose to the daily discovery cap:
@@ -1883,22 +2091,40 @@ export async function retrieveLinkedInProfile(input: {
   // lead without a stored member id failed for the rest of the day. Sends are
   // already capped by the daily invite/message quotas, so views stay bounded.
   ignoreViewBudget?: boolean;
-}) {
+};
+
+export async function retrieveLinkedInProfile(input: ProfileViewInput) {
+  const profile = await viewLinkedInProfile(input);
+  return profile && normalizeLinkedInProfile(profile);
+}
+
+// The profile with every job the person holds now. A headline is often a
+// slogan, and the profile's one company is only the first of several.
+export async function retrieveLinkedInProfileAndJobs(input: ProfileViewInput) {
+  const profile = await viewLinkedInProfile(input);
+  return profile && {
+    profile: normalizeLinkedInProfile(profile),
+    currentJobs: profileJobs(profile).current.map((entry) => ({
+      title: pickString(entry, ["position", "title"]) || "",
+      company: jobCompany(entry) || "",
+    })),
+  };
+}
+
+async function viewLinkedInProfile(input: ProfileViewInput) {
   if (!isLinkedInConfiguredFor(input.accountId)) return null;
 
   // Enrichment callers all tolerate null and keep their base data.
   if (!input.ignoreViewBudget && !(await takeProfileViewBudget(input.accountId))) return null;
-  await waitForProfileViewSlot();
+  await waitForProfileViewSlot(input.accountId);
 
   const identifier = linkedInIdentifier(input.identifier);
-  const profile = await request<LinkedInProfile>(
+  return request<LinkedInProfile>(
     withQuery(`/api/v1/users/${encodeURIComponent(identifier)}`, {
       account_id: input.accountId,
       linkedin_sections: "*",
     }),
   );
-
-  return normalizeLinkedInProfile(profile);
 }
 
 export type LinkedInAvatarRetrieveResult =
@@ -2188,13 +2414,17 @@ export async function listRecentInboundMessages(input: {
   accountId: string;
   sinceMs: number;
   limit?: number;
+  // Reads the one page that starts here, as an earlier read named it.
+  cursor?: string;
+  // Told where the older messages start when there are more than one read covers.
+  onCutOff?: (cursor: string) => void;
 }) {
   const messages: LinkedInMessage[] = [];
   const pageLimit = input.limit || 100;
-  let cursor: string | undefined;
-  let truncated = false;
+  const maxPages = input.cursor ? 1 : RECENT_INBOUND_MAX_PAGES;
+  let cursor = input.cursor;
 
-  for (let page = 0; page < RECENT_INBOUND_MAX_PAGES; page += 1) {
+  for (let page = 0; page < maxPages; page += 1) {
     const result = await listLinkedInAccountMessagesPage(input.accountId, pageLimit, cursor, input.sinceMs);
     if (!result) return null;
     messages.push(...result.messages);
@@ -2208,19 +2438,13 @@ export async function listRecentInboundMessages(input: {
       .map((message) => Date.parse(messageTimestamp(message)))
       .filter((timestamp) => Number.isFinite(timestamp));
     if (timestamps.length && Math.min(...timestamps) <= input.sinceMs) break;
-    if (page === RECENT_INBOUND_MAX_PAGES - 1 && isOwnLinkedInId(input.accountId) && result.cursor) {
+    if (page === maxPages - 1 && isOwnLinkedInId(input.accountId) && result.cursor) {
       // Keep what we have. Returning null used to discard the whole window and
       // leave a busy inbox stuck with no replies imported.
-      truncated = true;
+      input.onCutOff?.(result.cursor);
       break;
     }
     cursor = result.cursor;
-  }
-
-  if (truncated) {
-    console.warn(
-      `[linkedin] reply sync truncated after ${RECENT_INBOUND_MAX_PAGES} pages for ${input.accountId}; processing the newest messages and retrying the rest next cycle`,
-    );
   }
 
   const seenIds = new Set<string>();
@@ -2575,22 +2799,18 @@ export function looksLikeLinkedInProviderId(id: string | undefined): id is strin
   return /^(?:ACo|ACw|AE)/i.test(id) || /^urn:li:person:/i.test(id);
 }
 
-// errors/cannot_resend_yet is the same error type whether the
-// recipient already has a pending/withdrawn invite or the account hit its
-// weekly cap. The account's sent-invitations list is ground truth for the
-// pending-recipient case. Returns true/false, or null when it can't be
-// determined (not configured, missing id, list too long, request failure).
 // Every provider id and public identifier in the account's sent-invitations
-// list, lowercased. One paginated listing costs a few API requests and zero
-// profile views, so the acceptance sweep can compare hundreds of pending
+// list, lowercased, with LinkedIn's sent time. One paginated listing costs a
+// few API requests and zero profile views, so the acceptance sweep can compare hundreds of pending
 // enrollments against it in a single pass. Returns null when the list could
 // not be fetched completely (provider error, or more pages than the cap) -
 // callers must treat that as "unknown", never as "nothing pending".
 function addInvitationIdentityKeys(
-  ids: Set<string>,
+  ids: Map<string, string | undefined>,
   item: {
     invited_user_id?: string;
     invited_user_public_id?: string;
+    parsed_datetime?: string;
     user?: {
       id?: string;
       provider_id?: string;
@@ -2606,14 +2826,14 @@ function addInvitationIdentityKeys(
     publicIdentifier: item.invited_user_public_id || nested?.public_identifier,
     linkedInUrl: nested?.profile_url,
   })) {
-    ids.add(key);
+    ids.set(key, item.parsed_datetime);
   }
 }
 
 export async function listSentInvitationProviderIds(accountId: string) {
   if (!isLinkedInConfiguredFor(accountId)) return null;
 
-  const ids = new Set<string>();
+  const ids = new Map<string, string | undefined>();
   let cursor: string | undefined;
 
   try {
@@ -2624,6 +2844,7 @@ export async function listSentInvitationProviderIds(accountId: string) {
         LinkedInListResponse<{
           invited_user_id?: string;
           invited_user_public_id?: string;
+          parsed_datetime?: string;
           user?: {
             id?: string;
             provider_id?: string;
@@ -2641,6 +2862,7 @@ export async function listSentInvitationProviderIds(accountId: string) {
       const items = getListItems<{
         invited_user_id?: string;
         invited_user_public_id?: string;
+        parsed_datetime?: string;
         user?: {
           id?: string;
           provider_id?: string;
@@ -2756,20 +2978,45 @@ export async function listRecentRelations(accountId: string) {
   }
 }
 
-export async function hasPendingSentInvitation(input: {
+// This person's pending invitation with LinkedIn's sent time. False = none is
+// pending, null = LinkedIn's list could not be read.
+export async function findPendingSentInvitation(input: {
   accountId: string;
   providerProfileId?: string;
   linkedInUrl?: string;
-}) {
+  // The account's list, when the caller has read it already.
+  sentInvitations?: Awaited<ReturnType<typeof listSentInvitationProviderIds>>;
+}): Promise<{ sentAt?: string } | false | null> {
   const keys = profileSearchKeys({
     providerProfileId: input.providerProfileId,
     linkedInUrl: input.linkedInUrl,
   });
   if (!keys.length) return null;
 
-  const ids = await listSentInvitationProviderIds(input.accountId);
+  const ids = input.sentInvitations ?? (await listSentInvitationProviderIds(input.accountId));
   if (!ids) return null;
-  return keys.some((key) => ids.has(key.toLowerCase()));
+  const key = keys.map((item) => item.toLowerCase()).find((item) => ids.has(item));
+  if (!key) return false;
+  const sentMs = Date.parse(ids.get(key) || "");
+  return Number.isFinite(sentMs) ? { sentAt: new Date(sentMs).toISOString() } : {};
+}
+
+// Reading a profile sends nothing. Without this a read that timed out looked
+// like a send whose answer was lost.
+async function resolveRecipientId(input: { accountId: string; linkedInUrl: string }) {
+  try {
+    const profile = await retrieveLinkedInProfile({
+      accountId: input.accountId,
+      identifier: linkedInIdentifier(input.linkedInUrl),
+      ignoreViewBudget: true,
+    });
+    return profile?.providerProfileId;
+  } catch (error) {
+    if (error instanceof LinkedInResponseError) throw error;
+    throw new LinkedInRecipientUnresolved(
+      `Could not read the recipient's profile. ${error instanceof Error ? error.message : ""}`.trim(),
+    );
+  }
 }
 
 export async function sendConnectionRequest(input: {
@@ -2777,6 +3024,7 @@ export async function sendConnectionRequest(input: {
   providerProfileId?: string;
   linkedInUrl: string;
   note?: string;
+  beforeSend?: () => Promise<void>;
 }) {
   requireLinkedInConfiguredFor(input.accountId);
   let providerProfileId = input.providerProfileId;
@@ -2784,12 +3032,7 @@ export async function sendConnectionRequest(input: {
 
   // Resolve (or re-resolve) when missing or clearly not a member provider id.
   if ((!looksLikeLinkedInProviderId(providerProfileId) || !providerProfileId) && input.linkedInUrl) {
-    const profile = await retrieveLinkedInProfile({
-      accountId: input.accountId,
-      identifier: linkedInIdentifier(input.linkedInUrl),
-      ignoreViewBudget: true,
-    });
-    if (profile?.providerProfileId) providerProfileId = profile.providerProfileId;
+    providerProfileId = (await resolveRecipientId(input)) || providerProfileId;
   }
 
   if (!looksLikeLinkedInProviderId(providerProfileId)) {
@@ -2804,21 +3047,19 @@ export async function sendConnectionRequest(input: {
         provider_id: resolvedProviderId,
         message,
       }),
-    });
+    }, { beforeSend: input.beforeSend });
     return { ...result, providerProfileId: resolvedProviderId };
   };
 
   try {
     return await invite(providerProfileId);
   } catch (error) {
-    if (!input.linkedInUrl) throw error;
+    // As in sendLinkedInMessage: only retry an explicit rejection, since a
+    // timeout may already have sent the invite. After a 429 the account must
+    // stop asking, and every other customer's sends wait behind this one.
+    if (!(error instanceof LinkedInResponseError) || error.status === 429 || !input.linkedInUrl) throw error;
 
-    const profile = await retrieveLinkedInProfile({
-      accountId: input.accountId,
-      identifier: linkedInIdentifier(input.linkedInUrl),
-      ignoreViewBudget: true,
-    });
-    const resolvedProviderId = profile?.providerProfileId;
+    const resolvedProviderId = await resolveRecipientId(input).catch(() => undefined);
     if (!looksLikeLinkedInProviderId(resolvedProviderId) || resolvedProviderId === providerProfileId) {
       throw error;
     }
@@ -2849,12 +3090,7 @@ export async function sendLinkedInMessage(input: {
   // the recipient the same way sendConnectionRequest does.
   let providerProfileId = input.providerProfileId;
   if (!looksLikeLinkedInProviderId(providerProfileId) && input.linkedInUrl) {
-    const profile = await retrieveLinkedInProfile({
-      accountId: input.accountId,
-      identifier: linkedInIdentifier(input.linkedInUrl),
-      ignoreViewBudget: true,
-    });
-    if (profile?.providerProfileId) providerProfileId = profile.providerProfileId;
+    providerProfileId = (await resolveRecipientId(input)) || providerProfileId;
   }
 
   if (!looksLikeLinkedInProviderId(providerProfileId)) {
@@ -2888,7 +3124,7 @@ export async function sendLinkedInMessage(input: {
     // another LinkedIn session may still be rejected by this campaign's
     // account, so refresh by the public URL before giving up. Only retry an
     // explicit provider rejection; a timeout may already have sent the message.
-    if (!(error instanceof LinkedInResponseError) || !input.linkedInUrl) throw error;
+    if (!(error instanceof LinkedInResponseError) || error.status === 429 || !input.linkedInUrl) throw error;
 
     let profile: Partial<Lead> | null = null;
     try {

@@ -16,6 +16,7 @@ import {
   abVariantFor,
 } from "./outreach-rules";
 import {
+  findWorkspace,
   isSourcedByLeadsOnlyAgent,
   listAgents,
   listAgentLeads,
@@ -29,6 +30,7 @@ import {
   getCampaign,
   getCampaignEnrollment,
   updateEnrollment,
+  type OutreachConversationFacts,
 } from "./data";
 import {
   enrollmentIsTerminalForSequence,
@@ -40,6 +42,8 @@ import {
   STAGE_MESSAGED,
   STAGE_REPLIED,
 } from "@/lib/outreach-stage";
+import { LOST_SEND_TEXT } from "@/lib/run-now-result";
+import type { Campaign, CampaignEnrollment, Lead } from "./types";
 
 export type ScheduledAction = {
   id: string;
@@ -62,6 +66,9 @@ export type ScheduledAction = {
   // `at` is meaningless then: the automation parks the enrollment on the
   // give-up date and the acceptance webhook is what actually wakes it.
   awaitingConnection: boolean;
+  // True while the agent is paused or outreach is off. `at` is meaningless then
+  // too. Only one lead's own panel has such rows.
+  held?: boolean;
   timeline: ActionTimelineItem[];
   lead?: {
     id: string;
@@ -76,6 +83,59 @@ export type ScheduledAction = {
 
 type ActionFilters = { campaignId?: string; agentId?: string; leadId?: string };
 
+// With AI follow-up off in Settings, the sequence ends where AI would write a
+// message after the first one (runEnrollment does the same).
+function untilAiFollowUp(campaign: Campaign, enrollment: CampaignEnrollment, lead: Lead) {
+  const first = campaign.steps.findIndex((step) => step.type === "message");
+  const end = campaign.steps.findIndex(
+    (step, index) =>
+      step.type === "message" &&
+      index > first &&
+      index >= enrollment.currentStepIndex &&
+      !writtenSequenceMessage(step, lead, enrollment.messageEdits, abVariantFor(enrollment.id)),
+  );
+  return end === -1 ? campaign : { ...campaign, steps: campaign.steps.slice(0, end) };
+}
+
+function heldText(outreachOff?: boolean) {
+  return outreachOff
+    ? "Outreach is off in Settings. It continues when you turn it on."
+    : "The agent is paused. Outreach continues when you resume it.";
+}
+
+async function readSettings(workspaceId: string) {
+  return (await findWorkspace(workspaceId))?.settings;
+}
+
+// The answer to the last send never came, so the scheduler asks LinkedIn before
+// it sends again. A claim this old without an error is a server that stopped in
+// the middle of the send.
+function answerWasLost({ pendingAction, lastError }: CampaignEnrollment) {
+  return (
+    lastError?.startsWith("Unconfirmed provider send") ||
+    (pendingAction && Date.now() - Date.parse(pendingAction.startedAt) > 15 * 60_000)
+  );
+}
+
+// The error the next try is about. A step that failed is tried again within a day,
+// so a row due later than that has had an ordinary place in the queue since.
+function openError({ lastError, nextActionAt, updatedAt }: CampaignEnrollment) {
+  const triedAgain = Date.parse(nextActionAt) - Date.parse(updatedAt) <= 24 * 60 * 60_000;
+  return triedAgain ? lastError : undefined;
+}
+
+// How many steps went out or were passed. A Stop or a reply that lands while a
+// step is on its way leaves the row at that step, and so did the last AI message
+// of a sequence until December 2026.
+function stepsBehind(campaign: Campaign, enrollment: CampaignEnrollment, facts?: OutreachConversationFacts) {
+  const index = Math.min(enrollment.currentStepIndex, campaign.steps.length);
+  const type = campaign.steps[index]?.type;
+  const messages = campaign.steps.slice(0, index + 1).filter((step) => step.type === "message").length;
+  const sentMessages = facts?.sequenceOutboundAts.filter((at) => at >= enrollment.createdAt).length ?? 0;
+  const wentOut = type === "connect" ? enrollment.connectionSentAt : type === "message" && sentMessages >= messages;
+  return wentOut ? index + 1 : index;
+}
+
 export async function listScheduledActions(workspaceId: string, filters: ActionFilters = {}) {
   return (await loadScheduledActionData(workspaceId, filters)).actions;
 }
@@ -85,6 +145,7 @@ export async function listScheduledActions(workspaceId: string, filters: ActionF
 export async function loadScheduledActionData(
   workspaceId: string,
   filters: ActionFilters = {},
+  settingsRead = readSettings(workspaceId),
 ) {
   // One lead (the /leads panel) reads only its own docs, all in parallel. The
   // workspace-wide path reads every enrolled lead and took 14-60s on big
@@ -96,7 +157,7 @@ export async function loadScheduledActionData(
   const agentLeads = !leadId && filters.agentId
     ? listAgentLeads(workspaceId, filters.agentId)
     : undefined;
-  const [campaigns, enrollments, agents, groups, scopedLeads, leadFacts] = await Promise.all([
+  const [campaigns, enrollments, agents, groups, scopedLeads, leadFacts, settings] = await Promise.all([
     listCampaigns(workspaceId),
     leadId
       ? listLeadEnrollments(workspaceId, leadId)
@@ -107,6 +168,7 @@ export async function loadScheduledActionData(
     listGroups(workspaceId),
     leadId ? getLeadsByIds(workspaceId, [leadId]) : agentLeads,
     leadId ? getOutreachConversationFactsByLeadIds(workspaceId, [leadId]) : undefined,
+    settingsRead,
   ]);
   // Only enrolled leads can produce an action, and there are at most as many of
   // them as there are enrollments. Scanning the whole leads collection here used
@@ -139,9 +201,17 @@ export async function loadScheduledActionData(
   const outreach = enrollments.flatMap((enrollment): ScheduledAction[] => {
     if (enrollmentIsTerminalForSequence(enrollment.status)) return [];
     if (filters.campaignId && enrollment.campaignId !== filters.campaignId) return [];
-    const campaign = campaignsById.get(enrollment.campaignId);
+    const saved = campaignsById.get(enrollment.campaignId);
     const lead = leadsById.get(enrollment.leadId);
-    if (!campaign || campaign.status !== "active" || !lead) return [];
+    if (!saved || saved.status !== "active" || !lead) return [];
+    // Outreach that is off, or an agent that is paused, sends nothing at the
+    // time its rows carry. The panel of one lead still needs the row: the owner
+    // stops the person or rewrites a message there.
+    const agent = lead.sourceAgentId ? agentsById.get(lead.sourceAgentId) : undefined;
+    const held = settings?.outreachPaused === true || agent?.status === "paused";
+    if (held && !leadId) return [];
+    const campaign =
+      settings?.aiFollowUpEnabled === false ? untilAiFollowUp(saved, enrollment, lead) : saved;
     // A stored reply must hide the next canned step even if the enrollment
     // has not been armed yet. Showing that step is how /leads stayed stale.
     if (lead.outreachStatus === "replied" && enrollment.status !== "reply_received") return [];
@@ -151,15 +221,17 @@ export async function loadScheduledActionData(
     if (isSourcedByLeadsOnlyAgent(lead, agents)) return [];
     const facts = conversationFacts.get(lead.id);
     const isReply = enrollment.status === "reply_received";
-    const stepIndex = findNextScheduledStepIndex(campaign.steps, enrollment.currentStepIndex);
+    const stepIndex = findNextScheduledStepIndex(
+      campaign.steps,
+      isReply ? stepsBehind(campaign, enrollment, facts) : enrollment.currentStepIndex,
+    );
     const step = stepIndex === -1 ? undefined : campaign.steps[stepIndex];
     if (!isReply && (!step || step.type === "wait")) return [];
-    const agent = lead.sourceAgentId ? agentsById.get(lead.sourceAgentId) : undefined;
     const group = groupsById.get(campaign.groupId);
     const isConnection = !isReply && step?.type === "connect";
     const connectionAccepted = canSendCampaignMessage(enrollment, lead);
     const awaitingConnection = !isReply && !isConnection && !connectionAccepted;
-    const canRunNow = !enrollment.pendingAction;
+    const canRunNow = !enrollment.pendingAction && !held;
     const template =
       step?.type === "connect"
         ? step.noteTemplate
@@ -205,6 +277,17 @@ export async function loadScheduledActionData(
         : upcomingMessage || "AI-personalized message will be generated at send time.";
     const editStepId =
       !isReply && step?.type === "message" && !enrollment.pendingAction ? step.id : undefined;
+    const timeline = buildActionTimeline({
+      steps: campaign.steps,
+      stepIndex: stepIndex === -1 ? campaign.steps.length : stepIndex,
+      scheduledAt: enrollment.nextActionAt,
+      connectionSentAt: enrollment.connectionSentAt,
+      sentMessageAts: facts?.sequenceOutboundAts,
+      connectionAccepted,
+      sequenceStopped: isReply,
+      repliedAt: facts?.lastInboundAt,
+      messages: messagePreviews,
+    });
 
     return [{
       id: enrollment.id,
@@ -221,7 +304,10 @@ export async function loadScheduledActionData(
       isReply,
       ...(editStepId ? { editableMessage: { stepId: editStepId, body: upcomingMessage || "" } } : {}),
       awaitingConnection,
-      blockedReason: enrollment.pendingAction
+      ...(held ? { held } : {}),
+      blockedReason: held
+        ? heldText(settings?.outreachPaused)
+        : answerWasLost(enrollment) ? LOST_SEND_TEXT : enrollment.pendingAction
         ? "This action is already being processed."
         : awaitingConnection
           ? "The connection must be accepted before this message can be sent."
@@ -229,20 +315,12 @@ export async function loadScheduledActionData(
             ? "LinkedIn turned down several recent connection requests from this account, so Omentir paused invites to protect it. Sending resumes at the scheduled time."
           : hasInviteResendBlockedError(enrollment.lastError)
             ? "LinkedIn says this person was invited recently. Omentir will wait through LinkedIn's cooldown before trying again."
-            : enrollment.lastError
+            : openError(enrollment)
               ? `The last attempt failed and will retry at the scheduled time: ${enrollment.lastError}`
               : undefined,
-      timeline: buildActionTimeline({
-        steps: campaign.steps,
-        stepIndex: stepIndex === -1 ? campaign.steps.length : stepIndex,
-        scheduledAt: enrollment.nextActionAt,
-        connectionSentAt: enrollment.connectionSentAt,
-        sentMessageAts: facts?.sequenceOutboundAts,
-        connectionAccepted,
-        sequenceStopped: isReply,
-        repliedAt: facts?.lastInboundAt,
-        messages: messagePreviews,
-      }),
+      timeline: held
+        ? timeline.map((item) => item.status === "completed" ? item : { ...item, at: undefined, estimated: undefined })
+        : timeline,
       campaign: campaign.name,
       agent: agent?.name,
       group: group?.name,
@@ -314,15 +392,18 @@ export type LeadOutreachSummary = {
 export async function getLeadOutreachSummary(
   workspaceId: string,
   leadId: string,
+  settingsRead = readSettings(workspaceId),
 ): Promise<LeadOutreachSummary | null> {
-  const [[lead], enrollments, campaigns, agents, conversationFacts] = await Promise.all([
+  const [[lead], enrollments, campaigns, agents, conversationFacts, settings] = await Promise.all([
     getLeadsByIds(workspaceId, [leadId]),
     listLeadEnrollments(workspaceId, leadId),
     listCampaigns(workspaceId),
     listAgents(workspaceId),
     getOutreachConversationFactsByLeadIds(workspaceId, [leadId]),
+    settingsRead,
   ]);
   if (!lead) return null;
+  const outreachOff = settings?.outreachPaused === true;
   const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
   const enrollment = enrollments
     .filter((item) => campaignsById.has(item.campaignId))
@@ -333,7 +414,7 @@ export async function getLeadOutreachSummary(
   // Both stored statuses get written back down, so the steps that provably went
   // out set the floor: a sent invite is contact, a sent message is messaged.
   const doneSteps = campaign && enrollment
-    ? campaign.steps.slice(0, Math.min(enrollment.currentStepIndex, campaign.steps.length))
+    ? campaign.steps.slice(0, stepsBehind(campaign, enrollment, facts))
     : [];
   const stage = Math.max(
     combinedOutreachStage(undefined, lead.outreachStatus),
@@ -346,7 +427,10 @@ export async function getLeadOutreachSummary(
   const paused = Boolean(
     enrollment &&
       !enrollmentIsTerminalForSequence(enrollment.status) &&
-      (campaign?.status !== "active" || enrollment.pausedDeferredAt),
+      (outreachOff ||
+        campaign?.status !== "active" ||
+        enrollment.pausedDeferredAt ||
+        agents.some((agent) => agent.id === lead.sourceAgentId && agent.status === "paused")),
   );
   const replied = stage >= STAGE_REPLIED;
 
@@ -368,9 +452,7 @@ export async function getLeadOutreachSummary(
         detail: stage === 0 ? "Not in an outreach sequence yet." : "Nothing is scheduled for this person.",
       };
     }
-    if (paused) {
-      return { detail: "The agent is paused. Outreach continues when you resume it." };
-    }
+    if (paused) return { detail: heldText(outreachOff) };
     if (enrollment.status === "error") {
       return { detail: enrollment.lastError || "The last attempt failed." };
     }
@@ -385,9 +467,10 @@ export async function getLeadOutreachSummary(
 
   if (!enrollment || !campaign) return { ...summary, stage, timeline: [] };
 
+  const pausedNote = outreachOff ? "Waits for outreach to be turned on" : "Waits for the agent to resume";
   const timeline = buildActionTimeline({
     steps: campaign.steps,
-    stepIndex: Math.min(enrollment.currentStepIndex, campaign.steps.length),
+    stepIndex: doneSteps.length,
     scheduledAt: enrollment.nextActionAt,
     connectionSentAt: enrollment.connectionSentAt,
     sentMessageAts: facts?.sequenceOutboundAts,
@@ -402,7 +485,7 @@ export async function getLeadOutreachSummary(
           status: paused ? ("upcoming" as const) : ("cancelled" as const),
           at: undefined,
           estimated: undefined,
-          note: paused ? "Waits for the agent to resume" : "Not sent",
+          note: paused ? pausedNote : "Not sent",
         },
   );
 
@@ -412,9 +495,18 @@ export async function getLeadOutreachSummary(
 // Everything the /leads panel needs for one lead: its queued actions, and the
 // status summary it falls back to when nothing is queued.
 export async function getLeadOutreach(workspaceId: string, leadId: string) {
-  const [actions, summary] = await Promise.all([
-    listScheduledActions(workspaceId, { leadId }),
-    getLeadOutreachSummary(workspaceId, leadId),
+  // The open panel asks every few seconds: one workspace read serves both.
+  const settings = readSettings(workspaceId);
+  const [{ actions }, summary] = await Promise.all([
+    loadScheduledActionData(workspaceId, { leadId }, settings),
+    getLeadOutreachSummary(workspaceId, leadId, settings),
   ]);
-  return { actions, summary };
+  const [next] = actions;
+  if (!summary || !next) return { actions, summary };
+  // The summary is worded for a lead with nothing queued. The API returns it next
+  // to the queue, where it said that the sequence had ended.
+  return {
+    actions,
+    summary: { ...summary, detail: next.blockedReason || "The next step is scheduled.", timeline: next.timeline },
+  };
 }

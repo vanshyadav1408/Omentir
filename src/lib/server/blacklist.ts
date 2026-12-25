@@ -80,7 +80,9 @@ export async function getExclusionKeys(workspaceId: string): Promise<ExclusionKe
 // Countries blocked in Settings, for lead discovery. A failed read returns
 // none, so the lead is still found: the enroll and send gates read the list
 // again, do not tolerate a failed read, and keep outreach away from it.
-export async function getBlockedCountryKeys(workspaceId: string): Promise<Pick<ExclusionKeys, "countries">> {
+export async function getBlockedCountryKeys(
+  workspaceId: string,
+): Promise<Pick<ExclusionKeys, "countries"> & Partial<ExclusionKeys>> {
   try {
     return await getExclusionKeys(workspaceId);
   } catch (error) {
@@ -90,14 +92,17 @@ export async function getBlockedCountryKeys(workspaceId: string): Promise<Pick<E
 }
 
 // null means the blacklist could not be read: callers defer, never send.
+// The same for somebody whose public link is not known yet (linkUnknown) in a
+// workspace that blocks people: a blocked one cannot be told from the others.
 export type ExclusionCheck = (
   lead: Pick<Lead, "workspaceId" | "linkedInUrl" | "company" | "location">,
+  linkUnknown?: boolean,
 ) => Promise<boolean | null>;
 
 // One blacklist read per workspace per automation tick.
 export function newExclusionCheck(): ExclusionCheck {
   const cache = new Map<string, Promise<ExclusionKeys | null>>();
-  return async (lead) => {
+  return async (lead, linkUnknown) => {
     let keys = cache.get(lead.workspaceId);
     if (!keys) {
       keys = getExclusionKeys(lead.workspaceId).catch((error) => {
@@ -107,6 +112,7 @@ export function newExclusionCheck(): ExclusionCheck {
       cache.set(lead.workspaceId, keys);
     }
     const resolved = await keys;
-    return resolved ? isLeadExcluded(lead, resolved) : null;
+    if (!resolved) return null;
+    return isLeadExcluded(lead, resolved) || (linkUnknown && resolved.profiles.size ? null : false);
   };
 }

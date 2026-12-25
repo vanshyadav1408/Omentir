@@ -53,31 +53,23 @@ describe("campaignStepsFromActions", () => {
   });
 });
 
-describe("buildCampaignSteps manual outreach", () => {
-  function manualForm(messages: Record<string, string>) {
-    const formData = new FormData();
-    formData.set("manualDefaultOutreach", "on");
-    for (const [name, value] of Object.entries(messages)) formData.set(name, value);
-    return formData;
+test("a step without an id does not take the id of one that kept its own", () => {
+  // An assistant drops the first message and adds one at the end. By place the
+  // new one was "follow-2" as well, and people due for the kept one skipped it.
+  const ids = (actions: unknown) => campaignStepsFromActions(actions)!.filter(({ type }) => type !== "wait").map(({ id }) => id);
+  expect(ids([{ id: "connect-0", kind: "connect" }, { id: "follow-2", kind: "follow" }, { kind: "follow" }]))
+    .toEqual(["connect-0", "follow-2", "follow-2-new"]);
+  expect(new Set(ids([{ id: "a", kind: "message" }, { id: "a", kind: "follow" }, { id: "a", kind: "follow" }])).size).toBe(3);
+});
+
+test("a manual launch without readable steps is refused instead of sending something else", () => {
+  // What the form sends is covered in agents/new/manual-sequence.test.ts.
+  for (const value of [undefined, "", "[]", "[{}]", "not json"]) {
+    const form = new FormData();
+    form.set("manualDefaultOutreach", "on");
+    if (value !== undefined) form.set("manualSequence", value);
+    expect(() => buildCampaignSteps(form, 60)).toThrow("Check your outreach steps.");
   }
-
-  test("drops unwritten trailing messages because an empty template is AI-drafted, and manual users must never get AI text they did not write", () => {
-    const steps = buildCampaignSteps(manualForm({ firstMessage: "Hi {{firstName}}" }), 60);
-    const messages = steps.filter((step) => step.type === "message");
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ messageTemplate: "Hi {{firstName}}" });
-    expect(steps.at(-1)?.type).toBe("message");
-  });
-
-  test("keeps the full seven-step layout when all three messages are written so edits line up with in-flight enrollments", () => {
-    const steps = buildCampaignSteps(
-      manualForm({ firstMessage: "One", secondMessage: "Two", thirdMessage: "Three" }),
-      60,
-    );
-    expect(steps.map((step) => step.type)).toEqual([
-      "connect", "wait", "message", "wait", "message", "wait", "message",
-    ]);
-  });
 });
 
 describe("buildCampaignSteps AI outreach", () => {

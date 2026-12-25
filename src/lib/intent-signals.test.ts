@@ -16,6 +16,7 @@ import {
   linkedInPostAuthor,
   linkedInProfileUrl,
   signalAge,
+  signalDay,
   type SignalSearchResult,
 } from "./intent-signals";
 
@@ -104,6 +105,28 @@ describe("the day's web searches", () => {
   test("funding still searches when the agent names no industry", () => {
     const [search] = buildSignalSearches({ ...audience, industries: [], triggers: ["funding"], daySlot: 3 });
     expect(search.query).toBe("B2B company raises funding round, United States");
+  });
+
+  test("every place, industry and role is asked about, in every combination", () => {
+    // Only the first three places were ever searched, and lists of the same
+    // length moved together, so an industry met the same places for ever.
+    const places = ["Canada", "Germany", "France", "Spain"];
+    const industries = ["SaaS", "Fintech", "Retail", "Health"];
+    const roles = ["Sales Rep", "Account Manager"];
+    const seen = new Set<string>();
+    for (let daySlot = 20_000; daySlot < 20_000 + 32; daySlot += 1) {
+      const input = { ...audience, industries, locations: places, hiringRoles: roles, daySlot };
+      const [funding, hiring] = buildSignalSearches({ ...input, triggers: ["funding", "hiring"] });
+      for (const industry of industries) {
+        for (const place of places) {
+          if (funding.query.includes(industry) && funding.query.includes(place)) seen.add(`funding ${industry} ${place}`);
+          if (hiring.query.includes(industry) && hiring.query.includes(place)) seen.add(`hiring ${hiring.subject} ${industry} ${place}`);
+        }
+      }
+      expect(places.filter((place) => funding.query.includes(place))).toHaveLength(3);
+    }
+    expect([...seen].filter((key) => key.startsWith("funding"))).toHaveLength(16);
+    expect([...seen].filter((key) => key.startsWith("hiring"))).toHaveLength(32);
   });
 
   test("competitor engagement is read from LinkedIn, not searched on the web", () => {
@@ -227,9 +250,42 @@ describe("events built from what the model read", () => {
         quote: "I have stepped into the role of Head of Sales at ListAid!",
         url: "https://www.linkedin.com/posts/alan_some-words-activity-7538-abcd",
         observedAt: "2026-12-15T00:00:00.000Z",
-        person: { name: "Alan O", title: "Retail Partnerships Lead at ListAid", linkedInUrl: "https://www.linkedin.com/in/alan/" },
+        // The new job, not the headline: many people announce a job before they
+        // change their profile, and by the old headline they were never found.
+        person: {
+          name: "Alan O", title: "Head of Sales", company: "ListAid", linkedInUrl: "https://www.linkedin.com/in/alan/",
+          headline: "Retail Partnerships Lead at ListAid",
+        },
       },
     ]);
+  });
+
+  test("a headline still about the old job is not offered as the new one", () => {
+    const [event] = buildSignalEvents(
+      { trigger: "new_job", subject: "Head of Sales" },
+      [post("alan", "**Alan O**: Account Executive at Oldco.", "I have joined ListAid as Head of Sales!")],
+      [{ index: 0, role: "Head of Sales", company: "ListAid" }],
+    );
+    expect(event.person).toMatchObject({ title: "Head of Sales", company: "ListAid" });
+    expect(event.person).not.toHaveProperty("headline");
+
+    // The same rank at the old company does not say what the new job is.
+    const [rank] = buildSignalEvents(
+      { trigger: "new_job", subject: "Head of Sales" },
+      [post("alan", "**Alan O**: VP Sales at Oldco.", "I have joined ListAid as VP this week!")],
+      [{ index: 0, role: "VP", company: "ListAid" }],
+    );
+    expect(rank.person).toMatchObject({ title: "VP", company: "ListAid" });
+    expect(rank.person).not.toHaveProperty("headline");
+  });
+
+  test("a new job post that names no job falls back to the headline", () => {
+    const [event] = buildSignalEvents(
+      { trigger: "new_job", subject: "Head of Sales" },
+      [post("alan", "**Alan O**: Head of Sales at ListAid.", "Some personal news: I have joined a great team!")],
+      [{ index: 0 }],
+    );
+    expect(event.person).toEqual({ name: "Alan O", title: "Head of Sales at ListAid", linkedInUrl: "https://www.linkedin.com/in/alan/" });
   });
 
   test("a company page's post is never turned into a person, even when the model keeps it", () => {
@@ -274,6 +330,18 @@ describe("which companies are followed up today", () => {
     expect(new Set([...names(0), ...names(1)]).size).toBe(COMPANIES_PER_SEARCH * 2);
   });
 
+  test("a search that is asked every second day still gets through its companies", () => {
+    // Moved by the day, eight companies and two industries gave the same four
+    // companies every time.
+    const eight = events.slice(0, 8);
+    const followed = [0, 2, 4].flatMap((daySlot) => {
+      const [search] = buildSignalSearches({ ...audience, triggers: ["funding"], daySlot });
+      expect(search.subject).toBe("B2B SaaS");
+      return companyEventsForDay(eight, search.round).map((event) => event.company?.name);
+    });
+    expect(new Set(followed).size).toBe(8);
+  });
+
   test("events about people are not company follow-ups", () => {
     const person = { ...events[0], company: undefined, person: { name: "A", title: "B", linkedInUrl: "https://www.linkedin.com/in/a/" } };
     expect(companyEventsForDay([person], 0)).toEqual([]);
@@ -287,7 +355,19 @@ describe("company names", () => {
     expect(couldBeSameCompany("WRITER", "Writer")).toBe(true);
   });
 
+  test("accents, a leading The and a longer trade name do not make another company", () => {
+    expect(couldBeSameCompany("Societe Generale", "Société Générale")).toBe(true);
+    expect(couldBeSameCompany("Browser Company", "The Browser Company")).toBe(true);
+    expect(couldBeSameCompany("JP Morgan", "JPMorgan Chase & Co.")).toBe(true);
+    expect(couldBeSameCompany("Acme™", "Acme")).toBe(true);
+    expect(couldBeSameCompany("腾讯", "腾讯科技")).toBe(false);
+    expect(couldBeSameCompany("腾讯", "腾讯 (Tencent)")).toBe(true);
+  });
+
   test("a different company that only shares part of the name is not", () => {
+    // Someone at Metabase does not work at Meta.
+    expect(couldBeSameCompany("Meta", "Metabase")).toBe(false);
+    expect(couldBeSameCompany("Ramp", "Rampart Security")).toBe(false);
     expect(couldBeSameCompany("Meadowport", "Meadow AI")).toBe(false);
     expect(couldBeSameCompany("Copley", "")).toBe(false);
   });
@@ -322,6 +402,19 @@ describe("the intent signal handed to the message writer", () => {
     expect(signalAge("2026-09-23T12:00:00.000Z", now)).toBe("about 3 months ago");
     expect(signalAge(undefined, now)).toBe("");
     expect(signalAge("not a date", now)).toBe("");
+  });
+
+  test("a signal dated by day keeps that day in every time zone", () => {
+    // Shown in the workspace's zone, a round announced on Dec 16 read "Dec 15"
+    // to every customer in the Americas.
+    for (const observedAt of ["2026-12-16T00:00:00.000Z", "2026-12-16"]) {
+      expect(signalDay(observedAt, "America/New_York")).toBe("Dec 16");
+      expect(signalDay(observedAt, "Asia/Kolkata")).toBe("Dec 16");
+    }
+    // A post has a time of day, so it follows the workspace like all other times.
+    expect(signalDay("2026-12-16T02:00:00.000Z", "America/New_York")).toBe("Dec 15");
+    expect(signalDay(undefined, "America/New_York")).toBe("");
+    expect(signalDay("not a date", "America/New_York")).toBe("");
   });
 
   test("a company signal gives the writer what happened and when", () => {

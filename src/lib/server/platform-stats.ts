@@ -13,7 +13,7 @@ import {
   type WhopPaymentLike,
   type WorkspaceLike,
 } from "@/lib/platform-stats";
-import { claimSystemTask } from "./data";
+import { claimSystemTask, releaseSystemTask } from "./data";
 import { getDb } from "./firebase";
 import { getWhopClient } from "./whop";
 
@@ -160,8 +160,14 @@ export async function sendPlatformStatsSnapshot(mode: { dryRun: boolean }) {
   // Yesterday is final now; each day is claimed once so it is sent once.
   const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   if (await claimSystemTask(`platform-daily-${yesterday}`, 400 * 24 * 60 * 60 * 1000)) {
-    const [row] = await collectDailyHistory(yesterday, yesterday);
-    if (row) await capturePostHogEvent({ ...platformDailyCapture(row), timeoutMs: 10000 });
+    try {
+      const [row] = await collectDailyHistory(yesterday, yesterday);
+      if (row) await capturePostHogEvent({ ...platformDailyCapture(row), timeoutMs: 10000 });
+    } catch (error) {
+      // Kept, the claim would lose that day for good. The next report tries again.
+      await releaseSystemTask(`platform-daily-${yesterday}`);
+      throw error;
+    }
   }
   return true;
 }

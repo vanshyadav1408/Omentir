@@ -1,8 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { recordOutreach } from "./outreach-events";
-import type { MessagePreference } from "./backfeed";
-import { messagePreferenceForStep } from "./backfeed-messages";
+import { backfeedForMessage } from "./backfeed-messages";
 
 // Shared handling for provider events about a lead: an accepted connection
 // request and an inbound reply. Both are found by the tick's provider sync
@@ -45,6 +44,8 @@ import {
   enrollmentBlocksAiReply,
   isHotReply,
   isMeetingBooked,
+  leadIsDoneWithAi,
+  OWNER_MESSAGED_OUTREACH_ERROR,
   shouldArmAiReply,
   shouldStopForReply,
 } from "./reply-automation-policy";
@@ -64,12 +65,16 @@ import {
   listLinkedInPostsForProfile,
   retrieveLinkedInProfile,
 } from "./linkedin";
+import { recentLinkedInActivityFromPosts } from "../linkedin-activity";
 import { pickLeadForProviderIdentity } from "../linkedin-identity";
+import { enrollmentProgressStage, leadStage, STAGE_ACCEPTED, STAGE_MESSAGED } from "../outreach-stage";
 import type {
   Campaign,
   CampaignEnrollment,
+  Conversation,
   Lead,
   LinkedInAccount,
+  MessageStyles,
 } from "./types";
 
 export async function refreshLeadProfileForDrafting(
@@ -112,6 +117,9 @@ export async function refreshLeadProfileForDrafting(
         return createdAt ? `${createdAt.slice(0, 10)} | ${text}` : text;
       })
       .filter(Boolean);
+    const activity = recentLinkedInActivityFromPosts(
+      posts.map((post) => ({ createdAt: getLinkedInPostCreatedAtRaw(post) })),
+    );
     const existingContext = profile?.profileContext || lead.profileContext;
     const company = profile?.company || lead.company;
     const companyEvidence = company && !existingContext?.experience?.some((item) => item.startsWith(`Current company: ${company};`))
@@ -142,6 +150,9 @@ export async function refreshLeadProfileForDrafting(
         ),
       ),
       ...(profileContext ? { profileContext } : {}),
+      ...(activity && activity.observedAt > (lead.linkedinActivityAt || "")
+        ? { linkedinActivityAt: activity.observedAt, linkedinActivitySource: activity.source }
+        : {}),
     };
 
     if (stage === "note") return enrichedLead;
@@ -155,6 +166,8 @@ export async function refreshLeadProfileForDrafting(
       location: enrichedLead.location,
       summary: enrichedLead.summary,
       profileContext: enrichedLead.profileContext,
+      linkedinActivityAt: enrichedLead.linkedinActivityAt,
+      linkedinActivitySource: enrichedLead.linkedinActivitySource,
     });
     return enrichedLead;
   } catch (error) {
@@ -177,7 +190,7 @@ export async function draftUpcomingMessagePreview(input: {
   fromStepIndex: number;
   messageEdits?: CampaignEnrollment["messageEdits"];
   enrollmentId: string;
-  backfeed?: MessagePreference;
+  styles?: MessageStyles;
   // The note the connection request carried, so message 1 builds on it.
   inviteNote?: string;
 }): Promise<CampaignEnrollment["nextMessageDraft"]> {
@@ -212,7 +225,7 @@ export async function draftUpcomingMessagePreview(input: {
       conversation: conversation?.messages || [],
       campaignGoal: campaign.campaignGoal,
       messageTone: campaign.messageTone,
-      backfeed: input.backfeed,
+      styles: input.styles,
       ...activeWritingRules(campaign, messageStep.writingRules),
       inviteNote: input.inviteNote,
     });
@@ -222,6 +235,7 @@ export async function draftUpcomingMessagePreview(input: {
       rulesReviewed: true,
       body,
       senderAccountId: account.id,
+      ...(input.styles ? { styles: input.styles } : {}),
       ...(campaign.draftRevision ? { draftRevision: campaign.draftRevision } : {}),
       createdAt: new Date().toISOString(),
     };
@@ -286,6 +300,8 @@ async function planFirstAvailableSlot(input: {
 // acceptance and start the configured post-acceptance wait before calling
 // the model - a drafting/provider failure must never lose the primary acceptance
 // signal or shift the user's timer.
+// False = nothing was recorded: the row was stopped, answered or moved on since
+// the caller read it.
 export async function applyConnectionAccepted(input: {
   workspaceId: string;
   lead: Lead;
@@ -294,9 +310,15 @@ export async function applyConnectionAccepted(input: {
   // Account the event arrived on, when known; saves a fetch if it matches the
   // campaign's account.
   account?: LinkedInAccount | null;
-}) {
+}): Promise<boolean> {
   const { workspaceId, lead, enrollment, campaign } = input;
-  if (enrollmentBlocksAiReply(enrollment) || lead.outreachStatus === "stopped") return;
+  if (
+    enrollmentBlocksAiReply(enrollment) ||
+    leadIsDoneWithAi(campaign?.replyHandling, enrollment) ||
+    lead.outreachStatus === "stopped"
+  ) {
+    return false;
+  }
   const currentStep = campaign?.steps[enrollment.currentStepIndex];
   // The wait step's delay is the EARLIEST the first message may go, not the
   // time it goes. Acceptances arrive whenever the lead happens to click, so
@@ -313,13 +335,25 @@ export async function applyConnectionAccepted(input: {
     leadLocation: lead.location,
   });
 
-  await updateEnrollment(workspaceId, enrollment.id, {
-    status: "connected",
-    inviteExpired: undefined,
-    ...(currentStep?.type === "wait"
-      ? { currentStepIndex: enrollment.currentStepIndex + 1, nextActionAt }
-      : { nextActionAt }),
-  });
+  const applied = await updateEnrollment(
+    workspaceId,
+    enrollment.id,
+    {
+      status: "connected",
+      inviteExpired: undefined,
+      ...(currentStep?.type === "wait"
+        ? { currentStepIndex: enrollment.currentStepIndex + 1, nextActionAt }
+        : { nextActionAt }),
+    },
+    (current) =>
+      current.status === enrollment.status &&
+      current.currentStepIndex === enrollment.currentStepIndex &&
+      !enrollmentBlocksAiReply(current),
+  );
+  if (applied === false) return false;
+  // A lead who was messaged or has answered since stays at that stage.
+  await updateLead(workspaceId, lead.id, { outreachStatus: "connected" }, (current) =>
+    current.outreachStatus === "new" || current.outreachStatus === "invited");
 
   await recordOutreach({
     kind: "accepted", workspaceId, leadId: lead.id, lead, enrollment, campaign,
@@ -337,7 +371,7 @@ export async function applyConnectionAccepted(input: {
   });
 
   try {
-    if (!campaign) return;
+    if (!campaign) return true;
     const senderId = enrollmentSenderId(campaign, enrollment);
     const campaignAccount =
       input.account && (!senderId || senderId === input.account.id)
@@ -345,7 +379,7 @@ export async function applyConnectionAccepted(input: {
         : await getLinkedInAccountForWorkspace(workspaceId, senderId, {
             fallbackToDefault: true,
           });
-    if (!campaignAccount) return;
+    if (!campaignAccount) return true;
     const draftFromStepIndex =
       currentStep?.type === "wait"
         ? enrollment.currentStepIndex + 1
@@ -357,18 +391,27 @@ export async function applyConnectionAccepted(input: {
       fromStepIndex: draftFromStepIndex,
       messageEdits: enrollment.messageEdits,
       enrollmentId: enrollment.id,
-      backfeed: await messagePreferenceForStep(
-        backfeedEnabled, campaign, enrollment, findNextScheduledStepIndex(campaign.steps, draftFromStepIndex), campaignAccount.id,
-      ),
+      styles: (await backfeedForMessage({
+        enabled: backfeedEnabled, campaign, enrollment, fromStepIndex: draftFromStepIndex,
+      })).styles,
       inviteNote: enrollment.connectionNote,
     });
 
     if (nextMessageDraft) {
-      await updateEnrollment(workspaceId, enrollment.id, { nextMessageDraft });
+      // Writing takes a while. A lead who answered meanwhile needs no draft of
+      // the sequence's message.
+      await updateEnrollment(
+        workspaceId,
+        enrollment.id,
+        { nextMessageDraft },
+        (current) =>
+          current.status === "connected" && current.currentStepIndex === draftFromStepIndex,
+      );
     }
   } catch (error) {
     console.error(`[inbound] failed to pre-draft accepted lead ${lead.id}:`, error);
   }
+  return true;
 }
 
 function campaignHandsOffOnReply(campaignId: string | undefined, campaigns: Campaign[]) {
@@ -441,7 +484,7 @@ function cached<T>(
   return value;
 }
 
-export async function findLeadForInboundEvent(input: {
+type InboundEvent = {
   workspaceId: string;
   leadId?: string;
   linkedInUrl?: string;
@@ -450,7 +493,9 @@ export async function findLeadForInboundEvent(input: {
   fullName?: string;
   matchPendingAcceptance?: boolean;
   cache?: InboundLeadCache;
-}) {
+};
+
+export async function findLeadForInboundEvent(input: InboundEvent) {
   const ownedIds = await cached(input.cache?.sharing, input.workspaceId, () =>
     listWorkspaceIdsSharingLinkedIn(input.workspaceId),
   );
@@ -458,8 +503,21 @@ export async function findLeadForInboundEvent(input: {
     input.workspaceId,
     ...ownedIds.filter((id) => id !== input.workspaceId),
   ];
+  // The same person can be saved in several of the owner's workspaces. The one
+  // that is in contact with them comes first, or a copy nobody wrote to takes
+  // the reply and the follow-ups go on.
   for (const workspaceId of workspaceIds) {
-    const lead = await findLeadForInboundEventInWorkspace({ ...input, workspaceId });
+    const lead = await findContactedLeadInWorkspace({ ...input, workspaceId });
+    if (lead) return lead;
+  }
+  for (const workspaceId of workspaceIds) {
+    const lead = await findLeadForWorkspace({
+      workspaceId,
+      leadId: input.leadId,
+      linkedInUrl: input.linkedInUrl,
+      providerProfileId: input.providerProfileId,
+      publicIdentifier: input.publicIdentifier,
+    });
     if (lead) return lead;
   }
   return null;
@@ -488,39 +546,30 @@ async function inboundCandidateLeads(workspaceId: string, matchPendingAcceptance
   return candidateIds.size ? getLeadsByIds(workspaceId, [...candidateIds]) : [];
 }
 
-async function findLeadForInboundEventInWorkspace(input: {
-  workspaceId: string;
-  leadId?: string;
-  linkedInUrl?: string;
-  providerProfileId?: string;
-  publicIdentifier?: string;
-  fullName?: string;
-  matchPendingAcceptance?: boolean;
-  cache?: InboundLeadCache;
-}) {
+async function findContactedLeadInWorkspace(input: InboundEvent) {
   const leads = await cached(
     input.cache?.candidates,
     `${input.workspaceId}:${Boolean(input.matchPendingAcceptance)}`,
     () => inboundCandidateLeads(input.workspaceId, Boolean(input.matchPendingAcceptance)),
   );
 
-  if (leads.length) {
-    const matched = pickLeadForProviderIdentity(leads, {
-      providerProfileId: input.providerProfileId,
-      linkedInUrl: input.linkedInUrl,
-      publicIdentifier: input.publicIdentifier,
-      name: input.fullName,
-    });
-    if (matched) return matched;
-  }
-
-  return findLeadForWorkspace({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    linkedInUrl: input.linkedInUrl,
+  return pickLeadForProviderIdentity(leads, {
     providerProfileId: input.providerProfileId,
+    linkedInUrl: input.linkedInUrl,
     publicIdentifier: input.publicIdentifier,
+    name: input.fullName,
   });
+}
+
+// Each of the owner's LinkedIn accounts has its own connections and its own chat
+// with a lead: what happens on one says nothing about the campaign of another.
+function sendsFrom(
+  account: LinkedInAccount | null | undefined,
+  enrollment: CampaignEnrollment,
+  campaign: Campaign | undefined,
+) {
+  const senderId = enrollmentSenderId(campaign || {}, enrollment);
+  return !account || !senderId || senderId === account.id;
 }
 
 // An owner-sent message shows up when an invite note opens a chat. That
@@ -540,11 +589,28 @@ export async function applyAcceptanceIfFirstDegree(input: {
     listLeadEnrollments(input.workspaceId, input.lead.id),
     listCampaigns(input.workspaceId),
   ]);
-  const pending = enrollments.filter(
+  const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
+  const waiting = enrollments.filter(
     (enrollment) =>
-      enrollment.leadId === input.lead.id && enrollmentCanReceiveAcceptance(enrollment),
+      enrollment.leadId === input.lead.id &&
+      enrollmentCanReceiveAcceptance(enrollment) &&
+      sendsFrom(input.account, enrollment, campaignsById.get(enrollment.campaignId)),
   );
-  if (!pending.length) return false;
+  if (!waiting.length) return false;
+
+  // The lead as they are now: the caller loaded them before it worked through
+  // the messages ahead of this one.
+  const lead = await findLeadForWorkspace({
+    workspaceId: input.workspaceId,
+    leadId: input.lead.id,
+  });
+  // A sequence that is over has only news here when they were not connected yet.
+  // Our own last message, read back, must not start it again.
+  const pending = waiting.filter(
+    (enrollment) =>
+      enrollment.status === "connection_sent" || leadStage(lead?.outreachStatus) < STAGE_ACCEPTED,
+  );
+  if (!lead || !pending.length) return false;
 
   const connected = await isFirstDegreeConnection({
     accountId: input.account.accountId,
@@ -553,22 +619,18 @@ export async function applyAcceptanceIfFirstDegree(input: {
   });
   if (connected !== true) return false;
 
-  const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
-  await Promise.all(
+  const applied = await Promise.all(
     pending.map((enrollment) =>
       applyConnectionAccepted({
         workspaceId: input.workspaceId,
-        lead: input.lead,
+        lead,
         enrollment,
         campaign: campaignsById.get(enrollment.campaignId),
         account: input.account,
       }),
     ),
   );
-  if (input.lead.outreachStatus !== "replied" && input.lead.outreachStatus !== "stopped") {
-    await updateLead(input.workspaceId, input.lead.id, { outreachStatus: "connected" });
-  }
-  return true;
+  return applied.includes(true);
 }
 
 function leadEnrollmentsForInbound(
@@ -578,9 +640,44 @@ function leadEnrollmentsForInbound(
   return enrollments.filter(
     (enrollment) =>
       enrollment.leadId === leadId &&
-      LIVE_INBOUND_ENROLLMENT_STATUSES.includes(enrollment.status) &&
+      // An invite whose answer was lost: somebody who writes now has it.
+      (LIVE_INBOUND_ENROLLMENT_STATUSES.includes(enrollment.status) || Boolean(enrollment.pendingAction)) &&
       !enrollmentBlocksAiReply(enrollment),
   );
+}
+
+// How far a campaign got with this lead. A row that ended no longer says so in
+// its status, but its invite and the steps behind it do.
+function campaignProgress(enrollment: CampaignEnrollment, campaign: Campaign | undefined) {
+  const messaged = campaign?.steps
+    .slice(0, enrollment.currentStepIndex)
+    .some((step) => step.type === "message");
+  return Math.max(
+    messaged ? STAGE_MESSAGED : 0,
+    enrollmentProgressStage(enrollment.status, enrollment.connectionSentAt),
+  );
+}
+
+// The stored label when it was given to this message. One that names no message
+// is from before the id was stored, and counts for what the lead had written by
+// then: with the model down, a later no must not pass for the earlier question.
+export function labelOfReply(
+  conversation: Conversation | null | undefined,
+  messageId: string | undefined,
+): ReplyIntentClassification | undefined {
+  if (!conversation?.replyIntent) return undefined;
+  const writtenAt = conversation.messages.find((message) => message.id === messageId)?.createdAt;
+  const isAboutThis = conversation.replyIntentMessageId
+    ? conversation.replyIntentMessageId === messageId
+    : !(Date.parse(writtenAt || "") > Date.parse(conversation.replyIntentAt || ""));
+  if (!isAboutThis) return undefined;
+  return {
+    intent: conversation.replyIntent,
+    confidence: conversation.replyIntentConfidence || 0,
+    reason: conversation.replyIntentReason || "",
+    nextStepHint: conversation.replyIntentNextStepHint || "",
+    ownerRequest: conversation.replyOwnerRequest || "",
+  };
 }
 
 export type InboundMessageResult =
@@ -602,6 +699,9 @@ type InboundPersistInput = {
   campaignIdHint?: string;
   account?: LinkedInAccount | null;
   notifyEmailOverride?: string;
+  // More from this lead follows in the same read. The mail is about the last one:
+  // one is sent every ten minutes, and by then this one is no longer read.
+  wroteMore?: boolean;
 };
 
 
@@ -616,7 +716,7 @@ export type InboundPersistResult =
       body: string;
       senderName: string;
       providerMessageId?: string;
-      trackingMessageId?: string;
+      trackingMessageId: string;
       account?: LinkedInAccount | null;
       campaign?: Campaign;
       campaigns: Campaign[];
@@ -625,6 +725,8 @@ export type InboundPersistResult =
       armedEnrollmentIds: string[];
       notifyEmail?: string;
       alreadyClassified?: ReplyIntentClassification;
+      wroteMore?: boolean;
+      ownerAnswered: boolean;
     };
 
 // Store the reply, flip outreach, arm or stop enrollments, and send the
@@ -662,39 +764,93 @@ export async function persistInboundReply(
     input.providerMessageId &&
       existingMessages.some((message) => message.id === input.providerMessageId),
   );
-  const alreadyClassified =
-    alreadyStored && existingConversation?.replyIntent
-      ? {
-          intent: existingConversation.replyIntent,
-          confidence: existingConversation.replyIntentConfidence || 0,
-          reason: existingConversation.replyIntentReason || "",
-          nextStepHint: existingConversation.replyIntentNextStepHint || "",
-          ownerRequest: existingConversation.replyOwnerRequest || "",
-        }
-      : undefined;
+  // Read again, and the owner has written to the lead by hand since.
+  const storedAt = existingMessages.find((message) => message.id === input.providerMessageId)?.createdAt;
+  const ownerAnswered = enrollments.some(
+    ({ lastError, updatedAt }) =>
+      storedAt !== undefined && updatedAt > storedAt && lastError === OWNER_MESSAGED_OUTREACH_ERROR,
+  );
+  const alreadyClassified = alreadyStored
+    ? labelOfReply(existingConversation, input.providerMessageId)
+    : undefined;
+  // An older reply read again after a newer one got its label: it had its turn.
+  if (
+    alreadyStored &&
+    !alreadyClassified &&
+    existingConversation?.replyIntent &&
+    existingMessages.findLast((message) => message.direction === "inbound")?.id !==
+      input.providerMessageId
+  ) {
+    return { skip: true, duplicate: true };
+  }
 
-  const leadEnrollments = leadEnrollmentsForInbound(enrollments, lead.id);
+  const campaignOf = (enrollment: CampaignEnrollment) =>
+    campaigns.find((item) => item.id === enrollment.campaignId);
+  // One reply gets one answer. A campaign with a send whose result was lost comes
+  // first: only its own turn finds that message, which until then looks like one
+  // the owner typed. Then the campaign the conversation belongs to, then the one
+  // that got furthest.
+  const onThisAccount = (enrollment: CampaignEnrollment) =>
+    Number(sendsFrom(input.account, enrollment, campaignOf(enrollment)));
+  const ofConversation = (enrollment: CampaignEnrollment) =>
+    Number(enrollment.campaignId === existingConversation?.campaignId);
+  const leadEnrollments = leadEnrollmentsForInbound(enrollments, lead.id).sort(
+    (a, b) =>
+      onThisAccount(b) - onThisAccount(a) ||
+      Number(Boolean(b.pendingAction)) - Number(Boolean(a.pendingAction)) ||
+      ofConversation(b) - ofConversation(a) ||
+      campaignProgress(b, campaignOf(b)) - campaignProgress(a, campaignOf(a)) ||
+      Number(b.status === "reply_received") - Number(a.status === "reply_received") ||
+      Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+  );
   const handoffEnrollments = leadEnrollments.filter((enrollment) =>
     campaignHandsOffOnReply(enrollment.campaignId, campaigns),
   );
   const previousIntent = existingConversation?.replyIntent;
   const previousIntentConfidence = existingConversation?.replyIntentConfidence;
-  const aiReplyCandidates = leadEnrollments.filter((enrollment) => {
-    const enrollmentCampaign = campaigns.find((item) => item.id === enrollment.campaignId);
-    return shouldArmAiReply({
-      replyHandling: enrollmentCampaign?.replyHandling,
+  const mayAnswer = (enrollment: CampaignEnrollment) =>
+    shouldArmAiReply({
+      replyHandling: campaignOf(enrollment)?.replyHandling,
       enrollmentStatus: enrollment.status,
       previousIntent,
       previousIntentConfidence,
       lastError: enrollment.lastError,
     });
-  });
-  const stoppedEnrollments = leadEnrollments.filter(
-    (enrollment) => !aiReplyCandidates.some((active) => active.id === enrollment.id),
+  // Reply sync reads a message two or three times. The row this very reply ended
+  // stays ended, but still counts as its answer, so that a mail about it that
+  // failed the first time goes out.
+  const endedByThisReply =
+    alreadyClassified &&
+    leadEnrollments.find((enrollment) => enrollment.endedByReplyId === input.providerMessageId);
+  // A lead who is done with the AI in one campaign gets no answer from another.
+  const doneWithAi = leadEnrollments.some((enrollment) =>
+    leadIsDoneWithAi(campaignOf(enrollment)?.replyHandling, enrollment),
   );
+  // From the LinkedIn account it was written to: what a lead writes to another
+  // one is for the owner. A campaign can name an account that is gone, and sends
+  // from the one that took over.
+  const answersHere = async (enrollment: CampaignEnrollment) =>
+    sendsFrom(input.account, enrollment, campaignOf(enrollment)) ||
+    input.account?.id ===
+      (
+        await getLinkedInAccountForWorkspace(
+          workspaceId,
+          enrollmentSenderId(campaignOf(enrollment) || {}, enrollment),
+          { fallbackToDefault: true },
+        )
+      )?.id;
+  let answering = endedByThisReply || undefined;
+  for (const enrollment of answering || doneWithAi ? [] : leadEnrollments) {
+    // Skipped as a duplicate, or never reached: not this campaign's lead.
+    const isTheirs =
+      enrollment.status !== "stopped" || campaignProgress(enrollment, campaignOf(enrollment)) > 0;
+    if (mayAnswer(enrollment) && isTheirs && (await answersHere(enrollment))) {
+      answering = enrollment;
+      break;
+    }
+  }
 
-  const campaignId =
-    input.campaignIdHint || leadEnrollments[0]?.campaignId || aiReplyCandidates[0]?.campaignId;
+  const campaignId = input.campaignIdHint || (answering || leadEnrollments[0])?.campaignId;
   const campaign = campaigns.find((item) => item.id === campaignId);
 
   const trackingMessageId = input.providerMessageId || randomUUID();
@@ -715,46 +871,64 @@ export async function persistInboundReply(
     providerMessageId: input.providerMessageId,
   });
 
+  // The check for acceptances only looks at unanswered invites, so it never
+  // sees a lead who accepts and answers before it comes round.
+  const answeredInvite = leadEnrollments.find(
+    ({ status, pendingAction }) => status === "connection_sent" || pendingAction?.kind === "connection",
+  );
+  if (inserted && answeredInvite) {
+    await recordOutreach({
+      kind: "accepted", workspaceId, leadId: lead.id, lead, enrollment: answeredInvite,
+      campaign: campaigns.find((item) => item.id === answeredInvite.campaignId),
+      accountId: input.account?.id, providerCreatedAt: input.providerCreatedAt,
+    });
+  }
+
   const conversationAfterInsert = inserted
     ? [...existingMessages, { direction: "inbound" as const }]
     : existingMessages;
   const lastMessage = conversationAfterInsert[conversationAfterInsert.length - 1];
-  const needsReplyArm = Boolean(inserted || lastMessage?.direction === "inbound");
+  // Without its label a stored reply was not worked through to the end, even if
+  // a message of ours went out after it. "replied" says that was the answer.
+  const brokenOff = !alreadyClassified && answering?.status !== "replied";
+  const needsReplyArm = Boolean(inserted || lastMessage?.direction === "inbound" || brokenOff);
+  let armedEnrollmentIds = answering ? [answering.id] : [];
 
   if (needsReplyArm) {
-    if (aiReplyCandidates.length) {
-      const toArm = aiReplyCandidates.filter(
-        (enrollment) => enrollment.status !== "reply_received",
-      );
-      const toStop = stoppedEnrollments.filter(
-        (enrollment) => enrollment.status !== "replied" && enrollment.status !== "stopped",
-      );
-      const replyAt = nextAiReplyAt();
-      await Promise.all([
-        ...toArm.map((enrollment) =>
-          updateEnrollment(workspaceId, enrollment.id, {
-            status: "reply_received",
-            nextActionAt: replyAt,
-            lastError: undefined,
-            pendingAction: undefined,
-            nextMessageDraft: undefined,
-          }),
-        ),
-        ...toStop.map((enrollment) =>
-          updateEnrollment(workspaceId, enrollment.id, { status: "replied" }),
-        ),
-      ]);
-    } else {
-      await Promise.all(
-        leadEnrollments
-          .filter(
-            (enrollment) => enrollment.status !== "replied" && enrollment.status !== "stopped",
+    const isLive = (enrollment: CampaignEnrollment) =>
+      enrollment.status !== "replied" && enrollment.status !== "stopped";
+    // An answer that failed a few times waits for hours. New words start afresh.
+    const toArm =
+      answering !== endedByThisReply &&
+      (answering?.status !== "reply_received" || Boolean(inserted && answering.retryCount));
+    // Writing back proves that an invite whose answer was lost did arrive.
+    const lostInvite = ({ pendingAction }: CampaignEnrollment) =>
+      pendingAction?.kind === "connection" ? { connectionSentAt: pendingAction.startedAt } : {};
+    // A Stop pressed since the rows were read holds. The claim of a message on
+    // its way stays too: only its sender can tell whether it arrived.
+    const [armed] = await Promise.all([
+      answering && toArm
+        ? updateEnrollment(
+            workspaceId,
+            answering.id,
+            {
+              status: "reply_received",
+              nextActionAt: nextAiReplyAt(),
+              lastError: undefined,
+              retryCount: 0,
+              nextMessageDraft: undefined,
+              ...lostInvite(answering),
+            },
+            mayAnswer,
           )
-          .map((enrollment) =>
-            updateEnrollment(workspaceId, enrollment.id, { status: "replied" }),
-          ),
-      );
-    }
+        : undefined,
+      ...leadEnrollments
+        .filter((enrollment) => enrollment !== answering && isLive(enrollment))
+        .map((enrollment) =>
+          updateEnrollment(workspaceId, enrollment.id, { status: "replied", ...lostInvite(enrollment) }, isLive),
+        ),
+    ]);
+    if (armed === false) armedEnrollmentIds = [];
 
     await updateLead(workspaceId, lead.id, { outreachStatus: "replied" });
   }
@@ -767,7 +941,7 @@ export async function persistInboundReply(
       campaigns.find((item) => item.id === enrollment.campaignId)?.notifyOnReply !== false,
   );
 
-  if (email && notifyOnHandoff && (await claimReplyNotification(workspaceId, lead.id))) {
+  if (email && notifyOnHandoff && !input.wroteMore && (await claimReplyNotification(workspaceId, lead.id))) {
     try {
       const result = await sendReplyNotification({
         to: email,
@@ -813,9 +987,11 @@ export async function persistInboundReply(
     campaigns,
     leadEnrollments,
     handoffEnrollmentIds: handoffEnrollments.map((enrollment) => enrollment.id),
-    armedEnrollmentIds: aiReplyCandidates.map((enrollment) => enrollment.id),
+    armedEnrollmentIds,
     notifyEmail: email,
     alreadyClassified,
+    wroteMore: input.wroteMore,
+    ownerAnswered,
   };
 }
 
@@ -845,25 +1021,31 @@ export async function finishInboundReplyClassification(
   // stored intent gave every later reply the first one's: a "warm" first
   // reply kept a later "not interested, stop" warm, so the AI answered it.
   // Only a message we already stored (a retry) keeps the label we acted on.
-  const classification =
+  const storedLabel =
     persisted.alreadyClassified ||
-    (!persisted.inserted && existingConversation?.replyIntent
-      ? {
-          intent: existingConversation.replyIntent,
-          confidence: existingConversation.replyIntentConfidence || 0,
-          reason: existingConversation.replyIntentReason || "",
-          nextStepHint: existingConversation.replyIntentNextStepHint || "",
-          ownerRequest: existingConversation.replyOwnerRequest || "",
-        }
-      : await classifyReplyIntent({
-          lead,
-          productProfile,
-          conversation: existingMessages,
-          latestInbound: persisted.body,
-        }));
+    (persisted.inserted
+      ? undefined
+      : labelOfReply(existingConversation, persisted.trackingMessageId));
+  const classification =
+    storedLabel ||
+    (await classifyReplyIntent({
+      lead,
+      productProfile,
+      conversation: existingMessages,
+      latestInbound: persisted.body,
+    }));
 
-  if (!persisted.alreadyClassified) {
+  // The model is down, and a guess for a label would let the AI answer a no.
+  // Without one the reply is read again before anything is sent.
+  if (classification.failed && armedEnrollmentIds.length) {
+    return persisted.inserted
+      ? { duplicate: false, intent: classification.intent, confidence: classification.confidence }
+      : { duplicate: true };
+  }
+
+  if (!storedLabel) {
     await setConversationReplyIntent(workspaceId, lead.id, {
+      messageId: persisted.trackingMessageId,
       intent: classification.intent,
       reason: classification.reason,
       confidence: classification.confidence,
@@ -874,8 +1056,15 @@ export async function finishInboundReplyClassification(
 
   const toStopForIntent = leadEnrollments.filter((enrollment) => {
     if (handoffEnrollmentIds.includes(enrollment.id)) return false;
-    if (!armedEnrollmentIds.includes(enrollment.id)) return false;
     const enrollmentCampaign = campaigns.find((item) => item.id === enrollment.campaignId);
+    // Written to another of the owner's accounts, a no or a booked meeting
+    // still ends the AI in every campaign that wrote to the lead. An automatic
+    // out-of-office answer ends nothing, and must not hide an earlier no.
+    const isConcerned = armedEnrollmentIds.length
+      ? armedEnrollmentIds.includes(enrollment.id)
+      : classification.intent !== "ooo" &&
+        (enrollment.status !== "stopped" || campaignProgress(enrollment, enrollmentCampaign) > 0);
+    if (!isConcerned) return false;
     return shouldStopForReply({
       replyHandling: enrollmentCampaign?.replyHandling,
       intent: classification.intent,
@@ -884,18 +1073,27 @@ export async function finishInboundReplyClassification(
   });
   await Promise.all(
     toStopForIntent.map((enrollment) =>
-      updateEnrollment(workspaceId, enrollment.id, {
-        status: "stopped",
-        pendingAction: undefined,
-        lastError: `Skipped AI reply (intent: ${classification.intent || "unknown"}).`,
-      }),
+      updateEnrollment(
+        workspaceId,
+        enrollment.id,
+        {
+          status: "stopped",
+          // This reply proved that a lost invite arrived. The claim of a lost
+          // message stays, or that message would pass for one the owner typed.
+          ...(enrollment.pendingAction?.kind === "connection" ? { pendingAction: undefined } : {}),
+          lastError: `Skipped AI reply (intent: ${classification.intent || "unknown"}).`,
+          ...(armedEnrollmentIds.length ? { endedByReplyId: persisted.trackingMessageId } : {}),
+        },
+        // A Stop pressed while the model was reading is final. This reason is not.
+        (stored) => !enrollmentBlocksAiReply(stored),
+      ),
     ),
   );
 
   const ownerRequest = (classification.ownerRequest || "").trim();
   const isHotInterest = isHotReply(classification.intent, classification.confidence);
   const meetingBooked = isMeetingBooked(classification.intent, classification.confidence);
-  if (persisted.trackingMessageId && (persisted.inserted || (!persisted.alreadyClassified && !existingConversation?.replyIntent))) {
+  if (!storedLabel) {
     await recordOutreach({
       kind: "classified", workspaceId, leadId: lead.id, messageId: persisted.trackingMessageId,
       intent: classification.intent, confidence: classification.confidence, ownerRequest,
@@ -903,22 +1101,31 @@ export async function finishInboundReplyClassification(
       aiArmed: armedEnrollmentIds.some((id) => !toStopForIntent.some((item) => item.id === id)),
     });
   }
+  // Neither the AI nor a hand-off campaign takes this reply, so without a mail
+  // nobody would know of it.
+  const onlyOwnerAnswers =
+    !armedEnrollmentIds.length && !handoffEnrollmentIds.length && !persisted.ownerAnswered;
   const stoppedAtInterest =
     isHotInterest &&
-    (leadEnrollments.length === 0 ||
+    (onlyOwnerAnswers ||
       toStopForIntent.some((enrollment) => {
         const mode = campaigns.find((item) => item.id === enrollment.campaignId)?.replyHandling;
         return mode !== "handoff" && mode !== "ai_until_booked";
       }));
 
-  if (notifyEmail && (meetingBooked || stoppedAtInterest)) {
-    if (
-      await claimLeadOutcomeNotification(
-        workspaceId,
-        lead.id,
-        meetingBooked ? "meeting" : "interest",
-      )
-    ) {
+  // A handed-off reply was mailed when it was stored, or the owner wants no mail.
+  const handedOff = handoffEnrollmentIds.length > 0 && !armedEnrollmentIds.length;
+  const isOutcome = (meetingBooked && !handedOff) || stoppedAtInterest;
+  let outcomeMailed = false;
+  if (notifyEmail && isOutcome) {
+    const claim = await claimLeadOutcomeNotification(
+      workspaceId,
+      lead.id,
+      meetingBooked ? "meeting" : "interest",
+      persisted.trackingMessageId,
+    );
+    outcomeMailed = claim !== false;
+    if (claim === true) {
       try {
         // A missing photo must never cost the notification.
         const photo = await leadAvatarBytes(lead).catch(() => null);
@@ -968,9 +1175,14 @@ export async function finishInboundReplyClassification(
         console.error("[inbound] failed to send interested-lead notification:", error);
       }
     }
-  } else if (
+  }
+  // That mail goes out once per lead. A later reply that shows interest again is
+  // still one nobody else answers.
+  if (
     notifyEmail &&
-    leadEnrollments.length === 0 &&
+    onlyOwnerAnswers &&
+    !outcomeMailed &&
+    !persisted.wroteMore &&
     (await claimReplyNotification(workspaceId, lead.id))
   ) {
     try {

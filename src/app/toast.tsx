@@ -36,7 +36,7 @@ type ToastContextValue = {
   showInfo: (message: string) => void;
   showToast: (message: string, tone?: ToastTone) => void;
   /** Top-right card when an agent is launched or resumed. Fades out in ~4s. */
-  showAgentStarted: (agentName?: string, kind?: AgentStartedKind) => void;
+  showAgentStarted: (agentName?: string, kind?: AgentStartedKind, leftOut?: number) => void;
 };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -132,13 +132,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 
   const showAgentStarted = useCallback(
-    (agentName?: string, kind: AgentStartedKind = "full") => {
+    (agentName?: string, kind: AgentStartedKind = "full", leftOut = 0) => {
       const label = agentName?.trim() || "Your agent";
       pushToast({
         tone: "agent",
         title: kind === "resume" ? "Agent resumed" : "Agent started",
-        message: `${label} is running in the background.`,
-        durationMs: AGENT_STARTED_DISMISS_MS,
+        // Imported people another agent already has.
+        message: leftOut
+          ? `${leftOut === 1 ? "1 person was" : `${leftOut} people were`} left out. You already have them as leads.`
+          : `${label} is running in the background.`,
+        durationMs: leftOut ? 2 * AUTO_DISMISS_MS : AGENT_STARTED_DISMISS_MS,
       });
     },
     [pushToast],
@@ -324,6 +327,7 @@ function ToastCard({
 export function markAgentStartedNotice(
   agentName?: string,
   kind: AgentStartedKind = "full",
+  leftOut = 0,
 ) {
   if (typeof window === "undefined") return;
   try {
@@ -332,6 +336,7 @@ export function markAgentStartedNotice(
       JSON.stringify({
         name: agentName?.trim() || "",
         kind,
+        leftOut,
         at: Date.now(),
       }),
     );
@@ -343,6 +348,7 @@ export function markAgentStartedNotice(
 export function consumeAgentStartedNotice(): {
   name: string;
   kind: AgentStartedKind;
+  leftOut: number;
 } | null {
   if (typeof window === "undefined") return null;
   try {
@@ -352,12 +358,14 @@ export function consumeAgentStartedNotice(): {
     const data = JSON.parse(raw) as {
       name?: string;
       kind?: AgentStartedKind;
+      leftOut?: number;
       at?: number;
     };
     if (!data.at || Date.now() - data.at > 45_000) return null;
     const kind = data.kind || "full";
     return {
       name: data.name?.trim() || "",
+      leftOut: Number(data.leftOut) || 0,
       kind:
         kind === "leads_only" ||
         kind === "outreach_only" ||

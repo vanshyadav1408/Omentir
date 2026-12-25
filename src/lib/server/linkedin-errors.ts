@@ -28,3 +28,19 @@ export class LinkedInResponseError extends Error {
     }
   }
 }
+
+/**
+ * LinkedIn refused the account, not this one request: signed out, rate limited
+ * or blocked. Asking for the next post or person gets the same answer.
+ */
+export function isAccountRefused(error: unknown) {
+  return (
+    error instanceof LinkedInResponseError &&
+    (error.status === 401 || error.status === 429 || error.errorType === "errors/provider_blocked")
+  );
+}
+
+/** The same read may work in half an hour. A page that is gone, or a wrong link, fails again. */
+export function isTemporaryFailure(error: unknown) {
+  return !(error instanceof LinkedInResponseError) || error.status >= 500 || isAccountRefused(error);
+}

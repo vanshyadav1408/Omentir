@@ -412,13 +412,16 @@ function actorProfile(actor: Rec | undefined, index: VoyagerIndex) {
 
 export function mapFeedUpdates(response: VoyagerResponse) {
   const index = new VoyagerIndex(response);
-  const updates = [
-    ...collectionElements(response, index),
-    ...index.ofType("feed.render.UpdateV2", "feed.Update"),
-  ]
-    // Company feeds list thin wrappers; the text and author live on the
-    // update each one points at.
-    .map((update) => index.get(update["*value"]) || update);
+  const listed = feedPosts(collectionElements(response, index), index);
+  // A response also carries every post its own posts refer to, such as the
+  // original of a reshared one. Those are read only when it lists no post.
+  return listed.length ? listed : feedPosts(index.ofType("feed.render.UpdateV2", "feed.Update"), index);
+}
+
+function feedPosts(entries: Rec[], index: VoyagerIndex) {
+  // Company feeds list thin wrappers; the text and author live on the
+  // update each one points at.
+  const updates = entries.map((update) => index.get(update["*value"]) || update);
   const seen = new Set<string>();
   return updates.flatMap((update) => {
     // `updateMetadata` on feed reads, `metadata` on post-search results.

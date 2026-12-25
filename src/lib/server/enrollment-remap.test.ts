@@ -74,4 +74,12 @@ describe("remapStepIndex", () => {
     // Due for "b", already received "a". The second message is now "a" again.
     expect(remapStepIndex(oldSteps, newSteps, 4)).toBe(newSteps.length);
   });
+
+  test("saving a sequence in which two steps share an id sends nobody a message they already got", () => {
+    // Older edits through the API left such ids. The editor gives the second
+    // step its own, and people due for it went back to the first.
+    const stored = [connect, wait("w1"), message("a"), wait("w2"), message("follow"), wait("w3"), message("follow")];
+    const edited = [connect, wait("w1"), message("a"), wait("w2"), message("follow"), wait("w4"), message("own")];
+    stored.forEach((_, index) => expect(remapStepIndex(stored, edited, index)).toBe(index));
+  });
 });

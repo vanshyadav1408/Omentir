@@ -6,6 +6,7 @@ import {
   isLeadExcluded,
   parseCountryExclusion,
   parseExclusionInput,
+  unreadableExclusions,
 } from "./exclusions";
 
 describe("blacklist matching", () => {
@@ -24,6 +25,64 @@ describe("blacklist matching", () => {
     expect(isLeadExcluded({ company: "Globex GmbH" }, keys)).toBe(true);
     expect(isLeadExcluded({ company: "Acme Robotics" }, keys)).toBe(false);
     expect(isLeadExcluded({ company: "" }, keys)).toBe(false);
+  });
+
+  test("legal forms with dots, slashes and spaces are still legal forms", () => {
+    // Someone at "Nestlé S.A." was contacted although Nestlé was blocked.
+    const keys = buildExclusionKeys(parseExclusionInput("Nestlé\nPhilips N.V.\nNovo Nordisk A/S\nOtto GmbH & Co. KG\nSAP"));
+    for (const company of [
+      "Nestlé S.A.", "Nestle SA", "NESTLÉ", "Philips", "Novo Nordisk", "Novo Nordisk AS", "Otto", "SAP SE", "Nestlé®",
+    ]) {
+      expect([company, isLeadExcluded({ company }, keys)]).toEqual([company, true]);
+    }
+    for (const company of ["Nestlé Purina", "Philips Lighting", "Novo", "Ottobock"]) {
+      expect([company, isLeadExcluded({ company }, keys)]).toEqual([company, false]);
+    }
+  });
+
+  test("names in any script are blocked, not dropped", () => {
+    const names = "腾讯\nЯндекс\nトヨタ自動車\nشركة";
+    const keys = buildExclusionKeys(parseExclusionInput(names));
+    for (const company of names.split("\n")) expect(isLeadExcluded({ company }, keys)).toBe(true);
+    expect(isLeadExcluded({ company: "阿里巴巴" }, keys)).toBe(false);
+    // Vowel signs are part of a Thai name. Without them these two are one.
+    expect(companyExclusionKey("กิน")).not.toBe(companyExclusionKey("กัน"));
+  });
+
+  test("a name written in two scripts is one company", () => {
+    // People at "KDDI株式会社" were contacted although KDDI was blocked.
+    const keys = buildExclusionKeys(parseExclusionInput("KDDI\nYandex\nAcme"));
+    for (const company of ["KDDI株式会社", "Yandex (Яндекс)", "Acme ⚡️"]) {
+      expect([company, isLeadExcluded({ company }, keys)]).toEqual([company, true]);
+    }
+    expect(isLeadExcluded({ company: "KDDI" }, buildExclusionKeys(parseExclusionInput("KDDI株式会社")))).toBe(true);
+    expect(isLeadExcluded({ company: "株式会社トヨタ" }, keys)).toBe(false);
+  });
+
+  test("a customer listed by website is blocked by name", () => {
+    // "nestle.com" was taken as a company of that name, which nobody works at.
+    const keys = buildExclusionKeys(parseExclusionInput("nestle.com\nwww.acme-labs.co.uk\nmonday.com"));
+    for (const company of ["Nestlé", "Acme Labs", "monday.com", "Monday"]) {
+      expect([company, isLeadExcluded({ company }, keys)]).toEqual([company, true]);
+    }
+    expect(isLeadExcluded({ company: "Nestlé Purina" }, keys)).toBe(false);
+    expect(isLeadExcluded({ company: "Acme" }, keys)).toBe(false);
+  });
+
+  test("a company link without hyphens matches the name it runs together", () => {
+    const keys = buildExclusionKeys(parseExclusionInput("https://www.linkedin.com/company/thebrowsercompany"));
+    expect(isLeadExcluded({ company: "The Browser Company" }, keys)).toBe(true);
+    expect(isLeadExcluded({ company: "The Browser" }, keys)).toBe(false);
+  });
+
+  test("the user learns which lines block nobody", () => {
+    // A link by number was saved as a company called "1441", which no profile
+    // carries.
+    const text = "Acme\nhttps://www.linkedin.com/company/1441/\nhttps://example.com/about\n***\n";
+    expect(parseExclusionInput(text).map((entry) => entry.value)).toEqual(["Acme"]);
+    expect(unreadableExclusions(text)).toEqual([
+      "https://www.linkedin.com/company/1441/", "https://example.com/about", "***",
+    ]);
   });
 
   test("a LinkedIn company link matches the company name on profiles", () => {

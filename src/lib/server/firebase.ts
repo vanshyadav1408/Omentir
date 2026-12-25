@@ -43,6 +43,10 @@ export function cleanId(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-|-$/g, "");
 }
 
+// LinkedIn's own ids for people. Unlike a public name in a link, they only work
+// in their exact letter case.
+const MEMBER_ID = /^(?:ACo|ACw|AE[A-Z]?)AA[\w-]{10,}$/;
+
 export function normalizeLinkedInProfileUrl(value?: string) {
   if (!value) return "";
 
@@ -60,7 +64,7 @@ export function normalizeLinkedInProfileUrl(value?: string) {
         : parts[profileIndex + 1] || "";
 
     return identifier
-      ? `https://www.linkedin.com/${profileType}/${identifier.toLowerCase()}`
+      ? `https://www.linkedin.com/${profileType}/${MEMBER_ID.test(identifier) ? identifier : identifier.toLowerCase()}`
       : value.trim();
   } catch {
     return value.trim();

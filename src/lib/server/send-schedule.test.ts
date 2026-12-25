@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { inviteCooldownPark, planSendSchedule, sendSlotRetryAt, type SchedulePlanInput } from "./send-schedule";
+import { inviteCooldownPark, planSendSchedule, sendSlotRetryAt, SLOT_MINUTES, type SchedulePlanInput } from "./send-schedule";
 
 describe("inviteCooldownPark", () => {
   const nowMs = Date.parse("2026-09-24T08:30:00.000Z");
@@ -34,7 +34,7 @@ describe("Backfeed follow-up times", () => {
 
   test("uses the recipient's clock after the wait, keeping space for an existing reservation", () => {
     expect(slot()).toBe(at("06:30"));
-    expect(slot({ reservedSends: [{ id: "other", at: at("06:31"), kind: "message" }] })).toBe(at("06:36"));
+    expect(slot({ reservedSends: [{ id: "other", at: at("06:31"), kind: "message" }] })).toBe(at("06:31") + SLOT_MINUTES * 60_000);
     expect(slot({ actions: [{ ...action, earliestAt: at("07:00") }] })).toBe(at("07:00"));
     expect(slot({ actions: [{ ...action, preferredHour: undefined }] })).toBe(nowMs);
   });

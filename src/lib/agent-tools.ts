@@ -179,7 +179,7 @@ export const agentToolInputSchemas = {
       steps: {
         type: "array",
         description:
-          "Custom outreach sequence. Set mode to ai for step writing rules and includeNote to true for AI notes. When omitted and outreach is requested, the default AI sequence is attached. Steal Customers rejects manual copy.",
+          "Custom outreach sequence. Set mode to ai for step writing rules and includeNote to true for AI notes. AI writes the first 3 messages at most, so any later message needs manualMessage. When omitted and outreach is requested, the default AI sequence is attached. Steal Customers rejects manual copy.",
         items: {
           type: "object",
           properties: {
@@ -263,7 +263,7 @@ export const agentToolInputSchemas = {
               enum: ["funding", "hiring", "new_job", "topic_post", "competitor_engagement"],
             },
             description:
-              "Intent signals for a classic agent (mode signals, with prompt and filters). With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on or liked a competitor's post, needs competitorUrls). Omit for a normal title search.",
+              "Intent signals for a classic agent (mode signals, with prompt and filters). With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on a competitor's post, needs competitorUrls). Omit for a normal title search.",
           },
           hiringRoles: {
             type: "array",
@@ -312,7 +312,8 @@ export const agentToolInputSchemas = {
       },
       linkedInAccountId: {
         type: "string",
-        description: "Switch the connected LinkedIn account the agent discovers from.",
+        description:
+          "Switch the connected LinkedIn account the agent finds leads with and sends from. People it already contacted stay with the old account.",
       },
       mode: {
         enum: ["signals", "filters", "prompt", "steal_customers", "outreach"],
@@ -322,7 +323,7 @@ export const agentToolInputSchemas = {
       steps: {
         type: "array",
         description:
-          "Replace the outreach sequence. Read outreach.steps first to preserve IDs and waits. Set mode to ai for writing rules and includeNote to true for AI notes. Steal Customers rejects manual templates.",
+          "Replace the outreach sequence. Read outreach.steps first to preserve IDs and waits. Set mode to ai for writing rules and includeNote to true for AI notes. AI writes the first 3 messages at most, so any later message needs manualMessage. Steal Customers rejects manual templates.",
         items: {
           type: "object",
           properties: {
@@ -400,7 +401,7 @@ export const agentToolInputSchemas = {
               enum: ["funding", "hiring", "new_job", "topic_post", "competitor_engagement"],
             },
             description:
-              "Intent signals for a classic agent (mode signals, with prompt and filters). With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on or liked a competitor's post, needs competitorUrls). Omit for a normal title search.",
+              "Intent signals for a classic agent (mode signals, with prompt and filters). With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on a competitor's post, needs competitorUrls). Omit for a normal title search.",
           },
           hiringRoles: {
             type: "array",
@@ -485,7 +486,7 @@ export const agentToolInputSchemas = {
       backfeedEnabled: {
         type: "boolean",
         description:
-          "Backfeed is on by default. It ranks waiting invites by likely acceptance after 14 consecutive daily checks support the ranking. Separately, strong interest and inferred bookings can guide new AI drafts and delay new follow-ups by up to four hours within the send window. It keeps manual copy, saved drafts and A/B splits intact. workspace.backfeedMode tracks invite ranking. If ranking hurts results, paused stops both. False turns Backfeed off and restores moved invites. Switch off and on to restart.",
+          "Backfeed is on by default. Classic lead finders look for people who comment or post on LinkedIn, and their invites go first. It learns from this workspace's own invites and replies which waiting invites go first, how new AI messages are written and when follow-ups go out. Limits, manual copy, A/B tests and saved drafts stay as they are. workspace.backfeedMode is watching, acting or paused, which means it stopped itself after worse results. False turns Backfeed off and puts moved invites back. Switch off and on to restart.",
       },
       inviteWithdrawAfterDays: {
         type: "integer",
@@ -929,7 +930,7 @@ const agentMcpToolDefinitions = [
   {
     name: "omentir_update_settings",
     description:
-      "Update the outreach switch, Backfeed (invite order, AI drafts and follow-up timing), daily connection-request and message limits, first-message delay, AI follow-up behaviour, daily summary email, old-invite withdrawal, app color theme and workspace time zone for daily limits. Only provided fields change.",
+      "Update the outreach switch, Backfeed (finding active people, invite order, AI drafts and follow-up timing), daily connection-request and message limits, first-message delay, AI follow-up behaviour, daily summary email, old-invite withdrawal, app color theme and workspace time zone for daily limits. Only provided fields change.",
     inputSchema: agentToolInputSchemas.omentir_update_settings,
   },
   {
@@ -968,7 +969,7 @@ const agentMcpToolDefinitions = [
   {
     name: "omentir_list_scheduled_actions",
     description:
-      "List upcoming outreach in send order with each action's exact planned send time, the message or connection note that will go out, and why anything is blocked. These are committed slots from Omentir's send planner, not estimates.",
+      "List upcoming outreach in send order with each action's exact planned send time, the message or connection note that will go out, and why anything is blocked. These are committed slots from Omentir's send planner, not estimates. Leads of a paused agent are left out, and the list is empty while outreach is off.",
     inputSchema: agentToolInputSchemas.omentir_list_scheduled_actions,
   },
   {
@@ -1008,7 +1009,8 @@ const agentMcpToolDefinitions = [
   },
   {
     name: "omentir_import_csv_leads",
-    description: "Import LinkedIn profile URLs from CSV into an outreach-only agent.",
+    description:
+      "Import LinkedIn profile URLs from CSV into an outreach-only agent. People the workspace already has stay where they are and count as alreadySaved, not imported.",
     inputSchema: agentToolInputSchemas.omentir_import_csv_leads,
   },
   {
@@ -1076,7 +1078,7 @@ const agentMcpToolDefinitions = [
   {
     name: "omentir_find_linkedin_search_leads",
     description:
-      "Run a LinkedIn people search link on the connected account and return up to 100 people as CSV text. Nothing is saved. Pass csv to omentir_create_agent (mode=outreach) or omentir_import_csv_leads with importSource=search.",
+      "Run a LinkedIn people search link on the connected account and return up to 100 people as CSV text. Nothing is saved. incomplete is true when LinkedIn cut the list short. Pass csv to omentir_create_agent (mode=outreach) or omentir_import_csv_leads with importSource=search.",
     inputSchema: agentToolInputSchemas.omentir_find_linkedin_search_leads,
   },
   {

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, createElement, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { adoptEarlyFetch } from "@/app/sidebar-early-fetch";
 import { pruneOtherUsers, readStoredResource, storeResource } from "@/app/sidebar-resource-store";
 
@@ -184,7 +184,13 @@ export function useSidebarResource<T>(
     const cached = enabled ? readCachedResponse(resource) : undefined;
     return cached ? select(cached) : initialValue;
   });
-  const [loading, setLoading] = useState(enabled && !readCachedResponse(resource));
+  // "failed": the request did not work and there is nothing of this resource to
+  // show. Without it a failed Leads page read as "No leads yet".
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">(
+    enabled && !readCachedResponse(resource) ? "loading" : "ready",
+  );
+  // With the workspace: after a switch the rows on screen are another one's.
+  const loadedResource = useRef("");
   const [reloadCount, setReloadCount] = useState(0);
   const scope = useContext(SidebarCacheScopeContext);
   // When the resource changes (the next Leads page) and memory already holds
@@ -193,16 +199,16 @@ export function useSidebarResource<T>(
   if (shownResource !== resource) {
     setShownResource(resource);
     const cached = enabled ? readCachedResponse(resource) : undefined;
-    if (cached) {
-      setValue(select(cached));
-      setLoading(false);
-    }
+    if (cached) setValue(select(cached));
+    if (cached || status === "failed") setStatus(cached ? "ready" : "loading");
   }
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
     let fresh = false;
+    const wanted = `${scope}|${resource}`;
+    if (readCachedResponse(resource)) loadedResource.current = wanted;
     const pick = (data: Record<string, unknown>) => select(data);
     // Paged views are short-lived and many; only default views persist.
     const persisted = scope && !resourceNames(resource).some(hasQuery) ? scope : "";
@@ -213,8 +219,9 @@ export function useSidebarResource<T>(
     if (persisted && !readCachedResponse(resource)) {
       void readStoredResource(persisted, resource).then((stored) => {
         if (cancelled || fresh || !stored) return;
+        loadedResource.current = wanted;
         setValue(pick(stored));
-        setLoading(false);
+        setStatus("ready");
       });
     }
 
@@ -223,12 +230,13 @@ export function useSidebarResource<T>(
     // loading state again on refresh/reload.
     void loadSidebarResource(resource).then((data) => {
       if (cancelled) return;
-      fresh = true;
       if (data) {
+        fresh = true;
+        loadedResource.current = wanted;
         setValue(pick(data));
         if (persisted) storeResource(persisted, resource, data);
       }
-      setLoading(false);
+      setStatus(loadedResource.current === wanted ? "ready" : "failed");
     });
 
     return () => {
@@ -239,6 +247,11 @@ export function useSidebarResource<T>(
   const reload = useCallback(() => {
     setReloadCount((current) => current + 1);
   }, []);
+  // After a failure: the skeleton is back while the request runs again.
+  const retry = useCallback(() => {
+    setStatus("loading");
+    reload();
+  }, [reload]);
 
-  return { value, loading, reload };
+  return { value, loading: status === "loading", failed: status === "failed", reload, retry };
 }

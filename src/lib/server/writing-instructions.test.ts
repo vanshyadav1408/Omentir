@@ -32,6 +32,7 @@ mock.module("./firebase", () => ({
     collection: (name: string) => ({ ...query(name), doc: (id: string) => reference(`${name}/${id}`) }),
     runTransaction: async (run: (transaction: unknown) => Promise<boolean>) => run({
       get: (ref: ReturnType<typeof reference>) => ref.get(),
+      getAll: (...refs: ReturnType<typeof reference>[]) => Promise.all(refs.map((ref) => ref.get())),
       update: (ref: ReturnType<typeof reference>, patch: Doc) => update(ref.key, patch),
     }),
     batch: () => ({
@@ -60,6 +61,13 @@ test("new instructions reach leads already waiting, but not another agent's lead
 test("saving the agent without touching the instructions keeps the drafts the owner has already read", async () => {
   await updateCampaign("ws", "c1", { writingInstructions: "Be brief.", name: "Renamed" });
   expect(documents.get("campaignEnrollments/a")).toHaveProperty("nextMessageDraft");
+});
+
+test("the first save of an older agent stores the switch it already had, which is no change to its messages", async () => {
+  // Saved before the switch existed. Its instructions were in use all along.
+  await updateCampaign("ws", "c1", { writingRulesEnabled: true, writingInstructions: "Be brief." });
+  expect(documents.get("campaignEnrollments/a")).toHaveProperty("nextMessageDraft");
+  expect(documents.get("campaigns/c1")).not.toHaveProperty("draftRevision");
 });
 
 test("a step rule change invalidates a preview even when the agent-wide instructions stay the same", async () => {

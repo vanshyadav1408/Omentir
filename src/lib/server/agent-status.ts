@@ -3,7 +3,7 @@ import "server-only";
 import type { AgentSendKind, AgentStatusFacts } from "@/lib/agent-status";
 import { getAutomationSafetyMode, isWorkspaceAutomationPaused } from "./automation-safety";
 import { findNextScheduledStepIndex } from "./campaign-sequence";
-import { getInviteCooldown, getLinkedInAccountForWorkspace, listAgents, listCampaigns, listLinkedInAccounts } from "./data";
+import { getInviteCooldown, getLinkedInAccountForWorkspace, listAgents, listCampaigns, listLeads, listLinkedInAccounts } from "./data";
 import { getDb } from "./firebase";
 import type { Agent, Campaign, CampaignEnrollment, LinkedInAccount, Workspace } from "./types";
 
@@ -11,49 +11,55 @@ import type { Agent, Campaign, CampaignEnrollment, LinkedInAccount, Workspace } 
 // either stuck or parked with a stale time, and an old timestamp would read as
 // "going out now" forever.
 const OVERDUE_LOOKBACK_MS = 3 * 24 * 60 * 60 * 1000;
-// Terminal enrollments keep their last nextActionAt, so the page has to be deep
-// enough to get past a run of recently stopped ones.
+// Finished rows, and rows that wait for an accepted invite, keep a nextActionAt
+// that is no send. Up to a page of them used to hide the sends behind them.
+const SENDING_STATUSES: CampaignEnrollment["status"][] = ["queued", "connected", "message_sent", "reply_received", "error"];
+// Deep enough to get past rows whose sequence has no step left.
 const NEXT_SEND_PAGE = 60;
 
 async function nextCampaignSend(
   workspaceId: string,
   campaign: Campaign,
+  aiFollowUp: boolean,
 ): Promise<AgentStatusFacts["nextSend"]> {
   const cutoff = new Date(Date.now() - OVERDUE_LOOKBACK_MS).toISOString();
-  // Served by the (workspaceId, campaignId, nextActionAt) index.
-  const snap = await getDb()
+  const rows = getDb()
     .collection("campaignEnrollments")
     .where("workspaceId", "==", workspaceId)
     .where("campaignId", "==", campaign.id)
     .where("nextActionAt", ">=", cutoff)
     .orderBy("nextActionAt")
-    .limit(NEXT_SEND_PAGE)
-    .get();
+    .limit(NEXT_SEND_PAGE);
+  // Served by the (workspaceId, campaignId, status, nextActionAt) index. It may
+  // still be building after a deploy, and the agent page waits for this answer.
+  const snap = await rows.where("status", "in", SENDING_STATUSES).get().catch((error) => {
+    console.warn("[agent-status] next send lookup failed; reading finished rows too:", error);
+    return rows.get();
+  });
   for (const doc of snap.docs) {
     const enrollment = doc.data() as CampaignEnrollment;
-    const kind = sendKind(enrollment, campaign);
+    // Parked for another agent of the same group, which is paused.
+    if (enrollment.pausedDeferredAt) continue;
+    const kind = sendKind(enrollment, campaign, aiFollowUp);
     if (kind) return { kind, at: enrollment.nextActionAt };
   }
   return undefined;
 }
 
 // What the enrollment will send when its time comes, or null when its time is
-// not a send: a finished sequence, or a follow-up still waiting on LinkedIn to
-// accept the invite (its nextActionAt is the give-up date, not a send).
-function sendKind(enrollment: CampaignEnrollment, campaign: Campaign): AgentSendKind | null {
+// not a send: a finished sequence, a follow-up still waiting on LinkedIn to
+// accept the invite (its nextActionAt is the give-up date, not a send), or one
+// that AI would write while AI follow-up is off in Settings.
+function sendKind(enrollment: CampaignEnrollment, campaign: Campaign, aiFollowUp: boolean): AgentSendKind | null {
   if (enrollment.status === "reply_received") return "reply";
-  if (
-    enrollment.status === "stopped" ||
-    enrollment.status === "replied" ||
-    enrollment.status === "connection_sent"
-  ) {
-    return null;
-  }
+  if (!SENDING_STATUSES.includes(enrollment.status)) return null;
   const stepIndex = findNextScheduledStepIndex(campaign.steps, enrollment.currentStepIndex);
   const step = stepIndex === -1 ? undefined : campaign.steps[stepIndex];
   if (step?.type === "connect") return "invite";
-  if (step?.type === "message") return "message";
-  return null;
+  if (step?.type !== "message") return null;
+  const isFirst = !campaign.steps.slice(0, stepIndex).some((earlier) => earlier.type === "message");
+  const isWritten = step.messageTemplate?.trim() || enrollment.messageEdits?.[step.id];
+  return aiFollowUp || isFirst || isWritten ? "message" : null;
 }
 
 async function countAwaitingAcceptance(workspaceId: string, campaignId: string) {
@@ -71,7 +77,7 @@ async function countAwaitingAcceptance(workspaceId: string, campaignId: string) 
 // A connected campaign account is answered from the list already read; only a
 // disconnected one needs the lookup, which decides whether another connected
 // row is the same person or the campaign waits for its own seat.
-async function sendingAccount(workspaceId: string, connected: LinkedInAccount[], linkedInAccountId?: string) {
+export async function sendingAccount(workspaceId: string, connected: LinkedInAccount[], linkedInAccountId?: string) {
   if (!linkedInAccountId) return connected[0] ?? null;
   return (
     connected.find((account) => account.id === linkedInAccountId) ??
@@ -80,14 +86,16 @@ async function sendingAccount(workspaceId: string, connected: LinkedInAccount[],
 }
 
 async function campaignFacts(
-  workspaceId: string,
+  { id: workspaceId, settings }: Workspace,
   campaign: Campaign,
   connected: LinkedInAccount[],
 ) {
   const account = await sendingAccount(workspaceId, connected, campaign.linkedInAccountId);
   const [inviteLimitUntil, nextSend, awaitingAcceptance] = await Promise.all([
     account ? getInviteCooldown(workspaceId, account.id) : null,
-    campaign.status === "active" ? nextCampaignSend(workspaceId, campaign) : undefined,
+    campaign.status === "active"
+      ? nextCampaignSend(workspaceId, campaign, settings.aiFollowUpEnabled !== false)
+      : undefined,
     campaign.status === "active" ? countAwaitingAcceptance(workspaceId, campaign.id) : 0,
   ]);
   return {
@@ -95,6 +103,8 @@ async function campaignFacts(
     inviteLimitUntil: inviteLimitUntil || undefined,
     nextSend,
     awaitingAcceptance,
+    // Only asked when nothing is on its way out, which is when it is shown.
+    hasLeads: Boolean(nextSend || awaitingAcceptance) || (await listLeads(workspaceId, campaign.groupId, 1)).length > 0,
   };
 }
 
@@ -132,7 +142,7 @@ export async function loadAgentStatusFacts(
     await Promise.all(
       usedCampaigns.map(
         async (campaign) =>
-          [campaign.id, await campaignFacts(workspaceId, campaign, connected)] as const,
+          [campaign.id, await campaignFacts(workspace, campaign, connected)] as const,
       ),
     ),
   );
@@ -161,6 +171,8 @@ export async function loadAgentStatusFacts(
         leadsOnly: Boolean(agent.leadsOnly),
         findsLeads: agent.mode !== "outreach",
         nextRunAt: agent.nextRunAt,
+        searchProblem: agent.searchProblem,
+        hasLeads: facts?.hasLeads,
         accountConnected: facts?.accountConnected ?? agentAccountConnected.get(agent.id) ?? false,
         automationPaused,
         outreachOff: workspace.settings.outreachPaused === true,

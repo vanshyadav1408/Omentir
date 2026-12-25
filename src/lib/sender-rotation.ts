@@ -25,6 +25,25 @@ export function enrollmentSenderId(
   return enrollment.linkedInAccountId || campaign.linkedInAccountId;
 }
 
+type AgentAccount = { id: string; targetGroupId: string; linkedInAccountId?: string };
+
+// The account a campaign sends from once `agent` is saved. That is the agent's
+// account, unless the campaign sends from the one of another agent that fills
+// the same lead group.
+export function accountAfterAgentEdit(
+  campaign: CampaignSenders,
+  agent: AgentAccount,
+  agentsBefore: AgentAccount[],
+) {
+  const itsAgents = agentsBefore.filter(
+    (item) =>
+      item.targetGroupId === agent.targetGroupId &&
+      item.linkedInAccountId === campaign.linkedInAccountId,
+  );
+  const isOfAnother = itsAgents.length > 0 && itsAgents.every((item) => item.id !== agent.id);
+  return isOfAnother ? campaign.linkedInAccountId : agent.linkedInAccountId;
+}
+
 // Hands `count` new leads to senders, each to whichever sender has the fewest
 // leads so far, ties in list order. An account added later to a running
 // campaign catches up first instead of everyone splitting evenly from then on.

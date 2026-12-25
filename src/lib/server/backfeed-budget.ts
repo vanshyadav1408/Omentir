@@ -37,7 +37,9 @@ let refilling: Promise<void> | undefined;
 
 export async function reserveOutreachEvents(count: number): Promise<boolean> {
   if (!Number.isSafeInteger(count) || count <= 0) return false;
-  while (refilling) await refilling;
+  // A refill that fails is the problem of the send that asked for it. The ones
+  // that waited ask for their own.
+  while (refilling) await refilling.catch(() => {});
   const month = new Date().toISOString().slice(0, 7);
   if (live.month !== month) live = { month, remaining: 0, paused: false };
   if (live.paused) return false;

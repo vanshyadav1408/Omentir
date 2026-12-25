@@ -12,7 +12,8 @@ const retrieveLinkedInProfile = mock(async (input: { ignoreViewBudget?: boolean 
     ? null
     : { name: "Ana Ruiz", title: "Head of Operations", company: "Acme" },
 );
-const updateLead = mock(async () => undefined);
+const updateLead = mock<(...args: unknown[]) => Promise<void>>(async () => undefined);
+const postedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
 
 mock.module("./data", () => ({
   claimLeadOutcomeNotification: async () => false,
@@ -47,7 +48,7 @@ mock.module("./email", () => ({
   sendReplyNotification: async () => ({}),
 }));
 mock.module("./linkedin", () => ({
-  getLinkedInPostCreatedAtRaw: () => "",
+  getLinkedInPostCreatedAtRaw: () => postedAt,
   retrieveLinkedInCompanyEvidence: async () => ({ text: "LinkedIn industry: Hotels" }),
   getLinkedInPostText: () => "Our new property opened.",
   isFirstDegreeConnection: async () => null,
@@ -82,10 +83,23 @@ test("an accepted lead still gets their profile read for the first message after
   expect(updateLead).toHaveBeenCalledTimes(1);
 });
 
+// These posts are read for the message anyway. How recently someone posted is
+// the strongest sign that they answer, and it used to be thrown away here.
+test("the date of a lead's last post is kept when their posts are read", async () => {
+  const activity = { linkedinActivityAt: postedAt, linkedinActivitySource: "post" };
+  updateLead.mockClear();
+  expect(await refreshLeadProfileForDrafting(lead, account)).toMatchObject(activity);
+  expect(updateLead.mock.calls[0][2]).toMatchObject(activity);
+  expect(await refreshLeadProfileForDrafting(lead, account, "note")).toMatchObject(activity);
+  // A comment they left yesterday is newer than their own last post.
+  const commented = { linkedinActivityAt: new Date(Date.now() - 86_400_000).toISOString(), linkedinActivitySource: "comment" as const };
+  expect(await refreshLeadProfileForDrafting({ ...lead, ...commented }, account)).toMatchObject(commented);
+});
+
 test("invite notes can use posts and company details without bypassing the profile view limit", async () => {
   const refreshed = await refreshLeadProfileForDrafting({ ...lead, company: "Acme" }, account, "note");
   expect(retrieveLinkedInProfile).toHaveBeenLastCalledWith(expect.objectContaining({ ignoreViewBudget: false }));
-  expect(refreshed.profileContext?.recentPosts).toEqual(["Our new property opened."]);
+  expect(refreshed.profileContext?.recentPosts).toEqual([`${postedAt.slice(0, 10)} | Our new property opened.`]);
   expect(refreshed.profileContext?.experience).toContain("LinkedIn industry: Hotels");
 });
 
@@ -97,13 +111,14 @@ test("Backfeed reaches the draft the owner can review, while per-lead edits stil
       { id: "m2", type: "message", messageTemplate: "", writingRules: { requireClosingQuestion: true } },
     ],
   } as Campaign;
-  const backfeed = { key: "group", since: "2026-10-01", short: true };
-  const input = { campaign, lead, account, fromStepIndex: 1, enrollmentId: "row", backfeed };
+  const styles = { message: 2, short: true, question: false };
+  const input = { campaign, lead, account, fromStepIndex: 1, enrollmentId: "row", styles };
+  // The style stays with the draft: the answer to it can come weeks later.
   expect(await draftUpcomingMessagePreview(input)).toMatchObject({
-    stepIndex: 1, body: "Would Friday work?", draftRevision: "rev", rulesReviewed: true,
+    stepIndex: 1, body: "Would Friday work?", draftRevision: "rev", rulesReviewed: true, styles,
   });
   expect(draftCampaignMessage).toHaveBeenCalledWith(expect.objectContaining({
-    backfeed, writingInstructions: "Stay brief.", writingRules: { requireClosingQuestion: true },
+    styles, writingInstructions: "Stay brief.", writingRules: { requireClosingQuestion: true },
   }));
   expect(await draftUpcomingMessagePreview({ ...input, messageEdits: { m2: "Owner edit" } })).toBeUndefined();
   expect(draftCampaignMessage).toHaveBeenCalledTimes(1);

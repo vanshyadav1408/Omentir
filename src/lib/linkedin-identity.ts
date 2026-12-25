@@ -78,6 +78,35 @@ export function normalizePersonName(name?: string) {
     .toLowerCase();
 }
 
+// Which of LinkedIn's ids a key is: ACoAA (Classic), ACwAA (Sales Navigator),
+// AE.AA (Recruiter), a number, or else the public name of the profile address.
+// A whole URN or search link is none: its bare id is a key of its own.
+function idKind(key: string) {
+  if (/[:,]/.test(key)) return undefined;
+  if (/^\d+$/.test(key)) return "number";
+  return key.match(/^(?:aco(?=aa)|acw(?=aa)|ae(?=[a-z]aa))/)?.[0] ?? "public name";
+}
+
+// Some sources give a public name with accents percent-encoded, others do not.
+function decodedKeys(identity: LinkedInIdentity) {
+  return linkedInIdentityKeys(identity).map((key) => {
+    try {
+      return decodeURIComponent(key).toLowerCase();
+    } catch {
+      return key;
+    }
+  });
+}
+
+// Both sides have an id of the same kind and it is not the same one.
+function isSomeoneElse(lead: LinkedInIdentity, identity: LinkedInIdentity) {
+  const keys = decodedKeys(identity);
+  return decodedKeys(lead).some((key) => {
+    const kind = idKind(key);
+    return Boolean(kind) && !keys.includes(key) && keys.some((other) => idKind(other) === kind);
+  });
+}
+
 export function pickLeadForProviderIdentity<T extends LinkedInIdentity>(
   leads: T[],
   identity: LinkedInIdentity,
@@ -101,7 +130,9 @@ export function pickLeadForProviderIdentity<T extends LinkedInIdentity>(
   const name = normalizePersonName(identity.name);
   if (!name) return null;
   const nameMatches = leads.filter((lead) => normalizePersonName(lead.name) === name);
-  return nameMatches.length === 1 ? nameMatches[0] : null;
+  return nameMatches.length === 1 && !isSomeoneElse(nameMatches[0], identity)
+    ? nameMatches[0]
+    : null;
 }
 
 export function firstDegreeFromLinkedInProfile(profile: {

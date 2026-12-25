@@ -64,6 +64,7 @@ mock.module("./data", () => ({
   listGroups: async () => [],
   listCampaigns: async () => [campaign],
   listLinkedInAccounts: async () => [{ id: "acc", accountId: "li", status: "connected" }],
+  listOwnerLinkedInAccountRows: async () => [{ id: "acc", accountId: "li", status: "connected" }],
   getProductProfile: async () => ({ averageTicketSize: 1000 }),
   listActivityDays: async () => [],
   listLeads: async () => leads,

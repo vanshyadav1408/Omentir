@@ -19,19 +19,48 @@ export const MAX_EXCLUSIONS_PER_WORKSPACE = 5000;
 // shows it on a profile ("Acme" vs "Acme, Inc."). Dropped before comparing.
 const COMPANY_SUFFIXES = new Set([
   "inc", "incorporated", "llc", "ltd", "limited", "corp", "corporation", "co", "company",
-  "gmbh", "ag", "sa", "sas", "sarl", "bv", "nv", "plc", "pte", "pty", "pvt", "private",
-  "oy", "ab", "as", "aps", "srl", "spa", "kk", "lp", "llp",
+  "gmbh", "ag", "kg", "se", "sa", "sas", "sarl", "bv", "nv", "plc", "pte", "pty", "pvt", "private",
+  "oy", "ab", "as", "aps", "srl", "spa", "kk", "lp", "llp", "ltda", "spzoo", "sadecv",
 ]);
 
-export function companyExclusionKey(name: string) {
-  const words = name
+// In any script: with Latin letters only, "腾讯" was an empty name, so it was
+// skipped and its people were contacted.
+function companyWords(name: string) {
+  return name
+    // The last two only join or colour an emoji.
+    .replace(/[™℠®©\u200d\ufe0f]/g, " ")
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean);
-  while (words.length > 1 && COMPANY_SUFFIXES.has(words[words.length - 1])) words.pop();
-  return words.join("");
+}
+
+export function companyExclusionKey(name: string) {
+  const words = companyWords(name);
+  for (;;) {
+    // "S.A.", "N.V." and "Sp. z o.o." are several words here, so the last few
+    // are read together, the longest first.
+    const suffix = [5, 4, 3, 2, 1].find(
+      (count) => count < words.length && COMPANY_SUFFIXES.has(words.slice(-count).join("")),
+    );
+    if (!suffix) return words.join("");
+    words.splice(-suffix);
+  }
+}
+
+// A company link runs the words of a name together, so "thebrowsercompany"
+// must match "The Browser Company", where the last word looks like a suffix.
+// "KDDI株式会社" is also written KDDI, and people list customers by website.
+function companyKeys(name: string) {
+  const latin = companyWords(name.normalize("NFKD").replace(/[^\p{Script=Latin}\p{N}\p{M}\p{P}\p{Z}]+/gu, " ")).join(" ");
+  const site = name.trim().match(/^(?:www\.)?([a-z0-9-]{2,})(?:\.[a-z]{2,}){1,2}\/?$/i)?.[1] || "";
+  return [
+    companyExclusionKey(name),
+    companyWords(name).join(""),
+    /\p{Script=Latin}/u.test(latin) ? companyExclusionKey(latin) : "",
+    companyExclusionKey(site),
+  ].filter(Boolean);
 }
 
 // The profile's public id (linkedin.com/in/<id>), lowercased. Empty when the
@@ -61,7 +90,9 @@ function linkedInCompanySlug(value: string) {
     const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
     const host = url.hostname.toLowerCase();
     if (host !== "linkedin.com" && !host.endsWith(".linkedin.com")) return "";
-    return url.pathname.match(/^\/company\/([^/]+)/i)?.[1] || "";
+    const slug = decodeURIComponent(url.pathname.match(/^\/company\/([^/]+)/i)?.[1] || "");
+    // A link by number does not say which name to look for on profiles.
+    return /^\d+$/.test(slug) ? "" : slug;
   } catch {
     return "";
   }
@@ -94,6 +125,14 @@ export function parseExclusionInput(text: string): ParsedExclusion[] {
   return entries;
 }
 
+/** Lines that are neither a person nor a company, so nobody takes them for blocked. */
+export function unreadableExclusions(text: string) {
+  return text
+    .split(/[\r\n;]+/)
+    .map((line) => line.trim())
+    .filter((line) => line && !parseExclusionInput(line).length);
+}
+
 function countryLabel(key: string) {
   return key.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
@@ -110,10 +149,16 @@ export function parseCountryExclusion(name: string): ParsedExclusion | null {
 
 export type ExclusionKeys = { profiles: Set<string>; companies: Set<string>; countries: Set<string> };
 
-export function buildExclusionKeys(entries: Array<{ kind: ExclusionKind; key: string }>): ExclusionKeys {
+export function buildExclusionKeys(
+  entries: Array<{ kind: ExclusionKind; key: string; value?: string }>,
+): ExclusionKeys {
   const keys: ExclusionKeys = { profiles: new Set(), companies: new Set(), countries: new Set() };
   for (const entry of entries) {
-    (entry.kind === "profile" ? keys.profiles : entry.kind === "country" ? keys.countries : keys.companies).add(entry.key);
+    if (entry.kind === "company") {
+      for (const key of [entry.key, ...companyKeys(entry.value || "")]) keys.companies.add(key);
+    } else {
+      (entry.kind === "profile" ? keys.profiles : keys.countries).add(entry.key);
+    }
   }
   return keys;
 }
@@ -132,7 +177,6 @@ export function isLeadExcluded(
 ) {
   const profile = profileExclusionKey(lead.linkedInUrl || "");
   if (profile && keys.profiles.has(profile)) return true;
-  const company = companyExclusionKey(lead.company || "");
-  if (company && keys.companies.has(company)) return true;
+  if (companyKeys(lead.company || "").some((key) => keys.companies.has(key))) return true;
   return isLocationBlocked(lead.location, keys);
 }

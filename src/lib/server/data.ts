@@ -33,7 +33,8 @@ import { sendWindowTimeZoneForLead } from "./lead-time-zone";
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { OUTREACH_COLLECTION, outreachLeadKey, recordOutreach, type MessageContext, type OutreachInput } from "./outreach-events";
 import { addInviteLimitSignal } from "./outreach-rules";
-import { BACKFEED_STATE_COLLECTION, planBackfeedRestore, type BackfeedState } from "./backfeed";
+import { intentProduct } from "./intent-scoring";
+import { BACKFEED_RESULTS_COLLECTION, BACKFEED_STATE_COLLECTION, MISSING_ACCOUNT_ERROR, planBackfeedRestore, type BackfeedState } from "./backfeed";
 import { resolveUsableLinkedInAccount } from "@/lib/linkedin-account-fallback";
 import { isOwnLinkedInId, memberIdFromOwnAccountId } from "./linkedin-own/ids";
 import { invalidateOwnSession, ownSessionDocument, type StoredLinkedInSession } from "./linkedin-own/session-store";
@@ -70,8 +71,13 @@ import { lastInboundMessage, sequenceOutboundMessageTimes } from "./action-timel
 import { queueLeadAvatarPersist } from "./lead-avatar-cache";
 import {
   canEnrollLeadForOutreach,
+  enrollmentBlocksAiReply,
+  enrollmentIsTerminalForSequence,
   leadOutcomeNotificationLockId,
+  isHotReply,
   MEETING_BOOKED_CONFIDENCE,
+  LEADS_ONLY_OUTREACH_ERROR,
+  UNCONFIRMED_PROVIDER_SEND_PREFIX,
   USER_STOPPED_OUTREACH_ERROR,
   OWNER_MESSAGED_OUTREACH_ERROR,
   type LeadOutcomeNotificationKind,
@@ -108,6 +114,11 @@ import {
   type ActivityDayTotals,
 } from "@/lib/activity-overview";
 import { DEFAULT_DAILY_DIGEST_EMAIL_ENABLED, DEFAULT_DAILY_DIGEST_HOUR, billingAllowsDailyDigestEmail } from "@/lib/daily-digest";
+import {
+  campaignGoalForAgentForm,
+  messageToneForAgentForm,
+  writingRulesEnabledFor,
+} from "@/lib/agent-setup-defaults";
 
 const DEFAULT_SETTINGS: WorkspaceSettings = {
   dailyInviteLimit: 10,
@@ -484,6 +495,7 @@ const WORKSPACE_SCOPED_COLLECTIONS = [
   "leadSignals",
   "discoveryBacklog",
   "leadRejections",
+  "workspaceLeadHistory",
   "campaigns",
   "campaignEnrollments",
   "conversations",
@@ -494,6 +506,7 @@ const WORKSPACE_SCOPED_COLLECTIONS = [
   "activityEvents",
   OUTREACH_COLLECTION,
   BACKFEED_STATE_COLLECTION,
+  BACKFEED_RESULTS_COLLECTION,
   "usageDays",
   "linkedInConnectTokens",
   "notificationLocks",
@@ -599,7 +612,6 @@ export async function deleteOwnerWorkspaces(ownerId: string) {
   const workspaces = await listWorkspacesForOwner(ownerId);
   for (const workspace of workspaces) {
     await deleteOwnedWorkspace(ownerId, workspace.id);
-    await deleteDocsForWorkspace("workspaceLeadHistory", workspace.id);
     await collection<Workspace>("workspaces").doc(workspace.id).delete();
   }
   await getDb().collection("mailingList").doc(ownerId).delete();
@@ -832,31 +844,44 @@ export async function updateWorkspaceSettings(
   workspaceId: string,
   settings: Partial<WorkspaceSettings>,
 ) {
-  const workspace = await ensureWorkspace(workspaceId);
-  const next = withDefaultSettings({ ...workspace.settings, ...settings });
+  await ensureWorkspace(workspaceId);
   const ref = collection<Workspace>("workspaces").doc(workspaceId);
-  const patch = { settings: next, updatedAt: nowIso() };
-  if (settings.backfeedEnabled === false) {
+  const stateRef = collection<BackfeedState>(BACKFEED_STATE_COLLECTION).doc(workspaceId);
+  const updatedAt = nowIso();
+  // Read and written together. Two saves at the same moment used to start from
+  // the same old settings, and the later one undid the other: a pause of all
+  // outreach could be lost, or Backfeed could switch itself back on.
+  let placesChanged = false;
+  let moreMessages = false;
+  const saved = await getDb().runTransaction(async (transaction) => {
+    const workspace = (await transaction.get(ref)).data();
+    const state = settings.backfeedEnabled === false ? (await transaction.get(stateRef)).data() : undefined;
+    const next = withDefaultSettings({ ...workspace?.settings, ...settings });
+    placesChanged =
+      next.dailyInviteLimit !== workspace?.settings?.dailyInviteLimit ||
+      Boolean(workspace?.settings?.outreachPaused && !next.outreachPaused);
+    moreMessages = next.dailyMessageLimit > (workspace?.settings?.dailyMessageLimit ?? Infinity);
+    transaction.update(ref, { settings: next, updatedAt });
     // Re-enabling before undo starts must never revive a plan from before
     // the switch-off. The tick will finish the undo if this request dies.
-    const stateRef = collection<BackfeedState>(BACKFEED_STATE_COLLECTION).doc(workspaceId);
-    await getDb().runTransaction(async (transaction) => {
-      const state = (await transaction.get(stateRef)).data();
-      transaction.update(ref, patch);
-      if (state && state.mode !== "off") {
-        transaction.update(stateRef, {
-          mode: "off",
-          reason: "switched_off",
-          runId: FieldValue.delete(),
-          restoreLeft: state.restoreLeft || 1,
-          updatedAt: patch.updatedAt,
-        });
-      }
+    if (state && state.mode !== "off") {
+      transaction.update(stateRef, {
+        mode: "off",
+        reason: "switched_off",
+        runId: FieldValue.delete(),
+        restoreLeft: state.restoreLeft || 1,
+        updatedAt,
+      });
+    }
+    return next;
+  });
+  if (placesChanged) await replanQueuedInvites(workspaceId);
+  if (moreMessages) {
+    await bringQueuedMessagesForward(workspaceId).catch((error) => {
+      console.error(`[data] waiting messages of ${workspaceId} keep their times:`, error);
     });
-  } else {
-    await ref.update(patch);
   }
-  return next;
+  return saved;
 }
 
 // Workspaces whose outreach is switched off in Settings.
@@ -1321,6 +1346,9 @@ export async function saveLinkedInAccount(
     transaction.set(accountRef, account, { merge: true });
   });
   if (input.ownSession) invalidateOwnSession(input.accountId);
+  if (existingAccount?.status !== "connected" && input.status === "connected") {
+    await Promise.all(allowedWorkspaceIds.map(replanQueuedInvites));
+  }
   return account;
 }
 
@@ -1393,7 +1421,7 @@ function normalizeRunAtHour(hour: number | undefined) {
   return Math.min(23, Math.max(0, Math.trunc(hour)));
 }
 
-function assertAgentSetupComplete(input: CreateAgentInput) {
+async function assertAgentSetupComplete(workspaceId: string, input: CreateAgentInput) {
   if (input.mode === "outreach") return;
 
   const competitors = input.signalSources?.competitorUrls?.some((value) => value.trim());
@@ -1442,6 +1470,11 @@ function assertAgentSetupComplete(input: CreateAgentInput) {
       founderUrls: input.signalSources?.founderUrls || [],
     });
     if (problem) throw new Error(problem);
+    // Everyone these agents find is judged against the product, so without one
+    // every run fails.
+    if (!intentProduct(await getProductProfile(workspaceId))) {
+      throw new Error("Describe your product in Workspace before running Intent Signals.");
+    }
   }
 }
 
@@ -1460,7 +1493,7 @@ export async function createAgent(
   workspaceId: string,
   input: CreateAgentInput,
 ) {
-  assertAgentSetupComplete(input);
+  await assertAgentSetupComplete(workspaceId, input);
   const mode = coerceAgentMode(input);
   const workspace = await getWorkspace(workspaceId);
   const agentLimit = entitlementsFor(workspace).limits.agents;
@@ -1529,7 +1562,7 @@ export async function updateAgent(
   agentId: string,
   input: CreateAgentInput,
 ) {
-  assertAgentSetupComplete(input);
+  await assertAgentSetupComplete(workspaceId, input);
   const mode = coerceAgentMode(input);
   const ref = collection<Agent>("agents").doc(agentId);
   const snap = await ref.get();
@@ -1562,13 +1595,20 @@ export async function updateAgent(
     signalSources: withDefaultSignalSources(input.signalSources),
     targetGroupId: group.id,
     targetGroupName: group.name,
-    status: agent.status === "paused" ? "paused" : "active",
-    runStartedAt: FieldValue.delete() as unknown as string,
     updatedAt: nowIso(),
   };
 
-  await ref.update(patch);
-  return { ...agent, ...patch } as Agent;
+  return getDb().runTransaction(async (transaction) => {
+    const current = (await transaction.get(ref)).data();
+    if (!current) throw new Error("Agent not found.");
+    // An edit clears an error. It leaves a pause and a search in progress alone,
+    // also one that began while the group was being renamed: marking a searching
+    // agent active made it due again, so the next tick started a second search.
+    const saved = { ...patch, ...(current.status === "error" ? { status: "active" as const } : {}) };
+    // The problem was the search as it was. The next run says it again if it holds.
+    transaction.update(ref, { ...saved, searchProblem: FieldValue.delete() });
+    return { ...current, ...saved, searchProblem: undefined };
+  });
 }
 
 // The UI can launch a second outreach agent. MCP/API attach outreach to the
@@ -1583,6 +1623,9 @@ export async function allowOutreachOnAgent(workspaceId: string, agentId: string)
   }
   if (!agent.leadsOnly) return agent;
 
+  // Outreach ended for the people it found so far. A row whose turn did not
+  // come while the switch was on is still waiting and would go out now.
+  await stopEnrollmentsForAgentLeads(workspaceId, agentId, LEADS_ONLY_OUTREACH_ERROR);
   const timestamp = nowIso();
   await ref.update({
     leadsOnly: FieldValue.delete(),
@@ -1595,8 +1638,8 @@ export async function allowOutreachOnAgent(workspaceId: string, agentId: string)
 // The agent card's "Leads only" switch. Turning it on skips assertAgentMayUseGroup
 // on purpose: an existing full agent always has a campaign on its group, which
 // that check exists to refuse. It is safe anyway because the send paths key on
-// the lead's source agent (isSourcedByLeadsOnlyAgent), not on the group, so the
-// agent's leads stop being contacted in every group on the next tick.
+// the lead's source agent (isSourcedByLeadsOnlyAgent), not on the group. The
+// flag comes first, so nothing new starts while the rows are being stopped.
 export async function setAgentLeadsOnly(
   workspaceId: string,
   agentId: string,
@@ -1617,6 +1660,8 @@ export async function setAgentLeadsOnly(
 
   const patch = { leadsOnly: true, updatedAt: nowIso() };
   await ref.update(patch);
+  await stopEnrollmentsForAgentLeads(workspaceId, agentId, LEADS_ONLY_OUTREACH_ERROR);
+  await replanQueuedInvites(workspaceId);
   return { ...agent, ...patch } as Agent;
 }
 
@@ -1637,13 +1682,20 @@ async function nextAgentSlot(agent: Agent) {
   }
 }
 
-// The agent's daily slot on the workspace's next local day. Used once the daily
+// The local day a lead search counts for: the one it was due on, also when it
+// starts or ends after midnight. Counted on the next day it used up that day's
+// leads, and nothing was left to look for when the agent's own hour came.
+export function leadDiscoveryDay(agent: Agent, timezone: string | undefined) {
+  return zonedParts(timezone, Date.parse(agent.nextRunAt));
+}
+
+// The agent's daily slot on the local day after this run's. Used once the daily
 // lead filter cap is spent: a slot later today would only wake the agent to
 // find the cap still used up, and the cap resets at local midnight.
 export async function nextDayAgentSlot(agent: Agent) {
   try {
     const { timezone } = await getWorkspace(agent.workspaceId);
-    const local = zonedParts(timezone, Date.now());
+    const local = leadDiscoveryDay(agent, timezone);
     const midnight = zonedTimeToUtc(timezone, {
       year: local.year,
       month: local.month,
@@ -1680,46 +1732,65 @@ async function updateAgentDoc(agentId: string, patch: Record<string, unknown>): 
   }
 }
 
+// Ends the run `agent` was claimed for (markAgentStarted). False = the agent is
+// gone, or was started again since and that newer run owns it now.
 export async function markAgentRun(
   agent: Agent,
   ok: boolean,
-  options?: { nextRunAt?: string },
+  options?: { nextRunAt?: string; searchProblem?: Agent["searchProblem"] },
 ) {
-  return updateAgentDoc(agent.id, {
-    status: ok ? "active" : "error",
-    lastRunAt: nowIso(),
-    runStartedAt: FieldValue.delete(),
-    nextRunAt: options?.nextRunAt || (await nextAgentSlot(agent)),
-    updatedAt: nowIso(),
+  const nextRunAt = options?.nextRunAt || (await nextAgentSlot(agent));
+  const ref = collection<Agent>("agents").doc(agent.id);
+  return getDb().runTransaction(async (transaction) => {
+    const current = (await transaction.get(ref)).data();
+    if (!current || current.runStartedAt !== agent.runStartedAt) return false;
+    transaction.update(ref, {
+      // A search takes up to 15 minutes. Paused in that time stays paused.
+      ...(current.status === "paused" ? {} : { status: ok ? "active" : "error" }),
+      lastRunAt: nowIso(),
+      runStartedAt: FieldValue.delete(),
+      searchProblem: options?.searchProblem || FieldValue.delete(),
+      nextRunAt,
+      updatedAt: nowIso(),
+    });
+    return true;
   });
 }
 
-// Push an agent's next run to its next daily slot without recording a run or
-// changing its status - for agents the tick skips (e.g. workspace without an
-// active subscription). Leaving nextRunAt in the past keeps the agent due on
-// every tick, re-reading its workspace forever for nothing.
+// Look again in an hour, without recording a run or changing the status - for
+// agents the tick skips (e.g. workspace without an active subscription).
+// Leaving nextRunAt in the past keeps the agent due on every tick, re-reading
+// its workspace forever for nothing. Its next daily slot is too late: a
+// customer who paid again waited up to a day for the first search.
 export async function deferAgentRun(agent: Agent) {
-  return updateAgentDoc(agent.id, {
-    nextRunAt: await nextAgentSlot(agent),
-    updatedAt: nowIso(),
+  const ref = collection<Agent>("agents").doc(agent.id);
+  await getDb().runTransaction(async (transaction) => {
+    const current = (await transaction.get(ref)).data();
+    if (!current || !canClaimAgentRun(current)) return;
+    transaction.update(ref, {
+      // Only a run that a restart cut off is due while "running", and it stays
+      // due on every tick until that status is gone.
+      ...(current.status === "running" ? { status: "active", runStartedAt: FieldValue.delete() } : {}),
+      nextRunAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      updatedAt: nowIso(),
+    });
   });
 }
 
 // Claims the run. The tick releases its lock once sends finish while
 // discovery keeps going, so a later tick can run an agent that this tick's
 // (now stale) due list still holds. Re-checking inside a transaction means
-// only one of them starts it. False = gone, paused, or already run/running.
+// only one of them starts it. Returns the agent as stored now, so the run uses
+// edits saved while it waited its turn. Null = gone, paused, or already
+// run/running.
 export async function markAgentStarted(agent: Agent) {
   const ref = collection<Agent>("agents").doc(agent.id);
   return getDb().runTransaction(async (transaction) => {
     const current = (await transaction.get(ref)).data();
-    if (!current || !canClaimAgentRun(current)) return false;
-    transaction.update(ref, {
-      status: "running",
-      runStartedAt: nowIso(),
-      updatedAt: nowIso(),
-    });
-    return true;
+    if (!current || !canClaimAgentRun(current)) return null;
+    const started = { status: "running" as const, runStartedAt: nowIso(), updatedAt: nowIso() };
+    transaction.update(ref, started);
+    return { ...current, ...started };
   });
 }
 
@@ -1742,17 +1813,67 @@ export async function pauseAgent(workspaceId: string, agentId: string) {
     throw new Error("Agent not found.");
   }
 
-  await ref.update({
-    status: "paused",
-    runStartedAt: FieldValue.delete(),
-    updatedAt: nowIso(),
-  });
+  // runStartedAt stays: a search under way runs to its end, and resumeAgent
+  // must not start a second one next to it.
+  await ref.update({ status: "paused", updatedAt: nowIso() });
 
   await capturePostHogEvent({
     event: "agent_paused",
     distinctId: workspaceId,
     properties: { agent_id: agentId },
   });
+  // The agent is paused already, so nothing goes out whatever happens here.
+  try {
+    await parkWaitingInvites(workspaceId, agentId);
+  } catch (error) {
+    console.error(
+      `[data] pauseAgent could not free the places of ${agentId}:`,
+      error instanceof Error ? error.message : error,
+    );
+  }
+  await replanQueuedInvites(workspaceId);
+}
+
+// The campaign rows of the leads an agent found, or only of the ones nobody has
+// contacted yet.
+async function listAgentLeadRows(workspaceId: string, agentId: string, notContacted = false) {
+  let query = collection<Lead>("leads")
+    .where("workspaceId", "==", workspaceId)
+    .where("sourceAgentId", "==", agentId);
+  if (notContacted) query = query.where("outreachStatus", "==", "new");
+  const leads = await query.select().get();
+  const snaps = await Promise.all(
+    chunkIds(leads.docs.map((doc) => doc.id)).map((chunk) =>
+      collection<CampaignEnrollment>("campaignEnrollments")
+        .where("leadId", "in", chunk)
+        .select(...RESERVED_SEND_FIELDS)
+        .get(),
+    ),
+  );
+  return snaps.flatMap((snap) => snap.docs).filter((doc) => doc.data().workspaceId === workspaceId);
+}
+
+// A paused agent's waiting invites must not hold places on their account's line:
+// nothing goes out on them, and other agents would wait behind empty days. The
+// mark is the one the tick sets when it parks a paused lead. The time stays, so
+// a resume knows the order. A waiting follow-up is left alone: its time says
+// when its wait step ends.
+async function parkWaitingInvites(workspaceId: string, agentId: string) {
+  const [campaigns, docs] = await Promise.all([
+    listCampaigns(workspaceId),
+    listAgentLeadRows(workspaceId, agentId, true),
+  ]);
+  const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
+  const pausedDeferredAt = nowIso();
+  const parked = await updateUnchangedRows(
+    docs
+      .filter((doc) => waitsForItsPlace(doc, campaignsById.get(doc.data().campaignId)))
+      .map((doc) => ({ doc, patch: { pausedDeferredAt } })),
+  );
+  // Resumed while the marks were written: that resume did not see them all.
+  const agent = await getAgent(workspaceId, agentId);
+  if (agent && agent.status !== "paused") await wakeAgentPausedEnrollments(workspaceId, agentId);
+  return parked;
 }
 
 export async function resumeAgent(workspaceId: string, agentId: string) {
@@ -1770,11 +1891,19 @@ export async function resumeAgent(workspaceId: string, agentId: string) {
   // back to the agent's chosen local hour.
   // Clears error status the same way as paused: a failed discovery run must
   // not trap the agent forever when the user hits resume.
-  await ref.update({
-    status: "active",
-    runStartedAt: FieldValue.delete(),
-    nextRunAt: nowIso(),
-    updatedAt: nowIso(),
+  await getDb().runTransaction(async (transaction) => {
+    const current = (await transaction.get(ref)).data();
+    // Paused and resumed during one search: that search is the activity.
+    const searching =
+      current?.runStartedAt && !isAgentDueForRun({ ...current, status: "running" });
+    transaction.update(ref, searching
+      ? { status: "running", updatedAt: nowIso() }
+      : {
+          status: "active",
+          runStartedAt: FieldValue.delete(),
+          nextRunAt: nowIso(),
+          updatedAt: nowIso(),
+        });
   });
 
   await capturePostHogEvent({
@@ -1793,48 +1922,23 @@ export async function resumeAgent(workspaceId: string, agentId: string) {
   // hit transient Firestore errors; that must not surface as "resume failed"
   // and flip the UI back to Error/Paused.
   try {
-    await wakeAgentPausedEnrollments(workspaceId, agent);
+    await wakeAgentPausedEnrollments(workspaceId, agentId);
   } catch (error) {
     console.error(
       `[data] resumeAgent wake enrollments failed for ${agentId}:`,
       error instanceof Error ? error.message : error,
     );
   }
+  await replanQueuedInvites(workspaceId);
 }
 
 // The tick parks enrollments of a paused agent's leads a day out (marked with
-// pausedDeferredAt, like a paused campaign's), so resume must pull them back
-// into the due window or the agent's outreach sits idle for up to a day.
-// Waking an enrollment whose campaign is itself paused is harmless: the next
-// tick re-parks it.
-async function wakeAgentPausedEnrollments(workspaceId: string, agent: Agent) {
-  const leads = await listLeads(workspaceId, agent.targetGroupId, 5000);
-  const leadIds = new Set(
-    leads.filter((lead) => lead.sourceAgentId === agent.id).map((lead) => lead.id),
-  );
-  if (leadIds.size === 0) return 0;
-
-  const snap = await collection<CampaignEnrollment>("campaignEnrollments")
-    .where("workspaceId", "==", workspaceId)
-    .get();
-  const parked = snap.docs.filter((doc) => {
-    const enrollment = doc.data();
-    return Boolean(enrollment.pausedDeferredAt) && leadIds.has(enrollment.leadId);
-  });
-
-  const now = nowIso();
-  for (let index = 0; index < parked.length; index += 450) {
-    const batch = getDb().batch();
-    parked.slice(index, index + 450).forEach((doc) =>
-      batch.update(doc.ref, {
-        nextActionAt: now,
-        pausedDeferredAt: FieldValue.delete(),
-        updatedAt: now,
-      }),
-    );
-    await batch.commit();
-  }
-  return parked.length;
+// pausedDeferredAt, like a paused campaign's), and pauseAgent marks the invites
+// that wait further back. Resume must give them all a time again, or the agent's
+// outreach sits idle.
+async function wakeAgentPausedEnrollments(workspaceId: string, agentId: string) {
+  const docs = await listAgentLeadRows(workspaceId, agentId);
+  return wakeParkedEnrollments(workspaceId, docs.filter((doc) => doc.data().pausedDeferredAt));
 }
 
 // Deleting an agent removes everything it drives, permanently: outreach to
@@ -1843,7 +1947,7 @@ async function wakeAgentPausedEnrollments(workspaceId: string, agent: Agent) {
 // agent still feeds the same group, the group and its campaigns belong to
 // that agent and are kept. Otherwise deleteGroup permanently removes the
 // group's leads and related outreach rows.
-export async function deleteAgent(workspaceId: string, agentId: string) {
+export async function deleteAgent(workspaceId: string, agentId: string, keepsGroup = false) {
   const ref = collection<Agent>("agents").doc(agentId);
   const snap = await ref.get();
   const agent = snap.data();
@@ -1859,15 +1963,17 @@ export async function deleteAgent(workspaceId: string, agentId: string) {
     runStartedAt: FieldValue.delete(),
     updatedAt: nowIso(),
   });
-  await stopEnrollmentsForAgentLeads(workspaceId, agentId);
+  await stopEnrollmentsForAgentLeads(
+    workspaceId, agentId, "The agent that sourced this lead was deleted; outreach stopped.",
+  );
   await ref.delete();
   await collection("discoveryBacklog").doc(agentId).delete();
-  await collection("leadRejections").doc(agentId).delete();
+  await replanQueuedInvites(workspaceId);
 
   const groupStillFed = (await listAgents(workspaceId)).some(
     (other) => other.id !== agentId && other.targetGroupId === agent.targetGroupId,
   );
-  if (groupStillFed) return;
+  if (groupStillFed || keepsGroup) return;
 
   const campaigns = await listCampaigns(workspaceId);
   for (const campaign of campaigns) {
@@ -1878,11 +1984,31 @@ export async function deleteAgent(workspaceId: string, agentId: string) {
   await deleteGroup(workspaceId, agent.targetGroupId);
 }
 
-// A deleted agent must leave no outreach behind. Stop every non-stopped
-// enrollment of the leads it sourced - including "replied" ones, which the
-// unibox webhook would otherwise re-arm into another AI reply when the lead
-// writes back.
-async function stopEnrollmentsForAgentLeads(workspaceId: string, agentId: string) {
+// A later message or acceptance from the lead wakes a finished sequence, an
+// expired invite and a conversation the AI rests in, so a stop has to end those
+// too. Only a row that is blocked for good is over.
+function canStillContact(enrollment: CampaignEnrollment) {
+  return !enrollmentIsTerminalForSequence(enrollment.status) || !enrollmentBlocksAiReply(enrollment);
+}
+
+// A send in flight keeps its claim: only the code that made it knows whether
+// the send went out, and gives the claim up. A row that was over already keeps
+// its status and its date: totals read there that the lead replied, and when.
+// The reason alone keeps the AI from answering them again. After a message of
+// the owner's own, totals go by the conversation instead (takeover-counts.ts).
+function stopPatch(enrollment: CampaignEnrollment, reason: string, now: string) {
+  const keepsStatus =
+    reason !== OWNER_MESSAGED_OUTREACH_ERROR && enrollmentIsTerminalForSequence(enrollment.status);
+  return {
+    pausedDeferredAt: FieldValue.delete(),
+    lastError: reason,
+    ...(keepsStatus ? {} : { status: "stopped" as const, updatedAt: now }),
+  };
+}
+
+// An agent that was deleted or made leads only must leave no outreach behind.
+// Stops every enrollment of the leads it sourced, in whatever campaign.
+async function stopEnrollmentsForAgentLeads(workspaceId: string, agentId: string, reason: string) {
   const leads = await listLeads(workspaceId, undefined, 5000);
   const leadIds = new Set(
     leads.filter((lead) => lead.sourceAgentId === agentId).map((lead) => lead.id),
@@ -1894,24 +2020,65 @@ async function stopEnrollmentsForAgentLeads(workspaceId: string, agentId: string
     .get();
   const live = snap.docs.filter((doc) => {
     const enrollment = doc.data();
-    return leadIds.has(enrollment.leadId) && enrollment.status !== "stopped";
+    return leadIds.has(enrollment.leadId) && canStillContact(enrollment);
   });
 
   const now = nowIso();
   for (let index = 0; index < live.length; index += 450) {
     const batch = getDb().batch();
-    live.slice(index, index + 450).forEach((doc) =>
-      batch.update(doc.ref, {
-        status: "stopped",
-        pendingAction: FieldValue.delete(),
-        pausedDeferredAt: FieldValue.delete(),
-        lastError: "The agent that sourced this lead was deleted; outreach stopped.",
-        updatedAt: now,
-      }),
-    );
+    live.slice(index, index + 450).forEach((doc) => batch.update(doc.ref, stopPatch(doc.data(), reason, now)));
     await batch.commit();
   }
   return live.length;
+}
+
+// createAgent makes a new group right before the agent. An older one was there.
+const NEW_GROUP_MS = 60_000;
+
+/** Takes back an agent whose launch failed, with the people it was just given.
+ *  In a group that stays they would wait for an agent that is gone, while every
+ *  new try calls them known. Whoever was there before the launch stays, and so
+ *  does everybody another agent's campaign has written to since. */
+export async function takeBackAgent(workspaceId: string, agentId: string) {
+  const agent = await getAgent(workspaceId, agentId);
+  if (!agent) return;
+  // So that no tick contacts these people while they are sorted.
+  await collection<Agent>("agents").doc(agentId).update({ status: "paused", updatedAt: nowIso() });
+
+  const groupId = agent.targetGroupId;
+  const [group, agents, inGroup, enrollments] = await Promise.all([
+    collection<Group>("groups").doc(groupId).get().then((snap) => snap.data()),
+    listAgents(workspaceId),
+    listLeads(workspaceId, groupId),
+    listCampaignEnrollments(workspaceId),
+  ]);
+  const contacted = new Set(
+    enrollments.flatMap((row) => row.status !== "queued" || row.pendingAction || row.connectionSentAt ? [row.leadId] : []),
+  );
+  const given = inGroup.filter((lead) => lead.sourceAgentId === agentId);
+  const brought = given.filter((lead) => lead.createdAt >= agent.createdAt);
+  const isUntouched = (lead: Lead) => lead.outreachStatus === "new" && !contacted.has(lead.id);
+  const other = agents.find((item) => item.id !== agentId && item.targetGroupId === groupId);
+  if (other) {
+    for (const lead of brought.filter((lead) => !isUntouched(lead))) {
+      await updateLead(workspaceId, lead.id, { sourceAgentId: other.id });
+    }
+  }
+
+  const isNewGroup = !other && group &&
+    Date.parse(agent.createdAt) - Date.parse(group.createdAt) < NEW_GROUP_MS;
+  // Old leads the import took in go back to having no group.
+  const returned = isNewGroup ? given.filter((lead) => !brought.includes(lead)) : [];
+  for (const lead of returned) {
+    await updateLead(workspaceId, lead.id, { groupIds: lead.groupIds.filter((id) => id !== groupId) });
+  }
+  await deleteAgent(workspaceId, agentId, !isNewGroup);
+  if (isNewGroup) return;
+
+  const deleted = await deleteLeadsBelongingToGroup(workspaceId, groupId, brought.filter(isUntouched));
+  if (!deleted) return;
+  await collection<Group>("groups").doc(groupId)
+    .update({ leadCount: FieldValue.increment(-deleted), updatedAt: nowIso() });
 }
 
 export async function listGroups(workspaceId: string) {
@@ -1920,11 +2087,18 @@ export async function listGroups(workspaceId: string) {
 }
 
 export async function createOrGetGroup(workspaceId: string, name: string, description: string) {
-  const normalized = cleanId(name) || "leads";
-  const id = `${workspaceId}-${normalized}`;
+  // cleanId keeps Latin letters only, and a renamed group keeps its id. By that
+  // id alone every Chinese or Russian name was one group, a new "Founders" got
+  // the list renamed to "CTOs", and two agents shared leads and outreach. So the
+  // group with an id is only the one asked for while it still has the name.
+  const asWritten = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+  const plainId = `${workspaceId}-${cleanId(name) || "leads"}`;
+  const ids = [plainId, `${plainId}-${hashId(asWritten(name)).slice(0, 8)}`];
+  const taken = await Promise.all(ids.map(async (id) => (await collection<Group>("groups").doc(id).get()).data()));
+  const existing = taken.find((group) => group && asWritten(group.name) === asWritten(name));
+  if (existing) return existing;
+  const id = ids.find((_, index) => !taken[index]) || `${plainId}-${randomBytes(4).toString("hex")}`;
   const ref = collection<Group>("groups").doc(id);
-  const existing = await ref.get();
-  if (existing.exists) return existing.data() as Group;
 
   const timestamp = nowIso();
   const group: Group = {
@@ -1973,8 +2147,9 @@ async function commitInBatches(
 // Permanently delete leads in a group and their enrollments, conversations,
 // and discovery signals. Used when a lead group is removed so nothing about
 // those people stays in the workspace (no orphaned groupIds-only rows).
-async function deleteLeadsBelongingToGroup(workspaceId: string, groupId: string) {
-  const leads = await listLeads(workspaceId, groupId);
+// With `only`, just these people of the group.
+async function deleteLeadsBelongingToGroup(workspaceId: string, groupId: string, only?: Lead[]) {
+  const leads = only ?? (await listLeads(workspaceId, groupId));
   if (!leads.length) return 0;
 
   const leadIds = leads.map((lead) => lead.id);
@@ -2029,7 +2204,7 @@ async function deleteLeadsBelongingToGroup(workspaceId: string, groupId: string)
       .where("groupId", "==", groupId)
       .get();
     await commitInBatches(
-      signalSnap.docs.map((doc) => doc.ref),
+      signalSnap.docs.filter((doc) => !only || leadIdSet.has(doc.data().leadId || "")).map((doc) => doc.ref),
       (batch, ref) => batch.delete(ref),
     );
   } catch (error) {
@@ -2094,6 +2269,36 @@ export async function listLeads(workspaceId: string, groupId?: string, limit?: n
 export async function listLeadsUpdatedSince(since: string) {
   const snap = await collection<Lead>("leads").where("updatedAt", ">=", since).get();
   return snap.docs.map((doc) => doc.data());
+}
+
+// For the daily digest. A count() costs next to nothing, so unlike a read of
+// the leads it needs no limit that cuts a large workspace short.
+export async function countLeadsCreatedSince(workspaceId: string, since: string) {
+  const leads = collection<Lead>("leads").where("workspaceId", "==", workspaceId);
+  try {
+    // Requires composite index (workspaceId ASC, createdAt ASC).
+    return (await leads.where("createdAt", ">=", since).count().get()).data().count;
+  } catch (error) {
+    // Index may still be building after deploy.
+    console.warn(
+      "[data] countLeadsCreatedSince failed; counting among 2,000 leads:",
+      error instanceof Error ? error.message : error,
+    );
+    const snap = await leads.limit(2000).select("createdAt").get();
+    return snap.docs.filter((doc) => doc.data().createdAt >= since).length;
+  }
+}
+
+// For the daily digest: every way Omentir can learn of an accept notes an event.
+export async function countInvitesAcceptedSince(workspaceId: string, since: string) {
+  const snap = await getDb()
+    .collection(OUTREACH_COLLECTION)
+    .where("workspaceId", "==", workspaceId)
+    .where("kind", "==", "accepted")
+    .where("at", ">=", since)
+    .count()
+    .get();
+  return snap.data().count;
 }
 
 export async function listLeadPreviews(
@@ -2250,7 +2455,8 @@ export async function findLeadForWorkspace(input: {
         providerProfileId
           ? normalizeLinkedInProfileUrl(`https://www.linkedin.com/in/${providerProfileId}`)
           : "",
-      ].filter(Boolean),
+        // Links with a member id were stored in lower case until December 2026.
+      ].flatMap((url) => (url ? [url, url.toLowerCase()] : [])),
     ),
   ];
 
@@ -2328,8 +2534,13 @@ export async function upsertLead(workspaceId: string, groupId: string, lead: Par
       // already being worked (invited/messaged/replied/stopped). Re-applying the
       // discovery default ("new") would reset history and re-contact someone
       // mid-sequence. Status transitions go through updateLead, not upsertLead.
-      const leadFields = { ...lead };
+      const leadFields = { ...lead, linkedInUrl: linkedInUrl || existingLead.linkedInUrl };
       delete leadFields.outreachStatus;
+      // A later pass that knows less, such as a list of bare links, must not
+      // blank what we already know.
+      for (const field of ["name", "title", "company", "location", "summary"] as const) {
+        if (!leadFields[field]) delete leadFields[field];
+      }
       // First finder keeps ownership. A later leads-only re-discovery used to
       // steal sourceAgentId, so Actions / agent metrics attributed connect and
       // message work to an agent that is only allowed to find leads.
@@ -2403,7 +2614,11 @@ export async function upsertLead(workspaceId: string, groupId: string, lead: Par
   });
   if (created) {
     await recordOutreach({ kind: "discovered", workspaceId, leadId: result.id, lead: result, agent, at: result.createdAt });
-    await recordActivityEvent(workspaceId, `lead-${result.id}`, "found", result.createdAt);
+    // The lead is saved by now. A counter that fails must not tell the caller
+    // it was not, or the person is judged and paid for a second time.
+    await recordActivityEvent(workspaceId, `lead-${result.id}`, "found", result.createdAt).catch((error) => {
+      console.error("[data] could not count a found lead:", error instanceof Error ? error.message : error);
+    });
     await capturePostHogEvent({
       event: "lead_found",
       distinctId: workspaceId,
@@ -2418,7 +2633,14 @@ export async function upsertLead(workspaceId: string, groupId: string, lead: Par
   return result;
 }
 
-export async function updateLead(workspaceId: string, id: string, patch: Partial<Lead>) {
+export async function updateLead(
+  workspaceId: string,
+  id: string,
+  patch: Partial<Lead>,
+  // Checked on the stored lead inside the transaction. When it fails nothing is
+  // written.
+  onlyIf?: (current: Lead) => boolean,
+) {
   const ref = collection<Lead>("leads").doc(id);
   const safePatch = { ...patch };
   delete safePatch.id;
@@ -2432,6 +2654,7 @@ export async function updateLead(workspaceId: string, id: string, patch: Partial
     if (!lead || lead.workspaceId !== workspaceId) {
       throw new Error("Lead not found.");
     }
+    if (onlyIf && !onlyIf(lead)) return;
 
     transaction.update(ref, updatePatch({
       ...safePatch,
@@ -2475,43 +2698,76 @@ export async function markLeadSignalPromoted(
   );
 }
 
-// Candidates a discovery run found but could not score because the workspace
-// spent its daily lead filters. The agent's next run scores these first.
-// Stored as one JSON string: candidates carry optional fields Firestore rejects
-// as undefined, and the string length keeps the doc under Firestore's 1 MB.
-const DISCOVERY_BACKLOG_MAX_CHARS = 800_000;
+// What a discovery run leaves for the agent's next one: people it found but did
+// not get to judge, and the page each of its searches stopped at. `targeting` is
+// what the agent asked for then. People and pages are JSON strings: they carry
+// optional fields Firestore rejects as undefined, and a string has a length to
+// keep the document under Firestore's 1 MB.
+const BACKLOG_PEOPLE_MAX_BYTES = 650_000;
+const BACKLOG_SEARCHES_MAX_BYTES = 250_000;
 
-export async function saveDiscoveryBacklog(agent: Agent, candidates: unknown[]) {
-  const kept: unknown[] = [];
-  let size = 2;
-  for (const candidate of candidates) {
-    const length = JSON.stringify(candidate).length + 1;
-    if (size + length > DISCOVERY_BACKLOG_MAX_CHARS) break;
-    kept.push(candidate);
-    size += length;
+export type DiscoveryBacklog<T> = {
+  people: T[];
+  searches: Record<string, { next?: string; until: number }>;
+  targeting: string;
+};
+
+function parsedOr<T>(json: string | undefined, empty: T): T {
+  try {
+    return json ? (JSON.parse(json) as T) : empty;
+  } catch {
+    return empty;
   }
-  await collection("discoveryBacklog").doc(agent.id).set({
-    workspaceId: agent.workspaceId,
-    agentId: agent.id,
-    candidatesJson: JSON.stringify(kept),
-    savedAt: nowIso(),
-  });
-  return kept.length;
 }
 
-// Reads and clears the backlog. A run that hits the cap again saves whatever it
-// still could not score, so taking it up front cannot drop work.
-export async function takeDiscoveryBacklog<T>(agentId: string): Promise<T[]> {
-  const ref = collection<{ candidatesJson?: string }>("discoveryBacklog").doc(agentId);
-  const snap = await ref.get();
-  if (!snap.exists) return [];
-  await ref.delete();
-  try {
-    const parsed = JSON.parse(snap.data()?.candidatesJson || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+// The first items that fit, so callers put the most useful ones in front.
+function itemsWithin<T>(items: T[], maxBytes: number) {
+  const kept: T[] = [];
+  let size = 2;
+  for (const item of items) {
+    size += Buffer.byteLength(JSON.stringify(item)) + 1;
+    if (size > maxBytes) break;
+    kept.push(item);
   }
+  return kept;
+}
+
+// Read without clearing: a run that a deploy cuts short leaves it as it was.
+export async function readDiscoveryBacklog<T>(agentId: string): Promise<DiscoveryBacklog<T>> {
+  const snap = await collection<{ candidatesJson?: string; searchesJson?: string; targeting?: string }>("discoveryBacklog")
+    .doc(agentId)
+    .get();
+  const stored = snap.data();
+  return {
+    people: parsedOr<T[]>(stored?.candidatesJson, []),
+    searches: parsedOr<DiscoveryBacklog<T>["searches"]>(stored?.searchesJson, {}),
+    targeting: stored?.targeting || "",
+  };
+}
+
+/** Replaces what the last run left. Returns how many people were kept. */
+export async function saveDiscoveryBacklog(agent: Agent, backlog: DiscoveryBacklog<unknown>) {
+  const ref = collection("discoveryBacklog").doc(agent.id);
+  const people = itemsWithin(backlog.people, BACKLOG_PEOPLE_MAX_BYTES);
+  const searches = itemsWithin(
+    Object.entries(backlog.searches)
+      .filter(([, { until }]) => until > Date.now())
+      .sort(([, a], [, b]) => b.until - a.until),
+    BACKLOG_SEARCHES_MAX_BYTES,
+  );
+  if (!people.length && !searches.length) {
+    await ref.delete();
+    return 0;
+  }
+  await ref.set({
+    workspaceId: agent.workspaceId,
+    agentId: agent.id,
+    candidatesJson: JSON.stringify(people),
+    searchesJson: JSON.stringify(Object.fromEntries(searches)),
+    targeting: backlog.targeting,
+    savedAt: nowIso(),
+  });
+  return people.length;
 }
 
 // Answers to intent signal web searches (src/lib/server/intent-signals.ts).
@@ -2538,11 +2794,9 @@ export async function writeSignalCache(key: string, value: unknown, maxAgeMs: nu
   });
 }
 
-// People Jev rejected, one doc per agent mapping a hashed person identity to
-// the question fingerprint it was rejected under. Read workspace-wide with no
-// expiry (loadWorkspaceLeadRejections), so editing an agent does not re-judge.
-type LeadRejectionEntry = { k: string; at: string };
-
+// People an agent must not spend a profile view or a Jev call on again, keyed
+// by a hashed person identity. Read workspace-wide with no expiry
+// (loadWorkspaceLeadRejections), so editing an agent does not re-judge.
 function leadRejectionField(identity: string) {
   return hashId(identity).slice(0, 16);
 }
@@ -2551,7 +2805,7 @@ function leadRejectionField(identity: string) {
 // every agent and targeting fingerprint. Both discovery paths used different
 // identity prefixes, so check their two legacy forms.
 export async function loadWorkspaceLeadRejections(workspaceId: string) {
-  const snapshot = await collection<{ entries?: Record<string, LeadRejectionEntry> }>("leadRejections")
+  const snapshot = await collection<{ entries?: Record<string, unknown> }>("leadRejections")
     .where("workspaceId", "==", workspaceId).get();
   const rejected = new Set(snapshot.docs.flatMap((doc) => Object.keys(doc.data().entries || {})));
   return (identity: string) => {
@@ -2563,16 +2817,19 @@ export async function loadWorkspaceLeadRejections(workspaceId: string) {
   };
 }
 
-// rejections maps person identity -> question fingerprint.
+// rejections maps person identity -> why.
 export async function saveLeadRejections(agent: Agent, rejections: Map<string, string>) {
   if (!rejections.size) return;
   const at = nowIso();
-  await collection("leadRejections").doc(agent.id).set(
+  // One document per agent and month. A document may have 40,000 index entries,
+  // and a single one per agent would have reached that within months. It then
+  // refuses every write, and the agent forgets everyone it turns down.
+  await collection("leadRejections").doc(`${agent.id}_${at.slice(0, 7)}`).set(
     {
       workspaceId: agent.workspaceId,
       agentId: agent.id,
       entries: Object.fromEntries(
-        [...rejections].map(([identity, k]) => [leadRejectionField(identity), { k, at }]),
+        [...rejections].map(([identity, why]) => [leadRejectionField(identity), `${at} ${why}`]),
       ),
     },
     { merge: true },
@@ -2750,22 +3007,145 @@ export async function updateCampaign(
   }
 
   const draftChanged =
-    (patch.writingRulesEnabled !== undefined && patch.writingRulesEnabled !== campaign.writingRulesEnabled) ||
+    (patch.writingRulesEnabled !== undefined && patch.writingRulesEnabled !== writingRulesEnabledFor(campaign)) ||
     (patch.writingInstructions !== undefined &&
       patch.writingInstructions !== (campaign.writingInstructions || "")) ||
+    // An unset tone or goal is written, and shown on the form, as the default.
+    (patch.messageTone !== undefined &&
+      patch.messageTone !== messageToneForAgentForm(campaign.messageTone, true)) ||
+    (patch.campaignGoal !== undefined &&
+      patch.campaignGoal !== campaignGoalForAgentForm(campaign.campaignGoal, true)) ||
     (patch.steps && !isDeepStrictEqual(patch.steps, campaign.steps));
+  const newAccountId =
+    patch.linkedInAccountId !== campaign.linkedInAccountId ? patch.linkedInAccountId : undefined;
   const next = omitUndefined({
     ...patch,
+    // A form that cannot show the other senders only names the main account.
+    // The new one then takes the place of the old one among them.
+    ...(newAccountId && !patch.senderAccountIds && campaign.senderAccountIds?.length
+      ? {
+          senderAccountIds: campaignSenderIds({
+            senderAccountIds: campaign.senderAccountIds.map((id) =>
+              id === campaign.linkedInAccountId ? newAccountId : id,
+            ),
+          }),
+        }
+      : {}),
     ...(draftChanged ? { draftRevision: randomBytes(12).toString("hex") } : {}),
     updatedAt: nowIso(),
   });
+  const updated = { ...campaign, ...next } as Campaign;
 
+  if (newAccountId) await keepCurrentSender(workspaceId, campaign, newAccountId);
   await ref.update(next);
   if (patch.steps) {
     await remapCampaignEnrollments(workspaceId, campaignId, campaign.steps, patch.steps);
   }
   if (draftChanged) await clearMessageDrafts(workspaceId, campaignId);
-  return { ...campaign, ...next } as Campaign;
+  const handedOver =
+    patch.linkedInAccountId || patch.senderAccountIds
+      ? await handOverWaitingLeads(workspaceId, updated)
+      : 0;
+  if (handedOver || (patch.sendWindow && patch.sendWindow !== (campaign.sendWindow || "always"))) {
+    await replanQueuedInvites(workspaceId);
+  }
+  return updated;
+}
+
+// People already contacted stay with the account that contacted them, because
+// nobody else is connected to them. So before a campaign gets another account,
+// every lead without a sender of its own is given the one it has now. That also
+// covers an invite which is on its way at this moment.
+async function keepCurrentSender(workspaceId: string, campaign: Campaign, newAccountId: string) {
+  const account = await getLinkedInAccountForWorkspace(workspaceId, campaign.linkedInAccountId, {
+    fallbackToDefault: true,
+  });
+  const sender = account?.id || campaign.linkedInAccountId;
+  // Already the account that sends, for example after a reconnect.
+  if (!sender || sender === newAccountId) return;
+
+  const snap = await collection<CampaignEnrollment>("campaignEnrollments")
+    .where("workspaceId", "==", workspaceId)
+    .where("campaignId", "==", campaign.id)
+    .get();
+  await changeEnrollments(snap.docs.map((doc) => doc.ref), (enrollment) =>
+    enrollment.linkedInAccountId ? undefined : { linkedInAccountId: sender },
+  );
+}
+
+// People nobody contacted yet do not wait for an account the campaign no longer
+// sends from. They go to the accounts it has now, in the order they waited in,
+// and get free places on their new sender's line.
+async function handOverWaitingLeads(workspaceId: string, campaign: Campaign) {
+  const senders = campaignSenderIds(campaign);
+  const mustMove = (enrollment: CampaignEnrollment) =>
+    // An error at the first step: the old account could not reach them either.
+    (enrollment.status === "queued" ||
+      (enrollment.status === "error" && enrollment.currentStepIndex === 0)) &&
+    !enrollment.connectionSentAt &&
+    // An invite that may have left is looked up on the account that sent it.
+    !enrollment.pendingAction &&
+    !enrollment.lastError?.startsWith(UNCONFIRMED_PROVIDER_SEND_PREFIX) &&
+    !senders.includes(enrollmentSenderId(campaign, enrollment) || "");
+
+  const snap = await collection<CampaignEnrollment>("campaignEnrollments")
+    .where("workspaceId", "==", workspaceId)
+    .where("campaignId", "==", campaign.id)
+    .get();
+  const waiting = snap.docs
+    .filter((doc) => mustMove(doc.data()))
+    .sort((a, b) => a.data().nextActionAt.localeCompare(b.data().nextActionAt));
+  if (!senders.length || !waiting.length) return 0;
+
+  const [workspace, accounts, leads] = await Promise.all([
+    getWorkspace(workspaceId),
+    listLinkedInAccounts(workspaceId),
+    getLeadsByIds(workspaceId, waiting.map((doc) => doc.data().leadId)),
+  ]);
+  const locations = new Map(leads.map((lead) => [lead.id, lead.location]));
+  const connected = senders.filter((id) => accounts.some((account) => account.id === id));
+  const counts: Record<string, number> = {};
+  for (const doc of snap.docs) {
+    const sender = enrollmentSenderId(campaign, doc.data()) || "";
+    counts[sender] = (counts[sender] ?? 0) + 1;
+  }
+  const assigned = assignSenders(waiting.length, connected.length ? connected : senders, counts);
+
+  let moved = 0;
+  for (const sender of new Set(assigned)) {
+    const moving = waiting.filter((_, index) => assigned[index] === sender);
+    const now = Date.now();
+    const plan = await planActionSlots({
+      workspace,
+      campaign,
+      linkedInAccountId: sender,
+      actions: moving.map((doc, index) => ({
+        id: doc.id,
+        kind: campaign.steps[doc.data().currentStepIndex]?.type === "connect" ? "invite" : "message",
+        // A millisecond apart, so the planner keeps their order.
+        earliestAt: now + index,
+        timezone: sendWindowTimeZoneForLead(locations.get(doc.data().leadId), workspace.timezone),
+      })),
+    });
+    moved += await changeEnrollments(moving.map((doc) => doc.ref), (enrollment) => {
+      if (!mustMove(enrollment)) return undefined;
+      return {
+        linkedInAccountId: sender,
+        updatedAt: nowIso(),
+        // Parked rows get their time when the agent or campaign goes on.
+        ...(enrollment.pausedDeferredAt
+          ? {}
+          : {
+              nextActionAt: new Date(plan.get(enrollment.id)!).toISOString(),
+              // What the old account ran into says nothing about the new one.
+              lastError: FieldValue.delete(),
+              retryCount: FieldValue.delete(),
+              inviteCooldownParkedAt: FieldValue.delete(),
+            }),
+      };
+    });
+  }
+  return moved;
 }
 
 // Leads already waiting have a message drafted under the old instructions.
@@ -2836,9 +3216,8 @@ export async function setOutreachPolicyForGroup(
   );
   if (!campaigns.length) return 0;
 
-  await Promise.all(
-    campaigns.map((campaign) => updateCampaign(workspaceId, campaign.id, patch)),
-  );
+  // One after the other: each can plan its waiting leads around the ones before.
+  for (const campaign of campaigns) await updateCampaign(workspaceId, campaign.id, patch);
   return campaigns.length;
 }
 
@@ -2857,22 +3236,41 @@ export async function remapCampaignEnrollments(
     .where("campaignId", "==", campaignId)
     .get();
 
-  const batch = getDb().batch();
-  let remapped = 0;
+  return changeEnrollments(snap.docs.map((doc) => doc.ref), (enrollment) => {
+    if (enrollmentIsTerminalForSequence(enrollment.status)) return undefined;
+    const currentStepIndex = remapStepIndex(oldSteps, newSteps, enrollment.currentStepIndex);
+    return currentStepIndex === enrollment.currentStepIndex
+      ? undefined
+      : { currentStepIndex, updatedAt: nowIso() };
+  });
+}
 
-  for (const doc of snap.docs) {
-    const enrollment = doc.data();
-    if (enrollment.status === "stopped" || enrollment.status === "replied") continue;
-
-    const nextIndex = remapStepIndex(oldSteps, newSteps, enrollment.currentStepIndex);
-    if (nextIndex !== enrollment.currentStepIndex) {
-      batch.update(doc.ref, { currentStepIndex: nextIndex, updatedAt: nowIso() });
-      remapped += 1;
-    }
+// Changes many rows, each from what is stored at that moment: the tick keeps
+// sending while an edit is saved, and a row written from an older read would go
+// back to a message that has just gone out. Returns how many rows changed.
+async function changeEnrollments(
+  refs: FirebaseFirestore.DocumentReference<CampaignEnrollment>[],
+  change: (
+    enrollment: CampaignEnrollment,
+  ) => FirebaseFirestore.UpdateData<CampaignEnrollment> | undefined,
+) {
+  let changed = 0;
+  for (let index = 0; index < refs.length; index += 450) {
+    const chunk = refs.slice(index, index + 450);
+    changed += await getDb().runTransaction(async (transaction) => {
+      const snaps = await transaction.getAll(...chunk);
+      let written = 0;
+      for (const [position, snap] of snaps.entries()) {
+        const enrollment = snap.data();
+        const patch = enrollment && change(enrollment);
+        if (!patch) continue;
+        transaction.update(chunk[position], patch);
+        written += 1;
+      }
+      return written;
+    });
   }
-
-  if (remapped > 0) await batch.commit();
-  return remapped;
+  return changed;
 }
 
 export async function pauseCampaign(workspaceId: string, campaignId: string) {
@@ -2888,6 +3286,7 @@ export async function pauseCampaign(workspaceId: string, campaignId: string) {
     status: "paused",
     updatedAt: nowIso(),
   });
+  await replanQueuedInvites(workspaceId);
 }
 
 export async function resumeCampaign(workspaceId: string, campaignId: string) {
@@ -2904,6 +3303,7 @@ export async function resumeCampaign(workspaceId: string, campaignId: string) {
     updatedAt: nowIso(),
   });
   await wakePausedCampaignEnrollments(workspaceId, campaignId);
+  await replanQueuedInvites(workspaceId);
 }
 
 // The tick parks a paused campaign's due enrollments a day out (marking them
@@ -2916,24 +3316,55 @@ export async function wakePausedCampaignEnrollments(workspaceId: string, campaig
     .where("workspaceId", "==", workspaceId)
     .where("campaignId", "==", campaignId)
     .get();
+  return wakeParkedEnrollments(workspaceId, snap.docs.filter((doc) => doc.data().pausedDeferredAt));
+}
 
-  const now = nowIso();
-  const batch = getDb().batch();
-  let woken = 0;
-
-  for (const doc of snap.docs) {
-    const enrollment = doc.data();
-    if (!enrollment.pausedDeferredAt) continue;
-    batch.update(doc.ref, {
-      nextActionAt: now,
-      pausedDeferredAt: FieldValue.delete(),
-      updatedAt: now,
+// Puts rows that a pause held back into their account's line again, where they
+// stood, and the invites behind them make room. Due all at once, hundreds of
+// them crowded the tick, which takes 50 at a time and turned most away. In the
+// first free places they would wait behind everything the other agents have
+// queued, which moved up as soon as the pause began. Whatever needs no place in
+// the line (a reply, a wait step, the last look at an old invite) is due now.
+async function wakeParkedEnrollments(workspaceId: string, docs: EnrollmentDoc[]) {
+  if (!docs.length) return 0;
+  let waking = docs;
+  let writes: EnrollmentWrite[] = [];
+  try {
+    const workspace = await getWorkspace(workspaceId);
+    const senders = await loadSenders(workspace);
+    const [campaigns, queue] = await Promise.all([
+      listCampaigns(workspaceId),
+      listReservedSends(workspaceId, senders),
+    ]);
+    const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
+    // Rows of a paused campaign stay parked until that one is resumed too.
+    waking = docs.filter((doc) => campaignsById.get(doc.data().campaignId)?.status === "active");
+    const parked = waking.flatMap((doc): QueuedSend[] => {
+      const enrollment = doc.data() as CampaignEnrollment;
+      const campaign = campaignsById.get(enrollment.campaignId)!;
+      if (!["queued", "connected", "message_sent"].includes(enrollment.status)) return [];
+      const kind = queuedSendKind({ ...enrollment, pausedDeferredAt: undefined }, campaign);
+      const sender = senders.senderOf(enrollmentSenderId(campaign, enrollment));
+      return kind ? [{ id: doc.id, at: Date.parse(enrollment.nextActionAt), kind, sender, campaign, doc }] : [];
     });
-    woken += 1;
+    for (const sender of new Set(parked.map((send) => send.sender))) {
+      const back = parked.filter((send) => send.sender === sender);
+      const line = queue.filter((send) => send.sender === sender);
+      const from = Math.min(...back.filter(({ kind }) => kind === "invite").map(({ at }) => at));
+      const behind = line.filter((send) => send.at >= from && waitsOnLine(send, workspaceId));
+      writes.push(...(await planLine(workspace, sender, line, [...back, ...behind])));
+    }
+  } catch (error) {
+    writes = [];
+    console.error(
+      `[data] planning the parked outreach of ${workspaceId} failed; it is due now:`,
+      error instanceof Error ? error.message : error,
+    );
   }
-
-  if (woken > 0) await batch.commit();
-  return woken;
+  const planned = new Set(writes.map(({ doc }) => doc.id));
+  const now = { nextActionAt: nowIso(), pausedDeferredAt: undefined };
+  const due = waking.filter((doc) => !planned.has(doc.id)).map((doc) => ({ doc, patch: now }));
+  return (await updateUnchangedRows([...writes, ...due])).size;
 }
 
 export async function deleteCampaign(workspaceId: string, campaignId: string) {
@@ -2970,6 +3401,7 @@ export async function deleteCampaign(workspaceId: string, campaignId: string) {
   }
 
   await ref.delete();
+  await replanQueuedInvites(workspaceId);
 }
 
 // Enrolls every group lead that isn't already enrolled in this campaign and
@@ -3090,33 +3522,42 @@ export async function enrollNewLeadsInCampaign(
 
   // Chunked at 450: Firestore rejects a batch of more than 500 writes, and a
   // group large enough to exceed that is exactly the case this path exists for.
+  let enrolled = 0;
   for (let index = 0; index < pending.length; index += 450) {
-    const batch = getDb().batch();
-    const events: OutreachInput[] = [];
-    for (const { ref, lead } of pending.slice(index, index + 450)) {
-      const enrollment: CampaignEnrollment = {
-        id: ref.id,
-        workspaceId,
-        campaignId: campaign.id,
-        leadId: lead.id,
-        ...(senderById.get(ref.id) ? { linkedInAccountId: senderById.get(ref.id) } : {}),
-        status: "queued",
-        currentStepIndex: 0,
-        nextActionAt: new Date(plan.get(ref.id) ?? Date.parse(timestamp)).toISOString(),
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      };
-      batch.set(ref, enrollment);
-      events.push({
-        kind: "enrolled", workspaceId, leadId: lead.id, lead, campaign, enrollment,
-        agent: agentsById.get(lead.sourceAgentId || ""), at: timestamp, scheduledFor: enrollment.nextActionAt,
-      });
-    }
-    await batch.commit();
-    await recordOutreach(events);
+    const chunk = pending.slice(index, index + 450);
+    // The tick and a campaign being created can both be enrolling this group.
+    // A lead the other one enrolled since the check above may be invited by now,
+    // and writing over that row would start them again.
+    const events = await getDb().runTransaction(async (transaction) => {
+      const existing = await transaction.getAll(...chunk.map(({ ref }) => ref));
+      const created: OutreachInput[] = [];
+      for (const [position, { ref, lead }] of chunk.entries()) {
+        if (existing[position].exists) continue;
+        const enrollment: CampaignEnrollment = {
+          id: ref.id,
+          workspaceId,
+          campaignId: campaign.id,
+          leadId: lead.id,
+          ...(senderById.get(ref.id) ? { linkedInAccountId: senderById.get(ref.id) } : {}),
+          status: "queued",
+          currentStepIndex: 0,
+          nextActionAt: new Date(plan.get(ref.id) ?? Date.parse(timestamp)).toISOString(),
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+        transaction.create(ref, enrollment);
+        created.push({
+          kind: "enrolled", workspaceId, leadId: lead.id, lead, campaign, enrollment,
+          agent: agentsById.get(lead.sourceAgentId || ""), at: timestamp, scheduledFor: enrollment.nextActionAt,
+        });
+      }
+      return created;
+    });
+    if (events.length) await recordOutreach(events);
+    enrolled += events.length;
   }
 
-  return pending.length;
+  return enrolled;
 }
 
 // Future slots already reserved on a LinkedIn account's line, so a new plan
@@ -3135,53 +3576,88 @@ export async function enrollNewLeadsInCampaign(
 // December 2026). Only rows that exist are read.
 const RESERVED_SLOT_SCAN_LIMIT = 5000;
 const RESERVED_SEND_FIELDS = [
+  "workspaceId",
   "campaignId",
+  "leadId",
   "nextActionAt",
   "status",
   "currentStepIndex",
   "pausedDeferredAt",
   "linkedInAccountId",
+  "inviteCooldownParkedAt",
+  "pendingAction",
+  "lastError",
+  "backfeed",
 ] as const;
 
+// Which account a stored id sends from today. A campaign or a lead can still
+// name the row of an account that was connected again since. The send path
+// resolves that (getLinkedInAccountForWorkspace), so planning has to as well:
+// by the stored id, that campaign's queue was on a line nobody looked at.
+async function loadSenders(workspace: Workspace) {
+  const workspaceIds = await listWorkspaceIdsSharingLinkedIn(workspace);
+  const accounts = await listLinkedInAccountDocs(workspaceIds, false);
+  const connected = canonicalLinkedInAccountsByProvider(
+    accounts.filter((account) => account.status === "connected"),
+  );
+  const senderOf = (storedId?: string) =>
+    resolveUsableLinkedInAccount(accounts.find(({ id }) => id === storedId), connected)?.id ||
+    storedId ||
+    "";
+  const isConnected = (id: string) =>
+    accounts.some((account) => account.id === id && account.status === "connected");
+  return { workspaceIds, senderOf, isConnected };
+}
+
+type EnrollmentDoc = FirebaseFirestore.QueryDocumentSnapshot;
+type QueuedSend = ReservedSend & { sender: string; campaign: Campaign; doc: EnrollmentDoc };
+
+// The sends queued on one account's line, or on every line this workspace
+// sends from. One that has been due for over a day holds no place there, unless
+// the invites waiting that long are asked for too.
 async function listReservedSends(
   workspaceId: string,
-  linkedInAccountId?: string,
-): Promise<ReservedSend[]> {
-  const campaigns = await listCampaigns(workspaceId);
-  // A campaign with no stored account sends from the workspace default, and
-  // the send path passes that default's real id. Resolve it so both name the
-  // same account; comparing raw fields missed every such campaign.
-  const defaultId =
-    !linkedInAccountId || campaigns.some((entry) => !entry.linkedInAccountId)
-      ? (await getLinkedInAccount(workspaceId))?.id || ""
-      : "";
-  const target = linkedInAccountId || defaultId;
-  const primaryOf = (campaign: Campaign) => campaign.linkedInAccountId || defaultId;
-  const campaignsById = new Map(campaigns.map((entry) => [entry.id, entry]));
+  { workspaceIds, senderOf }: Awaited<ReturnType<typeof loadSenders>>,
+  line?: string,
+  withLongDueInvites = false,
+): Promise<QueuedSend[]> {
+  // Another workspace of the same owner can send from the same account. With
+  // its outreach switched off its queue does not move and holds no places.
+  const switchedOff =
+    workspaceIds.length > 1 ? await listOutreachPausedWorkspaceIds() : new Set<string>();
+  const active = (await listCampaignsForWorkspaces(workspaceIds)).filter(
+    (campaign) =>
+      campaign.status === "active" &&
+      (campaign.workspaceId === workspaceId || !switchedOff.has(campaign.workspaceId)),
+  );
   // With rotation a campaign's enrollments are spread over several accounts,
   // so the campaign filter only narrows the query; each enrollment's own
   // sender decides whose line it is on.
-  const sharingAccount = new Set(
-    campaigns
-      .filter(
-        (entry) => primaryOf(entry) === target || campaignSenderIds(entry).includes(target),
-      )
-      .map((entry) => entry.id),
+  const sendersOf = (campaign: Campaign) =>
+    [campaign.linkedInAccountId, ...campaignSenderIds(campaign)].map(senderOf);
+  const lines = new Set(
+    line === undefined
+      ? active.filter((campaign) => campaign.workspaceId === workspaceId).flatMap(sendersOf)
+      : [line],
   );
-  if (sharingAccount.size === 0) return [];
-  const onThisAccount = (data: FirebaseFirestore.DocumentData) => {
-    const enrollment = data as Pick<CampaignEnrollment, "campaignId" | "linkedInAccountId">;
-    const campaign = campaignsById.get(enrollment.campaignId);
-    return Boolean(campaign) && (enrollment.linkedInAccountId || primaryOf(campaign!)) === target;
-  };
-  const toReservedSend = (doc: FirebaseFirestore.QueryDocumentSnapshot): ReservedSend[] => {
+  const campaigns = active.filter((campaign) => sendersOf(campaign).some((id) => lines.has(id)));
+  if (!campaigns.length) return [];
+  const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
+
+  const nowMs = Date.now();
+  const since = nowMs - 24 * 60 * 60 * 1000;
+  const toQueuedSend = (doc: EnrollmentDoc): QueuedSend[] => {
     const enrollment = doc.data() as CampaignEnrollment;
     const campaign = campaignsById.get(enrollment.campaignId);
-    if (!campaign || !onThisAccount(enrollment)) return [];
-    if (["stopped", "replied", "connection_sent"].includes(enrollment.status)) return [];
+    if (!campaign || ["stopped", "replied", "connection_sent"].includes(enrollment.status)) return [];
+    const sender = senderOf(enrollmentSenderId(campaign, enrollment));
+    if (line !== undefined && sender !== line) return [];
     const kind = queuedSendKind(enrollment, campaign);
     const at = Date.parse(enrollment.nextActionAt);
-    return kind && Number.isFinite(at) ? [{ id: doc.id, at, kind }] : [];
+    if (!kind || !(at >= since || (withLongDueInvites && enrollment.status === "queued"))) return [];
+    // A send that is due and has not gone out yet is next. Left out, it lost
+    // its place today to a lead that was found a minute ago.
+    return [{ id: doc.id, at: Math.max(at, nowMs), kind, sender, campaign, doc }];
   };
 
   try {
@@ -3192,23 +3668,29 @@ async function listReservedSends(
     // simply could not see. Chunked because Firestore caps `in` at 30 values.
     // The `in` field must lead the composite index:
     // (campaignId ASC, workspaceId ASC, nextActionAt ASC).
-    const campaignIds = [...sharingAccount];
-    const chunks: string[][] = [];
-    for (let index = 0; index < campaignIds.length; index += 30) {
-      chunks.push(campaignIds.slice(index, index + 30));
-    }
-
-    const since = nowIso();
     const results = await Promise.all(
-      chunks.map((chunk) =>
-        collection<CampaignEnrollment>("campaignEnrollments")
-          .where("workspaceId", "==", workspaceId)
-          .where("campaignId", "in", chunk)
-          .where("nextActionAt", ">=", since)
-          .orderBy("nextActionAt", "asc")
-          .select(...RESERVED_SEND_FIELDS)
-          .limit(RESERVED_SLOT_SCAN_LIMIT)
-          .get(),
+      workspaceIds.flatMap((id) =>
+        chunkIds(
+          campaigns.filter((campaign) => campaign.workspaceId === id).map((campaign) => campaign.id),
+        ).flatMap((chunk) => {
+          const rows = collection<CampaignEnrollment>("campaignEnrollments")
+            .where("workspaceId", "==", id)
+            .where("campaignId", "in", chunk);
+          const from = new Date(since).toISOString();
+          return [
+            rows.where("nextActionAt", ">=", from),
+            // By status, or everybody who is long finished would be read as well.
+            ...(withLongDueInvites
+              ? [rows.where("status", "==", "queued").where("nextActionAt", "<", from)]
+              : []),
+          ].map((query) =>
+            query
+              .orderBy("nextActionAt", "asc")
+              .select(...RESERVED_SEND_FIELDS)
+              .limit(RESERVED_SLOT_SCAN_LIMIT)
+              .get(),
+          );
+        }),
       ),
     );
 
@@ -3218,7 +3700,7 @@ async function listReservedSends(
           "days past the last one read may be booked over their cap",
       );
     }
-    return results.flatMap((snap) => snap.docs.flatMap(toReservedSend));
+    return results.flatMap((snap) => snap.docs.flatMap(toQueuedSend));
   } catch (error) {
     // Keep the schedule accurate while the composite index is still building.
     // This equality-only query uses Firestore's automatic single-field index;
@@ -3229,14 +3711,16 @@ async function listReservedSends(
       "[data] reserved slot lookup failed; using index-free fallback:",
       error instanceof Error ? error.message : error,
     );
-    const fallback = await collection<CampaignEnrollment>("campaignEnrollments")
-      .where("workspaceId", "==", workspaceId)
-      .select(...RESERVED_SEND_FIELDS)
-      .get();
-    const now = Date.now();
-    return fallback.docs
-      .flatMap(toReservedSend)
-      .filter((send) => send.at >= now)
+    const results = await Promise.all(
+      workspaceIds.map((id) =>
+        collection<CampaignEnrollment>("campaignEnrollments")
+          .where("workspaceId", "==", id)
+          .select(...RESERVED_SEND_FIELDS)
+          .get(),
+      ),
+    );
+    return results
+      .flatMap((snap) => snap.docs.flatMap(toQueuedSend))
       .sort((a, b) => a.at - b.at)
       .slice(0, RESERVED_SLOT_SCAN_LIMIT);
   }
@@ -3259,16 +3743,13 @@ export async function loadSchedulingContext(
   campaign: Campaign,
   linkedInAccountId?: string,
 ): Promise<SchedulingContext> {
-  const accountId =
-    linkedInAccountId ||
-    campaign.linkedInAccountId ||
-    (await getLinkedInAccount(workspace.id))?.id ||
-    undefined;
+  const senders = await loadSenders(workspace);
+  const accountId = senders.senderOf(linkedInAccountId || campaign.linkedInAccountId);
   const [reservedSends, usedByDay] = await Promise.all([
-    listReservedSends(workspace.id, accountId),
-    getDailyQuotaUsage(workspace.id, workspace.timezone, accountId),
+    listReservedSends(workspace.id, senders, accountId),
+    getDailyQuotaUsage(workspace.id, workspace.timezone, accountId || undefined),
   ]);
-  return { reservedSends, usedByDay };
+  return { reservedSends: reservedSends.map(({ id, at, kind }) => ({ id, at, kind })), usedByDay };
 }
 
 // Single entry point for "when should these actions actually fire". Gathers the
@@ -3368,24 +3849,209 @@ export async function bringQueuedMessagesForward(workspaceId: string) {
         ({ doc }) => plan.get(doc.id)! < Date.parse(doc.data().nextActionAt),
       );
     }
-    for (const { doc } of moving) {
-      const slot = plan.get(doc.id)!;
-      try {
-        // Skipped if a reply, a stop or a manual send changed it meanwhile.
-        await doc.ref.update(
-          { nextActionAt: new Date(slot).toISOString(), updatedAt: nowIso() },
-          { lastUpdateTime: doc.updateTime },
-        );
-        moved += 1;
-      } catch (error) {
-        console.warn(
-          `[data] left queued message ${doc.id} at its old time:`,
-          error instanceof Error ? error.message : error,
-        );
-      }
-    }
+    // Skipped if a reply, a stop or a manual send changed it meanwhile.
+    const written = await updateUnchangedRows(
+      moving.map(({ doc }) => ({
+        doc, patch: { nextActionAt: new Date(plan.get(doc.id)!).toISOString() },
+      })),
+    );
+    moved += written.size;
   }
   return moved;
+}
+
+type EnrollmentWrite = { doc: EnrollmentDoc; patch: Partial<CampaignEnrollment> };
+
+// Writes rows that were planned together and returns the ids it wrote. A row
+// that a Stop, a reply or a send changed after it was read is left out. It
+// makes Firestore refuse the whole batch, so that batch goes row by row.
+async function updateUnchangedRows(rows: EnrollmentWrite[]) {
+  const written = new Set<string>();
+  const updatedAt = nowIso();
+  const changedMeanwhile = (error: unknown) =>
+    isNotFoundError(error) || (error as { code?: number } | null)?.code === 9;
+  for (let index = 0; index < rows.length; index += 450) {
+    const chunk = rows
+      .slice(index, index + 450)
+      .map(({ doc, patch }) => ({ doc, patch: updatePatch({ ...patch, updatedAt }) }));
+    const batch = getDb().batch();
+    for (const { doc, patch } of chunk) {
+      batch.update(doc.ref, patch, { lastUpdateTime: doc.updateTime });
+    }
+    try {
+      await batch.commit();
+      for (const { doc } of chunk) written.add(doc.id);
+    } catch (error) {
+      if (!changedMeanwhile(error)) throw error;
+      await Promise.all(
+        chunk.map(async ({ doc, patch }) => {
+          try {
+            await doc.ref.update(patch, { lastUpdateTime: doc.updateTime });
+            written.add(doc.id);
+          } catch (rowError) {
+            if (!changedMeanwhile(rowError)) throw rowError;
+          }
+        }),
+      );
+    }
+  }
+  return written;
+}
+
+// The longest a refused or failed invite waits for a reason of its own:
+// LinkedIn blocks a repeated invite for three weeks.
+const LONGEST_INVITE_RETRY_MS = 21 * 24 * 60 * 60 * 1000;
+
+// An invite with nothing to wait for but its place in the queue. An error text
+// on a row further away than any retry is from something long over, and a missing
+// account is none once the account is back.
+function waitsForItsPlace(doc: EnrollmentDoc, campaign: Campaign | undefined) {
+  const enrollment = doc.data() as CampaignEnrollment;
+  return Boolean(
+    campaign &&
+      enrollment.status === "queued" &&
+      queuedSendKind(enrollment, campaign) === "invite" &&
+      !enrollment.pendingAction &&
+      !enrollment.inviteCooldownParkedAt &&
+      !(
+        enrollment.lastError &&
+        enrollment.lastError !== MISSING_ACCOUNT_ERROR &&
+        Date.parse(enrollment.nextActionAt) <= Date.now() + LONGEST_INVITE_RETRY_MS
+      ),
+  );
+}
+
+// The same for a place further down an account's line. Another workspace on that
+// account moves its own.
+function waitsOnLine({ doc, campaign, at }: QueuedSend, workspaceId: string) {
+  return at > Date.now() && doc.data().workspaceId === workspaceId && waitsForItsPlace(doc, campaign);
+}
+
+// The zones send windows are read in, by lead. Only leads of campaigns that have
+// a window are read, and only their location: a long queue of whole leads is
+// tens of megabytes.
+async function loadLeadTimeZones(workspace: Workspace, sends: QueuedSend[]) {
+  const zones = new Map<string, string | undefined>();
+  const leadIds = sends
+    .filter(({ campaign }) => (campaign.sendWindow || "always") !== "always")
+    .map(({ doc }) => String(doc.data().leadId));
+  for (let index = 0; index < leadIds.length; index += 300) {
+    const refs = leadIds.slice(index, index + 300).map((id) => collection<Lead>("leads").doc(id));
+    for (const snap of await getDb().getAll(...refs, { fieldMask: ["location"] })) {
+      zones.set(snap.id, sendWindowTimeZoneForLead(snap.data()?.location, workspace.timezone));
+    }
+  }
+  return zones;
+}
+
+// New times for some of the sends on one account's line, around all the others
+// on it. Parked sends go back in by the time they had, and the ones planned with
+// them follow in their order. Without a parked send, an invite keeps its time
+// unless an earlier day has a free place or its own day has too many.
+async function planLine(
+  workspace: Workspace,
+  sender: string,
+  line: QueuedSend[],
+  sends: QueuedSend[],
+): Promise<EnrollmentWrite[]> {
+  if (!sends.length) return [];
+  const [zones, usedByDay, pausedUntil] = await Promise.all([
+    loadLeadTimeZones(workspace, sends),
+    getDailyQuotaUsage(workspace.id, workspace.timezone, sender || undefined),
+    getInviteCooldown(workspace.id, sender),
+  ]);
+  const parked = sends.some(({ doc }) => doc.data().pausedDeferredAt);
+  const nowMs = Date.now();
+  const plan = await planActionSlots({
+    workspace,
+    campaign: sends[0].campaign,
+    context: {
+      reservedSends: line.map(({ id, at, kind, doc }) => ({
+        id, at, kind, elsewhere: doc.data().workspaceId !== workspace.id,
+      })),
+      usedByDay,
+    },
+    actions: [...sends]
+      .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+      .map(({ id, kind, campaign, doc }, index) => {
+        const from = kind === "invite" && pausedUntil ? Date.parse(pausedUntil) : nowMs;
+        return {
+          id,
+          kind,
+          window: campaign.sendWindow || "always",
+          timezone: zones.get(doc.data().leadId),
+          // A millisecond apart, so that the planner takes them in this order.
+          ...(parked
+            ? { earliestAt: from + index }
+            : { earliestAt: from, heldAt: Date.parse(doc.data().nextActionAt) }),
+        };
+      }),
+  });
+  return sends.flatMap(({ id, doc }) => {
+    const { nextActionAt: held, pausedDeferredAt, backfeed } = doc.data() as CampaignEnrollment;
+    const slot = plan.get(id)!;
+    if (slot === Date.parse(held) && !pausedDeferredAt) return [];
+    const nextActionAt = new Date(slot).toISOString();
+    return [{
+      doc,
+      patch: {
+        nextActionAt,
+        pausedDeferredAt: undefined,
+        // The undo of a Backfeed trade only knows a row that still stands where
+        // Backfeed put it.
+        ...(backfeed?.to === held ? { backfeed: { ...backfeed, to: nextActionAt } } : {}),
+      },
+    }];
+  });
+}
+
+// A new invite is booked at the end of its account's line, which can be months
+// long. Places in front of it come free all the time: a paused agent, a stopped
+// lead, a higher daily limit. This moves waiting invites up into them, in the
+// order they stand. A day can also have too many: the ones that were due while
+// nothing could go out, or a lower limit. Its last ones then go to the next day.
+// So one place moves about one invite per day of the queue, and the rest of the
+// queue is not written.
+export async function bringQueuedInvitesForward(workspaceId: string) {
+  const workspace = await findWorkspace(workspaceId);
+  if (!workspace) return 0;
+  const [agents, senders] = await Promise.all([listAgents(workspaceId), loadSenders(workspace)]);
+  let queue = await listReservedSends(workspaceId, senders, undefined, true);
+
+  // pauseAgent parks an agent's waiting invites. This catches the ones it could
+  // not reach, and agents that were paused before it did that.
+  for (const agent of agents) {
+    if (agent.status !== "paused") continue;
+    if (!queue.some((send) => send.campaign.groupId === agent.targetGroupId && waitsOnLine(send, workspaceId))) continue;
+    const parked = await parkWaitingInvites(workspaceId, agent.id);
+    queue = queue.filter(({ id }) => !parked.has(id));
+  }
+
+  let moved = 0;
+  for (const sender of new Set(queue.map((send) => send.sender))) {
+    // Nothing goes out from an account that is not connected.
+    if (!senders.isConnected(sender)) continue;
+    const line = queue.filter((send) => send.sender === sender);
+    const waiting = line.filter(
+      ({ doc, campaign }) => doc.data().workspaceId === workspaceId && waitsForItsPlace(doc, campaign),
+    );
+    moved += (await updateUnchangedRows(await planLine(workspace, sender, line, waiting))).size;
+  }
+  return moved;
+}
+
+export const queuedInvitePassTask = (workspaceId: string) => `bring-queued-invites-forward-${workspaceId}`;
+
+// For when the owner frees places in the queue, adds some or reconnects LinkedIn:
+// the next tick plans the waiting invites again, not the one in up to six hours.
+// Never fails the change itself.
+export async function replanQueuedInvites(workspaceId: string) {
+  await releaseSystemTask(queuedInvitePassTask(workspaceId)).catch((error) => {
+    console.error(
+      `[data] waiting invites of ${workspaceId} move up later:`,
+      error instanceof Error ? error.message : error,
+    );
+  });
 }
 
 // Initial enrollment at campaign creation is just the incremental enroller with
@@ -3530,11 +4196,21 @@ function dueEnrollmentsFromSnapshot(
     .sort(compareDueEnrollments);
 }
 
+// Reply, then follow-up, then invite, as the planner ranks them
+// (ACTION_PRIORITY). An account sends one thing every few minutes and the first
+// due row takes that slot. By time alone, invites that had waited longer took
+// it from a follow-up whose wait had just ended.
+function dueRank({ status }: CampaignEnrollment) {
+  if (status === "reply_received") return 0;
+  return status === "connected" || status === "message_sent" ? 1 : 2;
+}
+
+// Everybody a full day turned away is due the moment the next one opens. By
+// name, the same person could lose that tie every day.
 function compareDueEnrollments(a: CampaignEnrollment, b: CampaignEnrollment) {
-  // A waiting prospect outranks a packed invite queue inside the due page.
-  const reply = Number(b.status === "reply_received") - Number(a.status === "reply_received");
-  if (reply !== 0) return reply;
-  return a.nextActionAt.localeCompare(b.nextActionAt);
+  return dueRank(a) - dueRank(b) ||
+    a.nextActionAt.localeCompare(b.nextActionAt) ||
+    (a.createdAt || "").localeCompare(b.createdAt || "");
 }
 
 // Firestore raises FAILED_PRECONDITION (code 9) when a query needs a composite
@@ -3632,30 +4308,31 @@ function roundRobinEnrollmentsByWorkspace(enrollments: CampaignEnrollment[], lim
 // All of a workspace's invites still waiting on acceptance. Read by the
 // per-account acceptance sweep, which detects accepted invites in one batched
 // sent-invitations comparison instead of a live profile view per pending lead.
-export async function listConnectionSentEnrollments(workspaceId: string, limit?: number) {
+// With a sender, only the rows that name it.
+export async function listConnectionSentEnrollments(workspaceId: string, linkedInAccountId?: string) {
   let query: FirebaseFirestore.Query<CampaignEnrollment> = collection<CampaignEnrollment>("campaignEnrollments")
     .where("workspaceId", "==", workspaceId)
     .where("status", "==", "connection_sent");
-  if (limit != null && limit > 0) query = query.limit(limit);
+  if (linkedInAccountId) query = query.where("linkedInAccountId", "==", linkedInAccountId);
   const snap = await query.get();
   return snap.docs.map((doc) => doc.data());
 }
 
 // Invites the sequence gave up on that the lead may still accept. Equality
 // filters only, so no composite index is needed.
-export async function listExpiredInviteEnrollments(workspaceId: string) {
-  const snap = await collection<CampaignEnrollment>("campaignEnrollments")
+export async function listExpiredInviteEnrollments(workspaceId: string, linkedInAccountId?: string) {
+  let query: FirebaseFirestore.Query<CampaignEnrollment> = collection<CampaignEnrollment>("campaignEnrollments")
     .where("workspaceId", "==", workspaceId)
     .where("inviteExpired", "==", true)
-    .where("status", "==", "stopped")
-    .get();
+    .where("status", "==", "stopped");
+  if (linkedInAccountId) query = query.where("linkedInAccountId", "==", linkedInAccountId);
+  const snap = await query.get();
   return snap.docs.map((doc) => doc.data());
 }
 
-// AI replies must not wait behind a page of older due invites. A separate
-// query (status == reply_received) also pulls in enrollments the old planner
-// parked past the 15-minute pause, which `orderBy(nextActionAt).limit` would
-// otherwise keep off the due page until tomorrow morning.
+// AI replies must not wait behind a page of older due invites, so they have a
+// query of their own. Oldest first: an unordered page could leave out the one
+// that is due.
 async function dueReplyEnrollmentsForWorkspace(workspaceId: string, limit: number) {
   const nowMs = Date.now();
   const base = collection<CampaignEnrollment>("campaignEnrollments")
@@ -3663,8 +4340,12 @@ async function dueReplyEnrollmentsForWorkspace(workspaceId: string, limit: numbe
     .where("status", "==", "reply_received");
 
   try {
-    const snap = await base.limit(limit).get();
-    return snap.docs.map((doc) => doc.data()).filter((enrollment) => aiReplyIsDue(enrollment.nextActionAt, nowMs));
+    const snap = await base
+      .where("nextActionAt", "<=", new Date(nowMs).toISOString())
+      .orderBy("nextActionAt")
+      .limit(limit)
+      .get();
+    return snap.docs.map((doc) => doc.data());
   } catch (error) {
     if (!isUnsupportedQueryError(error)) throw error;
     const snap = await collection<CampaignEnrollment>("campaignEnrollments")
@@ -3732,6 +4413,9 @@ export async function updateEnrollment(
   workspaceId: string,
   id: string,
   patch: Partial<CampaignEnrollment>,
+  // Checked on the stored row inside the transaction. When it fails nothing is
+  // written and this returns false.
+  onlyIf?: (current: CampaignEnrollment) => boolean,
 ) {
   const ref = collection<CampaignEnrollment>("campaignEnrollments").doc(id);
   const safePatch = { ...patch };
@@ -3741,19 +4425,38 @@ export async function updateEnrollment(
   delete safePatch.leadId;
   delete safePatch.createdAt;
 
-  await getDb().runTransaction(async (transaction) => {
+  return getDb().runTransaction(async (transaction) => {
     const snap = await transaction.get(ref);
     const enrollment = snap.data();
 
     if (!enrollment || enrollment.workspaceId !== workspaceId) {
       throw new Error("Enrollment not found.");
     }
+    if (onlyIf && !onlyIf(enrollment)) return false;
 
     transaction.update(ref, updatePatch({
       ...safePatch,
       workspaceId: enrollment.workspaceId,
       updatedAt: nowIso(),
     }));
+    return true;
+  });
+}
+
+// What a send leaves on the row. Worked out from the row and its campaign as
+// they are stored at that moment: a Stop, a reply or an edited sequence can have
+// come in while LinkedIn was answering.
+export async function updateEnrollmentAfterSend(
+  workspaceId: string,
+  id: string,
+  patchFor: (enrollment: CampaignEnrollment, campaign?: Campaign) => Partial<CampaignEnrollment>,
+) {
+  const ref = collection<CampaignEnrollment>("campaignEnrollments").doc(id);
+  await getDb().runTransaction(async (transaction) => {
+    const enrollment = (await transaction.get(ref)).data();
+    if (!enrollment || enrollment.workspaceId !== workspaceId) throw new Error("Enrollment not found.");
+    const campaign = (await transaction.get(collection<Campaign>("campaigns").doc(enrollment.campaignId))).data();
+    transaction.update(ref, updatePatch({ ...patchFor(enrollment, campaign), updatedAt: nowIso() }));
   });
 }
 
@@ -3764,6 +4467,9 @@ export async function claimEnrollmentAction(input: {
   expectedStatus: CampaignEnrollment["status"];
   expectedStepIndex: number;
   kind: NonNullable<CampaignEnrollment["pendingAction"]>["kind"];
+  // The owner's own text for this message as the send read it. An AI message
+  // takes a while to write, and a text saved in that time must win.
+  expectedEdit?: { stepId: string; text?: string };
 }) {
   const ref = collection<CampaignEnrollment>("campaignEnrollments").doc(input.id);
   return getDb().runTransaction(async (transaction) => {
@@ -3774,6 +4480,8 @@ export async function claimEnrollmentAction(input: {
     if (enrollment.status !== input.expectedStatus) return false;
     if (enrollment.currentStepIndex !== input.expectedStepIndex) return false;
     if (enrollment.pendingAction) return false;
+    const { expectedEdit } = input;
+    if (expectedEdit && enrollment.messageEdits?.[expectedEdit.stepId] !== expectedEdit.text) return false;
     // A tick can hold an old campaign while the user edits its writing rules.
     const campaign = (await transaction.get(collection<Campaign>("campaigns").doc(enrollment.campaignId))).data();
     if (!campaign || campaign.updatedAt !== input.expectedCampaignUpdatedAt) return false;
@@ -3810,36 +4518,41 @@ function waitsAtSlot(row: BackfeedSlotRow | undefined, workspaceId: string, slot
   );
 }
 
-// Backfeed: two waiting invites of one LinkedIn account trade their slots.
-// Both rows are read again here and nothing is written unless each still waits
-// at the slot and step the plan saw, so the tick always wins a race. The two
-// times only change hands, so the account's daily cap and spacing are as they
-// were. Returns false when the trade was dropped.
+// Backfeed: waiting invites of one LinkedIn account trade their slots. Each
+// takes the slot of the next one, and the last takes the slot of the first.
+// Every row is read again here and nothing is written unless each still waits
+// at the slot and step the plan saw, so the tick always wins a race. The times
+// only change hands, so the account's daily cap and spacing are as they were.
+// Returns false when the trade was dropped.
 export async function swapBackfeedSlots(input: {
   workspaceId: string;
   runId: string;
   sender: string;
-  promote: { id: string; campaignId: string; slot: string; stepIndex: number };
-  demote: { id: string; campaignId: string; slot: string; stepIndex: number };
+  rows: { id: string; campaignId: string; slot: string; stepIndex: number }[];
 }) {
-  const sides = [input.promote, input.demote];
-  const refs = sides.map((side) => collection<CampaignEnrollment>("campaignEnrollments").doc(side.id));
+  const refs = input.rows.map(({ id }) => collection<CampaignEnrollment>("campaignEnrollments").doc(id));
+  const campaignRefs = [...new Set(input.rows.map((row) => row.campaignId))]
+    .map((id) => collection<Campaign>("campaigns").doc(id));
   return getDb().runTransaction(async (transaction) => {
     // The plan can outlive a switch-off, a pause or a newer daily claim.
     const state = (await transaction.get(collection<BackfeedState>(BACKFEED_STATE_COLLECTION).doc(input.workspaceId))).data();
     if (!state || state.runId !== input.runId || (state.mode !== "watching" && state.mode !== "acting")) return false;
     const workspace = (await transaction.get(collection<Workspace>("workspaces").doc(input.workspaceId))).data();
     if (workspace?.settings?.backfeedEnabled !== true || workspace.settings.outreachPaused || !entitlementsFor(workspace).subscriptionActive) return false;
-    const rows = [(await transaction.get(refs[0])).data(), (await transaction.get(refs[1])).data()];
+    const rows = (await Promise.all(refs.map((ref) => transaction.get(ref)))).map((snap) => snap.data());
+    const campaigns = new Map(
+      (await Promise.all(campaignRefs.map((ref) => transaction.get(ref)))).map((snap) => [snap.id, snap.data()]),
+    );
     for (const [index, row] of rows.entries()) {
-      if (!row || !waitsAtSlot(row, input.workspaceId, sides[index].slot)) return false;
-      if (row.currentStepIndex !== sides[index].stepIndex || row.campaignId !== sides[index].campaignId) return false;
-      const campaign = (await transaction.get(collection<Campaign>("campaigns").doc(row.campaignId))).data();
+      const planned = input.rows[index];
+      if (!row || !waitsAtSlot(row, input.workspaceId, planned.slot)) return false;
+      if (row.currentStepIndex !== planned.stepIndex || row.campaignId !== planned.campaignId) return false;
+      const campaign = campaigns.get(row.campaignId);
       if (!campaign || campaign.workspaceId !== input.workspaceId || queuedSendKind(row, campaign) !== "invite") return false;
     }
     const at = nowIso();
     for (const [index, row] of rows.entries()) {
-      const slot = sides[1 - index].slot;
+      const slot = input.rows[(index + 1) % rows.length].slot;
       // A row that still holds a Backfeed slot goes back, on an undo, to where
       // it was before that earlier trade.
       const moved = row!.backfeed?.to === row!.nextActionAt ? row!.backfeed : undefined;
@@ -3871,7 +4584,7 @@ export async function restoreBackfeedSlots(
     .where("status", "==", "queued")
     .select(
       "workspaceId", "status", "nextActionAt", "backfeed", "backfeedFirstSlot", "pendingAction", "pausedDeferredAt",
-      "inviteCooldownParkedAt", "campaignId", "leadId",
+      "inviteCooldownParkedAt", "campaignId", "leadId", "createdAt",
     )
     .get();
   const marked = snap.docs
@@ -3890,6 +4603,7 @@ export async function restoreBackfeedSlots(
         slot: row.nextActionAt,
         from: row.backfeed!.from,
         firstSlot: row.backfeedFirstSlot,
+        createdAt: row.createdAt,
       })),
       canTake,
     ).map(({ id, slot }) => [id, slot]),
@@ -3924,9 +4638,8 @@ export async function restoreBackfeedSlots(
   return { moved, left };
 }
 
-// Stops every live sequence for this lead. Sequence-complete enrollments stay
-// stopped so a later inbound can still be answered; user-stopped ones get a
-// lastError that enrollmentBlocksAiReply recognizes, so AI does not keep talking.
+// Stops all outreach to this lead, for good: the rows get a lastError that
+// enrollmentBlocksAiReply recognizes, so AI does not keep talking.
 export async function stopLeadOutreach(workspaceId: string, leadId: string, reason = USER_STOPPED_OUTREACH_ERROR) {
   const lead = await findLeadForWorkspace({ workspaceId, leadId });
   if (!lead) throw new Error("Lead not found.");
@@ -3938,26 +4651,17 @@ export async function stopLeadOutreach(workspaceId: string, leadId: string, reas
     const enrollment = doc.data();
     return (
       enrollment.workspaceId === workspaceId &&
-      (reason === OWNER_MESSAGED_OUTREACH_ERROR ||
-       (enrollment.status !== "stopped" && enrollment.status !== "replied"))
+      (reason === OWNER_MESSAGED_OUTREACH_ERROR || canStillContact(enrollment))
     );
   });
 
   const now = nowIso();
   for (let index = 0; index < live.length; index += 450) {
     const batch = getDb().batch();
-    live.slice(index, index + 450).forEach((doc) =>
-      batch.update(doc.ref, {
-        status: "stopped",
-        pendingAction: FieldValue.delete(),
-        pausedDeferredAt: FieldValue.delete(),
-        lastError: reason,
-        updatedAt: now,
-      }),
-    );
+    live.slice(index, index + 450).forEach((doc) => batch.update(doc.ref, stopPatch(doc.data(), reason, now)));
     await batch.commit();
     const stopped = live.slice(index, index + 450).map((doc) => doc.data())
-      .filter((item) => item.status !== "stopped" || item.lastError !== reason);
+      .filter((item) => canStillContact(item) || item.lastError !== reason);
     if (stopped.length) await recordOutreach(stopped.map((enrollment) => ({
       kind: "decision", workspaceId, leadId, enrollment, at: now,
       result: reason === OWNER_MESSAGED_OUTREACH_ERROR ? "owner-takeover" : "user-stopped",
@@ -3970,6 +4674,7 @@ export async function stopLeadOutreach(workspaceId: string, leadId: string, reas
     await updateLead(workspaceId, lead.id, { outreachStatus: "stopped" });
   }
 
+  if (live.some((doc) => doc.data().status === "queued")) await replanQueuedInvites(workspaceId);
   return live.length;
 }
 
@@ -4139,23 +4844,26 @@ export async function releaseOwnerRequestNotification(
 }
 
 // Once per lead and outcome: a hot-interest email must not consume the later
-// confirmed-booking notification. Both remain individually idempotent.
+// confirmed-booking notification. Both remain individually idempotent. Reply sync
+// reads a reply more than once, so the lock says which one it was for.
 export async function claimLeadOutcomeNotification(
   workspaceId: string,
   leadId: string,
   kind: LeadOutcomeNotificationKind,
-) {
+  messageId: string,
+): Promise<boolean | "this-reply"> {
   const ref = getDb()
     .collection("notificationLocks")
     .doc(leadOutcomeNotificationLockId(workspaceId, leadId, kind));
 
   return getDb().runTransaction(async (transaction) => {
     const snap = await transaction.get(ref);
-    if (snap.exists) return false;
+    if (snap.exists) return snap.data()?.messageId === messageId && "this-reply";
     transaction.set(ref, {
       workspaceId,
       leadId,
       kind,
+      messageId,
       lastSentAt: Date.now(),
       updatedAt: nowIso(),
     });
@@ -4188,6 +4896,9 @@ export async function createConversationMessage(input: {
   // Stable provider message id. When set, a message that reply sync reads
   // again is recognized and skipped instead of appending a duplicate.
   providerMessageId?: string;
+  // When LinkedIn says it went out. For a send whose answer was lost and that is
+  // stored late: it belongs before a reply that arrived in the meantime.
+  sentAt?: string;
   // Optional intent classification for the latest inbound reply.
   replyIntent?: Conversation["replyIntent"];
   replyIntentReason?: string;
@@ -4196,6 +4907,7 @@ export async function createConversationMessage(input: {
 }) {
   const id = `${input.workspaceId}-${input.leadId}`;
   const timestamp = nowIso();
+  const createdAt = input.sentAt || timestamp;
   const ref = collection<Conversation>("conversations").doc(id);
   const inserted = await getDb().runTransaction(async (transaction) => {
     const snap = await transaction.get(ref);
@@ -4247,7 +4959,7 @@ export async function createConversationMessage(input: {
       direction: input.direction || "inbound",
       senderName: input.senderName,
       body: input.body,
-      createdAt: timestamp,
+      createdAt,
       ...(input.direction === "outbound" ? { outboundSource: input.outboundSource || "manual" } : {}),
     };
 
@@ -4269,7 +4981,10 @@ export async function createConversationMessage(input: {
     if (snap.exists) {
       transaction.update(ref, {
         status: "open",
-        messages: FieldValue.arrayUnion(message),
+        messages: input.sentAt
+          ? [...(existingConversation?.messages || []), message]
+              .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+          : FieldValue.arrayUnion(message),
         updatedAt: timestamp,
         ...intentPatch,
       });
@@ -4297,7 +5012,7 @@ export async function createConversationMessage(input: {
       activityEventData(
         input.workspaceId,
         input.direction === "outbound" ? "contacted" : "replies",
-        timestamp,
+        createdAt,
       ),
       { merge: true },
     );
@@ -4325,7 +5040,7 @@ export async function createConversationMessage(input: {
       ...input.analytics,
       workspaceId: input.workspaceId, leadId: input.leadId,
       campaignId: input.campaignId || inserted.campaignId,
-      kind: inserted.message.direction, at: timestamp, messageId: inserted.message.id,
+      kind: inserted.message.direction, at: createdAt, messageId: inserted.message.id,
       body: input.body, previous: inserted.previous,
     });
   }
@@ -4336,6 +5051,7 @@ export async function setConversationReplyIntent(
   workspaceId: string,
   leadId: string,
   intent: {
+    messageId: string;
     intent: NonNullable<Conversation["replyIntent"]>;
     reason: string;
     confidence: number;
@@ -4357,10 +5073,13 @@ export async function setConversationReplyIntent(
       // Always written, so a later reply that asks for nothing clears it.
       replyOwnerRequest: intent.ownerRequest || "",
       replyIntentAt: timestamp,
+      replyIntentMessageId: intent.messageId,
       ...(intent.intent === "meeting_booked" &&
       intent.confidence >= MEETING_BOOKED_CONFIDENCE
         ? { meetingBookedAt: timestamp }
         : {}),
+      ...(isHotReply(intent.intent, intent.confidence) ? { interestedAt: timestamp } : {}),
+      ...(intent.intent === "negative" ? { refusedAt: timestamp } : {}),
       updatedAt: timestamp,
     },
     { merge: true },
@@ -4810,11 +5529,11 @@ export async function getDailyQuotaUsage(
 // one agent's early-morning run must not starve the others. Keyed like the
 // per-account profile-view budget (`account-...` docs) in the same collection.
 export async function getDailyLeadDiscoveryUsage(
-  agentId: string,
+  agent: Agent,
   timezone: string | undefined,
 ) {
-  const day = quotaDayKey(timezone);
-  const snap = await getDb().collection("usageDays").doc(`agent-${agentId}-${day}`).get();
+  const day = leadDiscoveryDay(agent, timezone).dayKey;
+  const snap = await getDb().collection("usageDays").doc(`agent-${agent.id}-${day}`).get();
   const data = snap.data() || {};
   return {
     day,
@@ -4823,13 +5542,13 @@ export async function getDailyLeadDiscoveryUsage(
   };
 }
 
+// `day` is the run's leadDiscoveryDay, whose allowance it used.
 export async function recordDailyLeadDiscoveryRun(
   workspaceId: string,
   agentId: string,
-  timezone: string | undefined,
+  day: string,
   leadsAdded: number,
 ) {
-  const day = quotaDayKey(timezone);
   const ref = getDb().collection("usageDays").doc(`agent-${agentId}-${day}`);
 
   return getDb().runTransaction(async (transaction) => {
@@ -4901,7 +5620,12 @@ export async function consumeDailyQuota(
 // in-process counter) so restarts and multiple server processes cannot reset
 // or multiply the one limit protecting the customer's account. Any failure
 // reads as "budget spent" - under-viewing is the safe direction.
-export async function consumeProfileViewBudget(accountId: string, limit: number) {
+// Looks at people a send cannot do without have counters of their own.
+export async function consumeProfileViewBudget(
+  accountId: string,
+  limit: number,
+  counter: "profileViews" | "inviteProfileViews" | "messageProfileViews" = "profileViews",
+) {
   const today = new Date().toISOString().slice(0, 10);
   const ref = getDb()
     .collection("usageDays")
@@ -4910,7 +5634,7 @@ export async function consumeProfileViewBudget(accountId: string, limit: number)
   try {
     return await getDb().runTransaction(async (transaction) => {
       const snap = await transaction.get(ref);
-      const current = Number(snap.data()?.profileViews || 0);
+      const current = Number(snap.data()?.[counter] || 0);
       if (current >= limit) return false;
 
       transaction.set(
@@ -4918,7 +5642,7 @@ export async function consumeProfileViewBudget(accountId: string, limit: number)
         {
           accountId,
           day: today,
-          profileViews: current + 1,
+          [counter]: current + 1,
           updatedAt: nowIso(),
         },
         { merge: true },
@@ -4929,6 +5653,20 @@ export async function consumeProfileViewBudget(accountId: string, limit: number)
     console.error("[data] profile view budget check failed:", error);
     return false;
   }
+}
+
+export async function getSendProfileViews(accountId: string) {
+  const today = new Date().toISOString().slice(0, 10);
+  const snap = await getDb().collection("usageDays").doc(`account-${cleanId(accountId)}-${today}`).get();
+  const day = snap.data();
+  return { invite: Number(day?.inviteProfileViews || 0), message: Number(day?.messageProfileViews || 0) };
+}
+
+/** How many of the account's daily profile views are used up. */
+export async function profileViewsToday(accountId: string) {
+  const today = new Date().toISOString().slice(0, 10);
+  const snap = await getDb().collection("usageDays").doc(`account-${cleanId(accountId)}-${today}`).get();
+  return Number(snap.data()?.profileViews || 0);
 }
 
 const AVATAR_VIEW_MIN_SPACING_MS = 2_000;
@@ -5004,11 +5742,23 @@ export async function saveEnrollmentSyncState(
     .set({ ...state, updatedAt: nowIso() });
 }
 
+// Messages a reply check did not get to because newer ones filled its read.
+// They go back to sinceMs and are read page by page from cursor on.
+export type UnreadMessages = {
+  sinceMs: number;
+  cursor: string;
+  // When the read was cut off. Everything it did get to was stored after this.
+  cutOffAt: number;
+  // Of the page at cursor, so that one that never works comes to an end.
+  tries: number;
+};
+
 // Interval claim for recurring background tasks (webhook registration, the
 // per-account acceptance sweep, reply sync). Returns null while the interval
 // since the last run has not elapsed; on a successful claim returns the
-// previous run's epoch ms (0 for the first run) so pollers can use it as a
-// change cursor.
+// previous run's epoch ms (0 for the first run) and how far a poller has read.
+// The claim is written before anything is read, so it leaves that alone: a run
+// that a deploy kills must not take its stretch with it.
 export async function claimSystemTask(taskId: string, intervalMs: number) {
   const ref = getDb().collection("automationLocks").doc(`task-${cleanId(taskId)}`);
 
@@ -5019,9 +5769,34 @@ export async function claimSystemTask(taskId: string, intervalMs: number) {
 
     if (lastRunAt && now - lastRunAt < intervalMs) return null;
 
-    transaction.set(ref, { taskId, lastRunAt: now, updatedAt: nowIso() });
-    return { previousRunAt: lastRunAt, claimedAt: now };
+    const readUpTo = Number(snap.data()?.readUpTo ?? lastRunAt);
+    transaction.set(ref, { taskId, lastRunAt: now, readUpTo, updatedAt: nowIso() }, { merge: true });
+    return {
+      previousRunAt: lastRunAt,
+      claimedAt: now,
+      readUpTo,
+      unread: snap.data()?.unread as UnreadMessages | undefined,
+    };
   });
+}
+
+export const replySyncTaskId = (accountId: string) => `reply-sync-${accountId}`;
+
+// Every reply from before this was read by the account's reply check.
+export async function getReplyReadPosition(accountId: string): Promise<number | undefined> {
+  const snap = await getDb()
+    .collection("automationLocks")
+    .doc(`task-${cleanId(replySyncTaskId(accountId))}`)
+    .get();
+  return snap.data()?.unread?.sinceMs ?? snap.data()?.readUpTo;
+}
+
+// Only after everything before readUpTo was read and stored, but for unread.
+export async function saveReadPosition(taskId: string, readUpTo: number, unread?: UnreadMessages) {
+  await getDb()
+    .collection("automationLocks")
+    .doc(`task-${cleanId(taskId)}`)
+    .set({ readUpTo, unread: unread ?? FieldValue.delete(), updatedAt: nowIso() }, { merge: true });
 }
 
 export async function releaseSystemTask(taskId: string, restore?: { previousRunAt: number; claimedAt: number }) {
@@ -5030,7 +5805,11 @@ export async function releaseSystemTask(taskId: string, restore?: { previousRunA
   await getDb().runTransaction(async (transaction) => {
     const current = await transaction.get(ref);
     if (current.data()?.lastRunAt !== restore.claimedAt) return;
-    transaction.set(ref, { taskId, lastRunAt: restore.previousRunAt, updatedAt: nowIso() });
+    transaction.set(
+      ref,
+      { taskId, lastRunAt: restore.previousRunAt, updatedAt: nowIso() },
+      { merge: true },
+    );
   });
 }
 
@@ -5174,6 +5953,8 @@ export type InviteCooldownRecord = {
   until: string;
   stage: number;
   active: boolean;
+  // The one try this pause allows has been made (claimInviteCooldownProbe).
+  probed: boolean;
 };
 
 function inviteCooldownStage(value: unknown) {
@@ -5216,6 +5997,7 @@ export async function getInviteCooldownRecord(workspaceId: string, linkedInAccou
     until,
     stage: inviteCooldownStage(snap.data()?.stage),
     active: until > nowIso(),
+    probed: typeof snap.data()?.probedAt === "string",
   } satisfies InviteCooldownRecord;
 }
 

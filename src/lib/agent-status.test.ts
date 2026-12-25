@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agentModeLabel, describeAgentStatus, type AgentStatusFacts } from "./agent-status";
+import { agentIsOn, agentModeLabel, describeAgentStatus, type AgentStatusFacts } from "./agent-status";
 
 const NOW = Date.parse("2026-09-25T10:00:00.000Z");
 const formatAt = (iso: string) => `<${iso}>`;
@@ -95,6 +95,48 @@ describe("describeAgentStatus", () => {
     expect(line.text).toContain("You paused this agent");
   });
 
+  // Sends never depended on the search. "Stopped" sent owners looking for a
+  // fault while their invites kept going out.
+  test("a failed lead search does not hide that outreach goes on, and says when the search runs again", () => {
+    const line = describeAgentStatus({ ...sending, agentStatus: "error" }, options);
+    expect(line).toEqual({
+      tone: "active",
+      label: "Sending",
+      text: "Next invite <2026-09-25T14:40:00.000Z>. The last lead search failed. Next lead search <2026-09-26T08:00:00.000Z>.",
+    });
+  });
+
+  test("a failed lead search is named in every state an agent with outreach can be in", () => {
+    const error = { ...sending, agentStatus: "error" as const };
+    const states: AgentStatusFacts[] = [
+      { ...error, inviteLimitUntil: "2026-09-27T08:00:00.000Z" },
+      { ...error, inviteLimitUntil: "2026-09-27T08:00:00.000Z", nextSend: { kind: "reply", at: sending.nextSend!.at } },
+      { ...error, nextSend: undefined, awaitingAcceptance: 2 },
+      { ...error, nextSend: undefined },
+      { ...error, outreachOff: true },
+      { ...error, campaignStatus: "paused" },
+      { ...error, campaignStatus: undefined },
+      { ...error, leadsOnly: true },
+    ];
+    for (const state of states) {
+      const healthy = describeAgentStatus({ ...state, agentStatus: "active", nextRunAt: undefined }, options);
+      const failed = describeAgentStatus(state, options);
+      expect(failed.text).toBe(
+        `${healthy.text} The last lead search failed. Next lead search <2026-09-26T08:00:00.000Z>.`,
+      );
+    }
+  });
+
+  test("an agent that only finds leads is not shown as fine while its search fails", () => {
+    const line = describeAgentStatus({ ...sending, agentStatus: "error", leadsOnly: true }, options);
+    expect(line.tone).toBe("waiting");
+  });
+
+  test("a disconnected LinkedIn account is the reason shown, not the lead search it made fail", () => {
+    const line = describeAgentStatus({ ...sending, agentStatus: "error", accountConnected: false }, options);
+    expect(line.text).toBe("Your LinkedIn account is disconnected. Reconnect it in Settings to keep going.");
+  });
+
   test("invites waiting on acceptance explain why nothing is scheduled instead of looking idle", () => {
     const line = describeAgentStatus(
       { ...sending, nextSend: undefined, awaitingAcceptance: 1 },
@@ -103,6 +145,39 @@ describe("describeAgentStatus", () => {
     expect(line.tone).toBe("waiting");
     expect(line.text).toContain("1 invite is waiting to be accepted");
     expect(line.text).toContain("Next lead search <2026-09-26T08:00:00.000Z>.");
+  });
+
+  test("an agent that has found nobody yet does not say everyone was contacted", () => {
+    // Right after launch the card read "Everyone found so far has been
+    // contacted. Next lead search today at 11:28 AM", with the time in the past.
+    const quiet = { ...sending, nextSend: undefined, nextRunAt: "2026-09-25T09:59:00.000Z" };
+    expect(describeAgentStatus({ ...quiet, hasLeads: false }, options).text).toBe(
+      "No leads yet. Next lead search is about to start.",
+    );
+    expect(describeAgentStatus({ ...quiet, hasLeads: true }, options).text).toBe(
+      "Everyone found so far has been contacted. Next lead search is about to start.",
+    );
+    // An outreach agent on an empty list said the same.
+    expect(describeAgentStatus({ ...quiet, findsLeads: false, hasLeads: false }, options).text).toBe(
+      "No leads yet. Add leads to start sending.",
+    );
+  });
+
+  test("LinkedIn's monthly search limit is named as the reason few leads arrive", () => {
+    // A free LinkedIn account then sees about three people per search until the
+    // month ends. Nothing said so, and it looked as if Omentir had stopped.
+    const limited = { ...sending, nextSend: undefined, searchProblem: "limited" as const };
+    for (const facts of [limited, { ...limited, leadsOnly: true }, { ...limited, awaitingAcceptance: 3 }]) {
+      expect(describeAgentStatus(facts, options).text).toContain("LinkedIn's monthly search limit is reached");
+    }
+    expect(describeAgentStatus({ ...limited, findsLeads: false }, options).text).not.toContain("search limit");
+  });
+
+  test("a paused search or an empty one is named too", () => {
+    const quiet = { ...sending, nextSend: undefined };
+    expect(describeAgentStatus({ ...quiet, searchProblem: "paused" }, options).text).toContain("LinkedIn has paused search");
+    expect(describeAgentStatus({ ...quiet, searchProblem: "empty" }, options).text).toContain("Try other job titles or locations");
+    expect(describeAgentStatus(quiet, options).text).not.toContain("LinkedIn");
   });
 
   test("a leads-only agent never claims it will contact anyone", () => {
@@ -140,6 +215,17 @@ describe("describeAgentStatus", () => {
     );
     expect(line.label).toBe("Idle");
     expect(line.text).not.toContain("lead search");
+  });
+});
+
+describe("agentIsOn", () => {
+  // The tick keeps sending for an agent whose search failed. The first press of
+  // the switch used to resume it, so an owner who wanted it quiet saw it go on.
+  test("an agent whose lead search failed is on, so one press of the switch pauses it", () => {
+    expect(agentIsOn("error")).toBe(true);
+    expect(agentIsOn("active")).toBe(true);
+    expect(agentIsOn("running")).toBe(true);
+    expect(agentIsOn("paused")).toBe(false);
   });
 });
 

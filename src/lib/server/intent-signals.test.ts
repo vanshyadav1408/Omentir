@@ -106,7 +106,7 @@ describe("findSignalCompanyPeople", () => {
       ],
     ];
     picked = 1;
-    const people = await findSignalCompanyPeople(event, ["Head of Sales", "Founder"]);
+    const people = await findSignalCompanyPeople(event, ["Head of Sales", "Founder"], 20_000);
     expect(people).toEqual([
       { name: "current", title: "Head of Sales", linkedInUrl: "https://www.linkedin.com/in/current/", company: "Aleph", location: "Boston" },
       { name: "second-job", title: "Founder", linkedInUrl: "https://www.linkedin.com/in/second-job/", company: "Aleph", location: "Boston" },
@@ -119,6 +119,7 @@ describe("findSignalCompanyPeople", () => {
     const people = await findSignalCompanyPeople(
       { ...event, company: { ...event.company!, website: "getaleph.com" } },
       ["Founder"],
+      20_000,
     );
     expect(people).toHaveLength(1);
     expect(prompts).toHaveLength(0);
@@ -127,14 +128,14 @@ describe("findSignalCompanyPeople", () => {
   test("a company that cannot be proven gets nobody, and no people search is paid for", async () => {
     answers = [[company(NAMESAKE, "Aleph", "https://alephholding.com", "Digital ads")]];
     picked = -1;
-    expect(await findSignalCompanyPeople(event, ["Founder"])).toEqual([]);
+    expect(await findSignalCompanyPeople(event, ["Founder"], 20_000)).toEqual([]);
     expect(requests).toHaveLength(1);
   });
 
   test("an invalid match cannot send outreach to the first namesake or poison the company cache", async () => {
     answers = [[company(NAMESAKE, "Aleph", "https://alephholding.com", "Digital ads")]];
     picked = null;
-    await expect(findSignalCompanyPeople(event, ["Founder"])).rejects.toThrow("company");
+    await expect(findSignalCompanyPeople(event, ["Founder"], 20_000)).rejects.toThrow("company");
     expect(requests).toHaveLength(1);
     expect(stored.size).toBe(0);
   });
@@ -142,15 +143,61 @@ describe("findSignalCompanyPeople", () => {
   test("a record under another name is never offered as the company", async () => {
     answers = [[company(NAMESAKE, "Novaplan", "https://getnovaplan.com", "FP&A")]];
     picked = 0;
-    expect(await findSignalCompanyPeople(event, ["Founder"])).toEqual([]);
+    expect(await findSignalCompanyPeople(event, ["Founder"], 20_000)).toEqual([]);
     expect(prompts).toHaveLength(0);
+  });
+
+  test("a company listed under a longer or shorter form of its name is put to the model", async () => {
+    for (const [news, listed] of [["Scale", "ScaleAI"], ["Acme Robotics", "Acme"]]) {
+      stored.clear();
+      prompts.length = 0;
+      answers = [[company(ORG, listed, "https://listed.example", "FP&A")], [person("current", [{ title: "Founder", companyId: ORG }])]];
+      picked = 0;
+      const named = { ...event, company: { ...event.company!, name: news } };
+      expect(await findSignalCompanyPeople(named, ["Founder"], 20_000)).toHaveLength(1);
+      expect(prompts).toHaveLength(1);
+    }
+  });
+
+  test("the website proves a company that writes its name differently", async () => {
+    // The news says TravelPerk and links to perk.com. By name alone its record
+    // was thrown out, and "no match" was then stored for 30 days.
+    answers = [
+      [company(NAMESAKE, "Perkins Travel", "https://perkins.example"), company(ORG, "Perk", "https://www.perk.com")],
+      [person("current", [{ title: "Founder", companyId: ORG }])],
+    ];
+    const renamed = { ...event, company: { name: "TravelPerk", website: "https://perk.com/news", description: "" } };
+    expect(await findSignalCompanyPeople(renamed, ["Founder"], 20_000)).toHaveLength(1);
+    expect(prompts).toHaveLength(0);
+  });
+
+  test("a company nothing could prove costs no search at all", async () => {
+    const unknown = { ...event, company: { name: "Aleph", website: "", description: "" } };
+    expect(await findSignalCompanyPeople(unknown, ["Founder"], 20_000)).toEqual([]);
+    expect(requests).toHaveLength(0);
+  });
+
+  test("the titles past the fourth get their day", async () => {
+    // Only the first four were ever asked for, at every company.
+    const titles = ["CEO", "CTO", "CFO", "CMO", "Head of Sales", "Head of Growth"];
+    const asked = [];
+    for (const day of [0, 1, 2]) {
+      stored.clear();
+      requests = [];
+      answers = [[company(ORG, "Aleph", "https://getaleph.com", "FP&A")], []];
+      picked = 0;
+      await findSignalCompanyPeople(event, titles, day);
+      asked.push(String(requests[1].query));
+    }
+    for (const title of titles) expect(asked.some((query) => query.includes(title))).toBe(true);
+    expect(asked[0]).toContain("CEO, CTO, CFO, CMO at Aleph");
   });
 
   test("a second agent asking about the same company reuses the answers", async () => {
     answers = [[company(ORG, "Aleph", "https://getaleph.com", "FP&A")], [person("current", [{ title: "Founder", companyId: ORG }])]];
     picked = 0;
-    await findSignalCompanyPeople(event, ["Founder"]);
-    const again = await findSignalCompanyPeople(event, ["Founder"]);
+    await findSignalCompanyPeople(event, ["Founder"], 20_000);
+    const again = await findSignalCompanyPeople(event, ["Founder"], 20_000);
     expect(again).toHaveLength(1);
     expect(requests).toHaveLength(2);
   });
@@ -162,6 +209,7 @@ describe("findSignalEvents", () => {
     query: "B2B company raises funding round",
     days: 14,
     subject: "B2B",
+    round: 0,
     category: "news" as const,
   };
 

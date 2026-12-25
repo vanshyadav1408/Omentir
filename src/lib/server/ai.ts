@@ -9,6 +9,7 @@ import {
   normalizeOwnerRequest,
   shouldShareBookingLink,
 } from "./reply-automation-policy";
+import { topicOfSource } from "@/lib/competitor-engagement";
 import { hasCalendarBookingEvidence } from "@/lib/conversation-category";
 import {
   contractOutreachMessage,
@@ -31,12 +32,13 @@ import { fetchWebsitePages, WebsiteUnreachableError } from "./website";
 import { isTransientAIError } from "@/lib/ai-retry";
 import type { ExtractedSignal, SignalSearchResult, WebSignalTrigger } from "@/lib/intent-signals";
 import { intentSignalForDrafting, isWebSignalTrigger } from "@/lib/intent-signals";
-import type { MessagePreference } from "./backfeed";
+import { ALSO_POSTS } from "@/lib/linkedin-activity";
 import type {
   Agent,
   CampaignReplyHandling,
   ConversationMessage,
   Lead,
+  MessageStyles,
   ProductProfile,
   ReplyIntent,
   WritingRules,
@@ -93,8 +95,7 @@ const ROLE_LEADERSHIP_WORDS = new Set([
 const ROLE_SYNONYM_GROUPS: string[][] = [
   ["sale", "revenue", "commercial", "bd", "ae", "sdr", "bdr"],
   ["growth", "gtm", "pipeline", "demandgen"],
-  ["marketing", "brand"],
-  ["founder", "cofounder", "owner", "ceo"],
+  ["marketing", "brand", "advertising"],
   ["product", "pm"],
   ["cs", "customersuccess", "retention"],
   ["operation", "ops", "revops"],
@@ -105,10 +106,60 @@ const ROLE_SYNONYM_GROUPS: string[][] = [
   ["design", "designer", "graphic", "visual", "illustration", "illustrator", "creative"],
 ];
 
-function roleTokens(value: string) {
+// The one job people write as Founder, CEO, Owner, President, Managing Director
+// or Executive Director. Any of them answers any other. Not a Product Owner, a
+// Vice President, a member of the sales team's President's Club or an Executive
+// Director of one department.
+const COMPANY_HEAD_PATTERN =
+  /\b(?:ceo|c\.e\.o|chief executive(?: officer)?|(?:co[- ]?)?founder|(?<!\b(?:product|process|service|system|data)[ -])(?:co[- ]?)?owner|(?<!vice[ -])president(?!['’]?s club)|managing (?:director|member)|(?<!non[ -])executive director(?! of\b))s?\b/i;
+// Words that say no more than "a company" or "a founder". "Agency" and
+// "restaurant" do: whoever asks for an Agency Owner does not want every CEO.
+const ANY_COMPANY_WORDS = /\b(?:or|small|business(?:es)?|compan(?:y|ies)|start-?ups?|saas|b2b|tech|technical|solo)\b/g;
+
+// The short forms people write for each written-out chief title.
+const CHIEF_TITLES: Record<string, string> = {
+  financial: "cfo",
+  finance: "cfo",
+  technology: "cto",
+  technical: "cto",
+  operating: "coo",
+  operations: "coo",
+  marketing: "cmo",
+  revenue: "cro",
+  product: "cpo",
+  people: "chro cpo",
+  "human resources": "chro",
+  information: "cio",
+  "information security": "ciso cso",
+  security: "cso ciso",
+  strategy: "cso",
+  commercial: "cco",
+  customer: "cco",
+  growth: "cgo",
+  data: "cdo",
+  digital: "cdo",
+  legal: "clo",
+};
+
+function shortChiefTitle(value: string) {
+  return value.toLowerCase().replace(/chief ([a-z ]+?) officer/g, (written, area: string) => CHIEF_TITLES[area] || written);
+}
+
+/** The work behind a short chief title, so a CMO answers "Head of Marketing". */
+function chiefAreas(value: string) {
+  const words = roleWords(value);
+  return Object.keys(CHIEF_TITLES)
+    .filter((area) => CHIEF_TITLES[area].split(" ").some((short) => words.includes(short)))
+    .join(" ");
+}
+
+function roleWords(value: string) {
   const normalized = value
     .toLowerCase()
-    .replace(/vice[ -]president/g, "vp")
+    // The word "executive" is also in every Account Executive's title.
+    .replace(/chief executive officer/g, "ceo")
+    .replace(/vice[ -]presidents?|\bvps\b/g, "vp")
+    .replace(/chair(?:woman|person)/g, "chairman")
     .replace(/co-?founder/g, "cofounder")
     .replace(/go-?to-?market/g, "gtm")
     .replace(/demand[ -]?gen(?:eration)?/g, "demandgen")
@@ -119,23 +170,26 @@ function roleTokens(value: string) {
     .replace(/rev[ -]?ops/g, "revops")
     .replace(/human[ -]resources?/g, "hr");
 
+  return normalized
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token && !ROLE_STOP_WORDS.has(token))
+    .map((token) =>
+      // Avoid turning compounds like "customersuccess" into "customersucces".
+      token.endsWith("ies")
+        ? `${token.slice(0, -3)}y`
+        : token.length > 3 &&
+            token.endsWith("s") &&
+            !token.endsWith("ss") &&
+            !token.endsWith("us") &&
+            !token.endsWith("is")
+          ? token.slice(0, -1)
+          : token,
+    );
+}
+
+function roleTokens(value: string) {
   return new Set(
-    normalized
-      .split(/[^a-z0-9]+/)
-      .filter((token) => token && !ROLE_STOP_WORDS.has(token))
-      .map((token) => {
-        // Avoid turning compounds like "customersuccess" into "customersucces".
-        const singular = token.endsWith("ies")
-          ? `${token.slice(0, -3)}y`
-          : token.length > 3 &&
-              token.endsWith("s") &&
-              !token.endsWith("ss") &&
-              !token.endsWith("us") &&
-              !token.endsWith("is")
-            ? token.slice(0, -1)
-            : token;
-        return ROLE_LEADERSHIP_WORDS.has(singular) ? "leadership" : singular;
-      }),
+    roleWords(value).map((word) => (ROLE_LEADERSHIP_WORDS.has(word) ? "leadership" : word)),
   );
 }
 
@@ -198,23 +252,48 @@ export function matchesTargetTitle(
   roleVocabulary: string[] = [],
 ) {
   if (!targetTitles.length) return true;
+  const written = title.toLowerCase();
+  // roleTokens reads Latin letters only, so a title in another script is
+  // compared as it is written.
+  if (targetTitles.some((target) => /[^\x00-\x7f]/.test(target) && written.includes(target.trim().toLowerCase()))) {
+    return true;
+  }
+
   const vocabulary = roleVocabularyTokens(roleVocabulary);
   const extraGroups = vocabulary.size ? [Array.from(vocabulary)] : [];
-  const rawCandidate = roleTokens(title);
+  const candidateWords = roleWords(title);
+  // A Chief Technology Officer answers both "CTO" and "Head of Technology". The
+  // other way round "CTO" asks for nobody else in technology.
+  // Written out, a title must not go through a short form two areas share: a
+  // Chief Product Officer is no "CPO" of people.
+  const spelledOut = shortChiefTitle(title).replace(/\bc[cdps]o\b/g, " ");
+  const rawCandidate = roleTokens(`${title} ${shortChiefTitle(title)} ${chiefAreas(title)} ${chiefAreas(spelledOut)}`);
   const candidate = expandRoleTokens(withVocabularyStems(rawCandidate, vocabulary), extraGroups);
   if (!candidate.size) return false;
+  const runsCompany = COMPANY_HEAD_PATTERN.test(title.replace(/_/g, " ")) || /\bmanaging partner\b/i.test(title);
 
-  return targetTitles.some((targetTitle) => {
+  return targetTitles.flatMap((target) => [target, shortChiefTitle(target)]).some((targetTitle) => {
     const target = roleTokens(targetTitle);
     if (!target.size) return false;
+    if (COMPANY_HEAD_PATTERN.test(targetTitle)) {
+      const rest = targetTitle.toLowerCase()
+        .replace(new RegExp(COMPANY_HEAD_PATTERN, "gi"), " ")
+        .replace(ANY_COMPANY_WORDS, " ");
+      // Not every manager passes as a Founder, but "Owner/Director" also asks
+      // for directors.
+      if ([...roleTokens(rest)].every((token) => token === "leadership")) {
+        return runsCompany || roleWords(rest).some((word) => candidateWords.includes(word));
+      }
+    }
 
     const contentTarget = Array.from(target).filter((token) => token !== "leadership");
     const contentCandidate = Array.from(rawCandidate).filter((token) => token !== "leadership");
     const expandedTarget = expandRoleTokens(target, extraGroups);
 
-    // Pure seniority titles (CEO/Founder/Owner) are content-bearing leadership roles.
+    // Only rank words, such as "Director" or "VP": the same word has to be in
+    // the title.
     if (!contentTarget.length) {
-      return Array.from(target).some((token) => candidate.has(token));
+      return roleWords(targetTitle).some((word) => candidateWords.includes(word));
     }
 
     // At least one function/domain token must match (synonym-aware). Leadership
@@ -353,9 +432,9 @@ async function askModel(
       thinking: { type: "adaptive" },
       output_config: { effort: "low" },
     },
-    // Callers a user is actively waiting on pass a deadline; without one a
-    // stalled upstream call hangs the request until the proxy kills it.
-    options.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs },
+    // Callers a user is actively waiting on pass a deadline. For the rest a
+    // stalled call would hold the scheduler's send loop for the SDK's ten minutes.
+    { timeout: options.timeoutMs ?? 120_000 },
   );
   if (response.stop_reason === "refusal") {
     throw new Error(
@@ -1578,11 +1657,16 @@ function leadContextForDrafting(lead: Lead) {
   const profile = lead.profileContext;
   const engagement = lead.engagementContext;
   const intentSignal = intentSignalForDrafting(lead, Date.now());
+  const topic = topicOfSource(engagement?.sourceLabel || "");
+  // The label collectFromConnectedAccountPosts gives the sender's own posts.
+  const engagedPost = engagement?.sourceLabel === "connected account own post"
+    ? "your own LinkedIn post"
+    : topic
+      ? `a LinkedIn post about ${topic}`
+      : `a ${engagement?.sourceLabel} LinkedIn post (similar product market)`;
   const engagementLines = engagement
     ? [
-        engagement.kind === "comment"
-          ? `Warm engagement: they commented on a ${engagement.sourceLabel} LinkedIn post (similar product market).`
-          : `Warm engagement: they reacted to a ${engagement.sourceLabel} LinkedIn post (similar product market).`,
+        `Warm engagement: they ${engagement.kind === "comment" ? "commented on" : "reacted to"} ${engagedPost}.`,
         engagement.postText ? `What the post was about: ${engagement.postText}` : "",
         engagement.postUrl ? `Post URL: ${engagement.postUrl}` : "",
         engagement.commentText ? `What they commented: ${engagement.commentText}` : "",
@@ -1592,7 +1676,7 @@ function leadContextForDrafting(lead: Lead) {
       ? [intentSignal]
       : lead.signalText
         ? [
-            `Buying signal${lead.signalSource ? ` (via ${lead.signalSource})` : ""}: ${lead.signalText}`,
+            `Buying signal${lead.signalSource ? ` (via ${lead.signalSource.replace(ALSO_POSTS, "")})` : ""}: ${lead.signalText}`,
           ]
         : [];
   const lines = [
@@ -1867,7 +1951,8 @@ export async function draftCampaignMessage(input: {
   messageTone?: string;
   writingInstructions?: string;
   writingRules?: WritingRules;
-  backfeed?: Pick<MessagePreference, "short" | "question">;
+  // The style Backfeed is trying on this message (backfeed-messages.ts).
+  styles?: MessageStyles;
   // The note the connection request carried, if any. LinkedIn shows it in the
   // thread but it is never stored as a conversation message, so the first
   // message must be told about it to build on it instead of re-introducing.
@@ -1913,6 +1998,13 @@ export async function draftCampaignMessage(input: {
     ? `You are ${input.senderName}, writing from your own LinkedIn account. You work at "${companyName}".`
     : `You are writing from a LinkedIn account at "${companyName}". No personal role or biography is available.`;
 
+  // Each style replaces a line of our own default brief, so it never argues
+  // with the rest of it. A lead who wrote back always gets the usual brief.
+  const short = !leadHasReplied && input.styles?.short;
+  const askDifferently = !leadHasReplied && input.styles?.question;
+  const aboutToday =
+    "asks how they handle it today, for example whether they still do it themselves or already use something for it. Never ask whether they want or need something new";
+
   let situation: string;
   let kind: OutreachCheckContext["kind"];
   if (isFirstMessage) {
@@ -1924,17 +2016,17 @@ They've read that note, so it already said who you are and why you reached out. 
 
 It needs two things, in whatever order reads most naturally:
 1. A different specific detail from their own profile or posts, or a closer look at the one the note used. Never use posts they only liked or commented on.
-2. One easy question that ties that detail to what the note said you work on and checks whether it matters to them right now. A yes or no must be a complete answer.
+2. One easy question that ties that detail to what the note said you work on and ${askDifferently ? aboutToday : "checks whether it matters to them right now"}. A yes or no must be a complete answer.
 
-No features, results, pricing, links, or meeting ask. Start with "Hi," and no name. Aim for 90 to 180 characters.`
+No features, results, pricing, links, or meeting ask. Start with "Hi," and no name. Aim for ${short ? "60 to 120" : "90 to 180"} characters.`
       : `Write the first message. They just accepted your connection request, which had no note, so this is the first thing they read from you.
 
 It needs three things, in whatever order reads most naturally:
 1. One specific detail from their own profile or posts: their About section, a post they wrote, their current role or company, a project. Never use posts they only liked or commented on.
 2. Why you're writing, in one plain clause that connects that detail to the problem the sender works on. You may name the product or company once. No features, results, pricing, links, or meeting ask.
-3. One easy question that checks whether this matters to them right now. A yes or no must be a complete answer.
+3. One easy question that ${askDifferently ? aboutToday : "checks whether this matters to them right now"}. A yes or no must be a complete answer.
 
-Start with "Hi," and no name. Aim for 120 to 220 characters.`;
+Start with "Hi," and no name. Aim for ${short ? "80 to 150" : "120 to 220"} characters.`;
     if (hasIntentSignal) situation += intentSignalWritingRule(Boolean(input.inviteNote));
   } else if (leadHasReplied) {
     kind = "reply";
@@ -1943,28 +2035,14 @@ Start with "Hi," and no name. Aim for 120 to 220 characters.`;
       : `They've replied earlier in the thread. Continue from where the conversation actually is, without repeating anything already said. Aim for 60 to 180 characters.`;
   } else if (isFinalMessage) {
     kind = "final";
-    situation = `Write your last message (${stage} of ${MAX_AI_SEQUENCE_MESSAGES}). They haven't replied. In one or two sentences, leave an easy open door tied to what you already wrote about, so replying later feels normal. No guilt, apology, compliment, new pitch, or pressure, and it doesn't need a question. Start with the point, no greeting. Aim for 60 to 150 characters.`;
+    situation = `Write your last message (${stage} of ${MAX_AI_SEQUENCE_MESSAGES}). They haven't replied. In one or two sentences, leave an easy open door tied to what you already wrote about, so replying later feels normal. No guilt, apology, compliment, new pitch, or pressure, ${askDifferently ? "and end with one easy question they can answer with yes or no" : "and it doesn't need a question"}. Start with the point, no greeting. Aim for ${short ? "40 to 90" : "60 to 150"} characters.`;
   } else {
     kind = "follow_up";
     situation = `Write message ${stage} of ${MAX_AI_SEQUENCE_MESSAGES}. They haven't replied yet. Don't repeat what you sent, re-introduce yourself, or say you're following up.
 
-Give them one new, concrete reason this could matter to them: a use case, proof point, or detail from the sender facts that fits their role or company, said as a plain fact. One clause, never a list. You may end with one easy question, but not the question you already asked in other words, and never one about their problems or mistakes. ${demoGoal ? "You may offer a short call as a light option, once, only if the reason before it is concrete." : "Don't ask for a call, demo, or meeting."}
+Give them one new, concrete reason this could matter to them: a use case, proof point, or detail from the sender facts that fits their role or company, said as a plain fact. One clause, never a list. ${askDifferently ? "Don't ask a question. End on that reason." : "You may end with one easy question, but not the question you already asked in other words, and never one about their problems or mistakes."} ${demoGoal ? "You may offer a short call as a light option, once, only if the reason before it is concrete." : "Don't ask for a call, demo, or meeting."}
 
-Start with the point, no greeting. Aim for 80 to 180 characters.`;
-  }
-
-  // Only fixed style choices reach the writer. No other lead's text, and
-  // nothing that changes a live reply or the owner's writing rules.
-  if (!leadHasReplied && input.backfeed) {
-    const { short, question } = input.backfeed;
-    const preferences = [
-      short === undefined ? "" : short ? "Prefer 25 words or fewer." : "Prefer more than 25 words if the detail helps.",
-      isFirstMessage || input.writingRules?.requireClosingQuestion || question === undefined ? ""
-        : question ? "Prefer one easy question." : "Prefer a statement without a question.",
-    ].filter(Boolean);
-    if (preferences.length) {
-      situation += `\n\nOnly if consistent with the owner's instructions, examples and the limits above, use these style preferences. ${preferences.join(" ")}`;
-    }
+Start with the point, no greeting. Aim for ${short ? "50 to 110" : "80 to 180"} characters.`;
   }
 
   const facts = `${campaignIntentForDrafting(input)}
@@ -2086,6 +2164,8 @@ export type ReplyIntentClassification = {
   // What the lead asked for that a text reply can't deliver, phrased for the
   // seller ("A demo video"). Empty when there is nothing of the kind.
   ownerRequest: string;
+  // The model could not be asked, so the label is a guess.
+  failed?: true;
 };
 
 const REPLY_INTENTS = [
@@ -2205,6 +2285,7 @@ export async function classifyReplyIntent(input: {
     reason: "Could not classify confidently",
     nextStepHint: "",
     ownerRequest: "",
+    failed: true,
   };
 
   try {
@@ -2268,6 +2349,7 @@ Latest inbound message to classify:
 ${input.latestInbound}`,
       fallback,
     );
+    if (result === fallback) throw new Error("The answer of the model was no JSON.");
 
     const normalizedIntent = String(result.intent || "")
       .trim()

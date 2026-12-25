@@ -27,16 +27,17 @@ const AWAITING_ACCEPTANCE_NOTE =
   "Unlocks once they accept the connection request";
 const SEQUENCE_STOPPED_NOTE = "Stopped because they replied";
 
-// Only outbound messages before the first inbound are sequence sends. An AI
-// or manual reply after they write back must not mark later sequence steps
-// complete, or /leads looks like the canned follow-up already went out.
+// Only outbound messages before the first inbound are sequence sends, and only
+// those the owner did not type. An AI or manual reply after they write back must
+// not mark later sequence steps complete, or /leads looks like the canned
+// follow-up already went out.
 export function sequenceOutboundMessageTimes(
-  messages: Array<Pick<ConversationMessage, "direction" | "createdAt">>,
+  messages: Array<Pick<ConversationMessage, "direction" | "createdAt" | "outboundSource">>,
 ) {
   const times: string[] = [];
   for (const message of [...messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     if (message.direction === "inbound") break;
-    if (message.direction === "outbound") times.push(message.createdAt);
+    if (message.outboundSource !== "manual") times.push(message.createdAt);
   }
   return times;
 }

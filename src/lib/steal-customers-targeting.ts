@@ -1,3 +1,4 @@
+import { textLength } from "@/lib/competitor-engagement";
 import type { ProductProfile } from "@/lib/server/types";
 
 /**
@@ -114,6 +115,14 @@ const STOP_WORDS = new Set([
   "ways",
 ]);
 
+// Running text says these in passing ("for teams that are hiring"). As product
+// words they would let every job advert and team photo through.
+const TEAM_WORDS = new Set(["hiring", "career", "careers", "culture"]);
+
+function wordsOf(text: string) {
+  return text.split(/[^\p{L}\p{M}\p{N}+/]+/u).filter(Boolean);
+}
+
 /**
  * Concrete product language for ranking competitor posts in Steal Customers.
  * Long marketing sentences rarely appear verbatim on LinkedIn; multi-word
@@ -123,9 +132,10 @@ const STOP_WORDS = new Set([
 export function buildStealProductTerms(input: {
   profile: ProductProfile | null;
   extraPhrases?: string[];
-  agentPrompt?: string;
 }) {
   const profile = input.profile;
+  // Running text names the company; the lists above it name what it sells.
+  const prose = [profile?.painPointsText || "", profile?.description || ""];
   const phrases: string[] = [
     ...(profile?.keywords || []),
     ...(profile?.keyFeatures || []),
@@ -133,13 +143,13 @@ export function buildStealProductTerms(input: {
     ...(profile?.painPoints || []),
     ...(profile?.targetBuyers || []),
     profile?.industry || "",
-    profile?.painPointsText || "",
-    profile?.description || "",
-    input.agentPrompt || "",
+    ...prose,
     ...(input.extraPhrases || []),
   ];
 
   const company = profile?.companyName?.trim().toLowerCase() || "";
+  // Whole words only: "Salesforce" must not take "sales" out of the product.
+  const brand = new Set(wordsOf(company));
   const multiWord: string[] = [];
   const tokens: string[] = [];
 
@@ -150,16 +160,20 @@ export function buildStealProductTerms(input: {
     if (company && lower === company) continue;
 
     // Keep short multi-word product phrases as-is (e.g. "cold email", "fleet insurance").
-    const words = lower.split(/[^a-z0-9+/]+/).filter(Boolean);
+    const written = wordsOf(phrase);
+    const words = written.map((word) => word.toLowerCase());
     if (words.length >= 2 && words.length <= 4 && phrase.length <= 48) {
       const cleaned = words.filter((word) => !STOP_WORDS.has(word) && word.length >= 2);
       if (cleaned.length >= 2) multiWord.push(cleaned.join(" "));
     }
 
-    for (const word of words) {
+    for (const [index, word] of words.entries()) {
       if (STOP_WORDS.has(word)) continue;
-      if (word.length < 4) continue;
-      if (company && company.includes(word)) continue;
+      // A short word is filler, unless it is an abbreviation (CRM, SEO) or a
+      // keyword of its own.
+      const abbreviation = /^[A-Z]{3}$/.test(written[index]) || (words.length === 1 && /^[a-z]{3}$/.test(word));
+      if (textLength(word) < 4 && !abbreviation) continue;
+      if (prose.includes(raw) && (brand.has(word) || TEAM_WORDS.has(word))) continue;
       tokens.push(word);
     }
   }

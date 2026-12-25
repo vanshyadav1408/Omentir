@@ -1,8 +1,8 @@
 import "server-only";
 
-// Backfeed's daily run: loads one workspace's invites, decides whether the
-// scores are proven there, trades the slots of waiting invites and keeps the
-// record Backfeed Data shows. The arithmetic is in ./backfeed.ts.
+// Backfeed's daily run: loads one workspace's invites, learns which leads talk,
+// trades the slots of waiting invites and keeps the record Backfeed Data shows.
+// The arithmetic is in ./backfeed.ts.
 
 import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
@@ -11,22 +11,19 @@ import { enrollmentSenderId } from "@/lib/sender-rotation";
 import { isWorkspaceAutomationPaused, type AutomationSafetyMode } from "./automation-safety";
 import {
   BACKFEED_HISTORY_DAYS,
-  BACKFEED_MATURE_DAYS,
-  BACKFEED_MAX_DELAY_DAYS,
-  BACKFEED_PROVEN_DAYS,
   BACKFEED_STATE_COLLECTION,
   backfeedHeldReason,
   backfeedInvites,
+  backfeedKind,
+  backfeedKindResults,
   backfeedPath,
-  backfeedProven,
-  backtestBackfeed,
   buildBackfeedModel,
   compareBackfeedArms,
-  decideBackfeedMode,
+  crowdedInvites,
   inviteAccepted,
+  latestSlot,
   planBackfeedMoves,
   type BackfeedArms,
-  type BackfeedBacktest,
   type BackfeedHistoryRow,
   type BackfeedInvite,
   type BackfeedLeftOut,
@@ -34,14 +31,26 @@ import {
   type BackfeedModel,
   type BackfeedMove,
   type BackfeedReason,
+  type BackfeedResult,
   type BackfeedState,
   type BackfeedWaiting,
 } from "./backfeed";
 import { reserveBackfeedReads } from "./backfeed-budget";
-import { loadMessagePreferences } from "./backfeed-messages";
+import { loadMessageResults } from "./backfeed-messages";
+import {
+  loadResults,
+  rowsOfDeleted,
+  saveResults,
+  savedInvite,
+  type OfCampaign,
+  type SavedInvite,
+  type SavedRows,
+  type SavedSend,
+} from "./backfeed-results";
 import { getExclusionKeys } from "./blacklist";
 import {
   claimSystemTask,
+  getDailyQuotaUsage,
   getInviteCooldown,
   listAgents,
   listBackfeedWorkspaces,
@@ -53,6 +62,7 @@ import {
 } from "./data";
 import { getDb, nowIso } from "./firebase";
 import { sendWindowTimeZoneForLead } from "./lead-time-zone";
+import { outreachCampaignKey } from "./outreach-events";
 import { localDayAndHour } from "./scheduling";
 import { isWithinSendWindow, queuedSendKind } from "./send-schedule";
 import { hasActiveSubscription } from "./subscription";
@@ -70,35 +80,37 @@ const CAMPAIGN_FIELDS = ["workspaceId", "name", "status", "steps", "groupId", "s
 const ENROLLMENT_FIELDS = [
   "leadId", "campaignId", "linkedInAccountId", "status", "currentStepIndex", "nextActionAt",
   "pausedDeferredAt", "inviteCooldownParkedAt", "lastError", "pendingAction", "connectionSentAt",
-  "inviteExpired", "updatedAt", "backfeed", "backfeedFirstSlot",
+  "createdAt", "updatedAt", "backfeed", "backfeedFirstSlot",
 ] as const;
 const LEAD_FIELDS = [
-  "workspaceId", "outreachStatus", "signalType", "leadReason", "fitScore", "location", "groupIds",
-  "sourceAgentId", "name", "linkedInUrl", "company",
+  "workspaceId", "outreachStatus", "signalType", "signalSource", "signalObservedAt", "leadReason", "location",
+  "groupIds", "sourceAgentId", "name", "linkedInUrl", "company",
 ];
 const CONVERSATION_FIELDS = [
   "workspaceId", "leadId", "messages", "replyIntent", "replyIntentConfidence", "replyIntentAt", "meetingBookedAt",
+  "interestedAt", "refusedAt",
 ];
 
 type EnrollmentRow = Pick<CampaignEnrollment, (typeof ENROLLMENT_FIELDS)[number]> & { id: string };
 type CampaignRow = Pick<Campaign, "name" | "status" | "steps" | "groupId" | "sendWindow" | "linkedInAccountId">;
 type LeadRow = Pick<
   Lead,
-  | "outreachStatus" | "signalType" | "leadReason" | "fitScore" | "location" | "groupIds"
-  | "sourceAgentId" | "name" | "linkedInUrl" | "company"
+  | "outreachStatus" | "signalType" | "signalSource" | "signalObservedAt" | "leadReason" | "location"
+  | "groupIds" | "sourceAgentId" | "name" | "linkedInUrl" | "company"
 >;
 
 export type BackfeedRun = {
+  // The invites again, as they are saved for the day their agent is deleted.
+  own: OfCampaign<SavedInvite>[];
+  // What is left of invites whose agent was deleted.
+  deleted: BackfeedResult[];
   mode: BackfeedMode;
   reason: BackfeedReason;
   skipped?: string;
   invites: BackfeedInvite[];
   leftOut: BackfeedLeftOut;
   model: BackfeedModel;
-  backtest: BackfeedBacktest;
   arms: BackfeedArms | null;
-  // The daily run only needs a count while the queue cannot move.
-  waitingCount: number;
   waiting: BackfeedWaiting[];
   // Why rows must keep their slot, with a count each.
   held: Map<string, number>;
@@ -106,11 +118,6 @@ export type BackfeedRun = {
   // The trades planned, and how many of them were written.
   moves: BackfeedMove[];
   moved: number;
-  // Daily runs in a row, this one included, on which the scores were proven.
-  provenDays: number;
-  // Waiting invites that hold a slot an earlier run gave them.
-  stillMoved: number;
-  campaignNames: Map<string, string>;
   reads: number;
 };
 
@@ -136,7 +143,6 @@ function skipReason(workspace: Workspace, state: Partial<BackfeedState>, day: st
   if (workspace.settings.outreachPaused) return "Outreach is paused.";
   if (!hasActiveSubscription(workspace)) return "The subscription is inactive.";
   if (state.mode === "off" && state.restoreLeft) return "Some invites still need to be put back.";
-  if (state.mode === "paused" && !state.restoreLeft) return "Backfeed stopped itself.";
   if (state.lastRunDay === day) return "Today's run was already claimed.";
 }
 
@@ -148,6 +154,7 @@ export async function runBackfeedForWorkspace(
   options: {
     nowMs: number;
     state?: Partial<BackfeedState>;
+    saved?: SavedRows<SavedInvite>;
   } & ({ write: false } | { write: true; runId: string }),
 ): Promise<BackfeedRun> {
   const db = getDb();
@@ -155,10 +162,8 @@ export async function runBackfeedForWorkspace(
   const { nowMs } = options;
   const state = options.state ?? {};
   const { day } = localDayAndHour(workspace.timezone, nowMs);
-  const skipped = skipReason(workspace, state, day) ?? (state.mode === "paused" ? "Backfeed stopped itself." : undefined);
-  // Compare calendar dates, so a 23- or 25-hour local day still counts.
-  const consecutive = Date.parse(day) - Date.parse(state.lastRunDay ?? "") === DAY_MS;
-  const previousDays = consecutive && !state.lastError && !state.runId && state.mode !== "off" ? state.provenDays ?? 0 : 0;
+  const skipped =
+    skipReason(workspace, state, day) ?? (state.mode === "paused" ? "Backfeed stopped moving invites here." : undefined);
   let reads = 0;
 
   const getDocs = async <T>(collection: string, ids: string[], fields: string[]) => {
@@ -205,8 +210,7 @@ export async function runBackfeedForWorkspace(
     const campaign = campaigns.get(row.campaignId);
     return (campaign && enrollmentSenderId(campaign, row)) || "";
   };
-  const senderOf = (row: EnrollmentRow) => {
-    const stored = storedSender(row);
+  const resolveSender = (stored: string) => {
     let sender = resolved.get(stored);
     if (!sender) {
       const requested = stored ? accountsById.get(stored) ?? null : null;
@@ -217,37 +221,34 @@ export async function runBackfeedForWorkspace(
     }
     return sender;
   };
+  const senderOf = (row: EnrollmentRow) => resolveSender(storedSender(row));
   // An invite sent from an account whose record is gone was not sent by the
   // account the tick falls back to today, so it is not that account's history.
-  const historySender = (row: EnrollmentRow) => {
-    const stored = storedSender(row);
-    return stored && !accountsById.has(stored) ? `none:${stored}` : senderOf(row).id;
-  };
+  const historySender = (stored: string) =>
+    stored && !accountsById.has(stored) ? { id: `none:${stored}`, usable: false } : resolveSender(stored);
 
   // Only the invites backfeedInvites will count, so no lead or thread is read
-  // for an invite older than the history window or too new to have an answer.
-  const sent = enrollments.filter((row) => {
-    const sentAt = Date.parse(row.connectionSentAt || "");
-    return sentAt >= nowMs - BACKFEED_HISTORY_DAYS * DAY_MS && sentAt <= nowMs - BACKFEED_MATURE_DAYS * DAY_MS;
-  });
-  const waitingRows = enrollments.filter((row) => {
+  // for an older one.
+  const sent = enrollments.filter(
+    (row) => Date.parse(row.connectionSentAt || "") >= nowMs - BACKFEED_HISTORY_DAYS * DAY_MS,
+  );
+  const queued = enrollments.filter((row) => {
     const campaign = campaigns.get(row.campaignId);
     return row.status === "queued" && campaign && queuedSendKind(row, campaign) === "invite";
   });
-  // The back-test uses acceptance alone. Until a trade is possible we can
-  // skip the waiting leads, but a past trade can still need a safety check.
-  const inspectQueue = !options.write || previousDays + 1 >= BACKFEED_PROVEN_DAYS;
-  const queued = inspectQueue ? waitingRows : [];
   const leads = await getDocs<LeadRow>("leads", [...sent, ...queued].map((row) => row.leadId), LEAD_FIELDS);
   // Every accepted invite's thread: the status fields can forget a reply.
   const threads = await getDocs<Conversation>(
     "conversations",
-    (inspectQueue || state.actingSince ? sent : [])
+    sent
       .filter((row) => inviteAccepted(row, leads.get(row.leadId)?.outreachStatus))
       .map((row) => `${workspaceId}-${row.leadId}`),
     CONVERSATION_FIELDS,
   );
-  const history: BackfeedHistoryRow[] = sent.map((row) => ({ ...row, senderId: historySender(row) }));
+  const history: BackfeedHistoryRow[] = sent.map((row) => {
+    const sender = historySender(storedSender(row));
+    return { ...row, senderId: sender.id, senderConnected: sender.usable };
+  });
   const { invites, leftOut } = backfeedInvites({
     rows: history,
     leads,
@@ -255,35 +256,34 @@ export async function runBackfeedForWorkspace(
     nowMs,
   });
 
-  const model = buildBackfeedModel(invites);
-  const backtest = backtestBackfeed(invites);
-  const provenDays = skipped ? state.provenDays ?? 0 : backfeedProven(backtest.aucLow) ? previousDays + 1 : 0;
-  // The halves are compared while Backfeed trades, and after that for as long
-  // as an invite it moved still waits. Past that point nothing of its doing is
-  // left to judge, and a difference between the halves would be luck. Counted
-  // the way the undo counts them: a moved invite in a paused campaign still
-  // holds its Backfeed slot until the tick defers it.
-  const stillMoved = enrollments.filter(
-    (row) => row.status === "queued" && row.backfeed && row.backfeed.to === row.nextActionAt,
-  ).length;
-  const arms =
-    state.actingSince && (state.mode === "acting" || stillMoved > 0)
-      ? compareBackfeedArms(invites, Date.parse(state.actingSince))
-      : null;
-  const { mode, reason } = skipped
-    ? { mode: state.mode ?? "off", reason: state.reason ?? "switched_off" }
-    : decideBackfeedMode(backtest, arms, provenDays);
+  const sentById = new Map(sent.map((row) => [row.id, row]));
+  const own = invites.map((invite) => {
+    const row = sentById.get(invite.id)!;
+    return { campaignKey: outreachCampaignKey(workspaceId, row.campaignId), row: savedInvite(invite, storedSender(row)) };
+  });
+  const deleted = rowsOfDeleted(options.saved ?? new Map<string, SavedInvite[]>(), own).map(({ sender, kind, country, ...result }): BackfeedResult => ({
+    ...result, path: [historySender(sender).id, kind, ...(country ? [country] : [])],
+  }));
+
+  const model = buildBackfeedModel([...invites, ...deleted]);
+  const arms = state.actingSince ? compareBackfeedArms(invites, Date.parse(state.actingSince), nowMs) : null;
 
   // The breaker parks an account's invites as they come due, so none of its
   // rows may be moved ahead while it is on.
   const usableSenders = [...new Set(queued.map(senderOf).filter((sender) => sender.usable).map((sender) => sender.id))];
   const coolingDown = new Set<string>();
+  const sentToday = new Map<string, number>();
   await Promise.all(
     usableSenders.map(async (id) => {
-      if (await getInviteCooldown(workspaceId, id)) coolingDown.add(id);
+      const [cooldown, usage] = await Promise.all([
+        getInviteCooldown(workspaceId, id),
+        getDailyQuotaUsage(workspaceId, workspace.timezone, id),
+      ]);
+      if (cooldown) coolingDown.add(id);
+      sentToday.set(id, usage[day]?.invites ?? 0);
     }),
   );
-  reads += usableSenders.length;
+  reads += 3 * usableSenders.length;
 
   // The tick stops a lead's second invite once the first has gone out, so a
   // lead with two waiting invites keeps both where they are: moving one ahead
@@ -310,32 +310,44 @@ export async function runBackfeedForWorkspace(
         exclusions,
         senderUsable: sender.usable,
         senderCoolingDown: coolingDown.has(sender.id),
+        nowMs,
       }) || (invitesPerLead.get(row.leadId)! > 1 ? "lead has another invite waiting" : "");
     if (reason) held.set(reason, (held.get(reason) ?? 0) + 1);
     // A row Backfeed ever moved counts its limit from the slot it first held,
     // whatever has re-planned it since.
     const firstSlotAt = Date.parse(row.backfeedFirstSlot ?? "");
     const startedAt = Number.isFinite(firstSlotAt) ? firstSlotAt : slotAt;
+    const signalAt = lead && backfeedKind(lead, nowMs).signalAt;
     rowsById.set(row.id, row);
     waiting.push({
       id: row.id,
       senderId: sender.id,
       slotAt,
-      path: lead ? backfeedPath(sender.id, row.campaignId, lead) : [sender.id, "none", row.campaignId, "none"],
+      path: lead ? backfeedPath(sender.id, lead, nowMs) : [sender.id, "search"],
+      ...(signalAt ? { signalAt } : {}),
       movable: !reason,
-      latestAt: startedAt + BACKFEED_MAX_DELAY_DAYS * DAY_MS,
+      latestAt: latestSlot(startedAt, Date.parse(row.createdAt)),
     });
   }
+  const dailyLimit = Number(workspace.settings?.dailyInviteLimit) || 10;
+  const crowded = crowdedInvites({
+    waiting,
+    nowMs,
+    dayOf: (ms) => localDayAndHour(workspace.timezone, ms).day,
+    dailyLimit,
+    sentToday,
+  });
+  if (crowded.size) held.set("more planned that day than the limit", crowded.size);
 
   // Two days of the daily invite cap, per sender: the invites that go out
   // before tomorrow's run, plus a day of margin.
-  const nearPerSender = 2 * (Number(workspace.settings?.dailyInviteLimit) || 10);
+  const nearPerSender = 2 * dailyLimit;
   const moves =
-    !skipped && mode === "acting"
-      ? planBackfeedMoves({
-          waiting,
+    skipped || arms?.worse
+      ? []
+      : planBackfeedMoves({
+          waiting: waiting.filter((row) => !crowded.has(row.id)),
           model,
-          provenLow: backtest.aucLow,
           nowMs,
           nearPerSender,
           canTake: (row, slotAt) => {
@@ -343,23 +355,22 @@ export async function runBackfeedForWorkspace(
             const zone = sendWindowTimeZoneForLead(leads.get(source.leadId)?.location, workspace.timezone);
             return isWithinSendWindow(campaigns.get(source.campaignId)!.sendWindow || "always", zone, slotAt);
           },
-        })
-      : [];
+        });
 
   let moved = 0;
   if (options.write) {
     for (const move of moves) {
-      const promote = rowsById.get(move.promoteId)!;
-      const demote = rowsById.get(move.demoteId)!;
       // A trade that fails wrote nothing and uses no row another trade uses,
       // so the rest still go ahead and the run still records what it moved.
       try {
         const done = await swapBackfeedSlots({
           workspaceId,
           runId: options.runId,
-          sender: move.promotePath[0],
-          promote: { id: promote.id, campaignId: promote.campaignId, slot: promote.nextActionAt, stepIndex: promote.currentStepIndex },
-          demote: { id: demote.id, campaignId: demote.campaignId, slot: demote.nextActionAt, stepIndex: demote.currentStepIndex },
+          sender: move.rows[0].senderId,
+          rows: move.rows.map(({ id }) => {
+            const { campaignId, nextActionAt, currentStepIndex } = rowsById.get(id)!;
+            return { id, campaignId, slot: nextActionAt, stepIndex: currentStepIndex };
+          }),
         });
         if (done) moved += 1;
       } catch (error) {
@@ -368,24 +379,28 @@ export async function runBackfeedForWorkspace(
     }
   }
 
+  const { mode, reason }: Pick<BackfeedState, "mode" | "reason"> = skipped
+    ? { mode: state.mode ?? "off", reason: state.reason ?? "switched_off" }
+    : arms?.worse
+      ? { mode: "paused", reason: `worse_${arms.worse}` }
+      : moves.length || state.actingSince
+        ? { mode: "acting", reason: "ranking" }
+        : { mode: "watching", reason: "nothing_to_move" };
   return {
     mode,
     reason,
     skipped,
     invites,
+    own,
+    deleted,
     leftOut,
     model,
-    backtest,
     arms,
-    waitingCount: inspectQueue ? waiting.length : waitingRows.filter((row) => Number.isFinite(Date.parse(row.nextActionAt))).length,
     waiting,
     held,
     nearPerSender,
     moves,
     moved,
-    provenDays,
-    stillMoved,
-    campaignNames: new Map([...campaigns].map(([id, campaign]) => [id, campaign.name])),
     reads,
   };
 }
@@ -412,7 +427,7 @@ async function claimBackfeedDay(workspaceId: string, day: string, runId: string)
 
 // An undo or a new day's claim can replace this run while it loads history.
 // Neither its result nor a late error is allowed to overwrite the newer run.
-async function finishRun(workspaceId: string, runId: string, result: FirebaseFirestore.DocumentData) {
+async function finishRun(workspaceId: string, runId: string, result: FirebaseFirestore.DocumentData, done = true) {
   const ref = stateRef(workspaceId);
   return getDb().runTransaction(async (transaction) => {
     const current = (await transaction.get(ref)).data();
@@ -421,7 +436,7 @@ async function finishRun(workspaceId: string, runId: string, result: FirebaseFir
       const workspace = (await transaction.get(getDb().collection("workspaces").doc(workspaceId))).data();
       if (workspace?.settings?.backfeedEnabled !== true) return false;
     }
-    transaction.set(ref, { ...result, runId: FieldValue.delete(), updatedAt: nowIso() }, { merge: true });
+    transaction.set(ref, { ...result, ...(done ? { runId: FieldValue.delete() } : {}), updatedAt: nowIso() }, { merge: true });
     return true;
   });
 }
@@ -471,7 +486,7 @@ const restoreSlots = (workspaceId: string) =>
   restoreBackfeedSlots(workspaceId, (rows) => restoreWindowCheck(workspaceId, rows));
 
 // Backfeed was switched off: every waiting invite it moved goes back, and the
-// proof and the comparison start over if it is switched on again. A workspace
+// comparison starts over if it is switched on again. A workspace
 // Backfeed never ran in has no record and nothing to put back. Returns how
 // many invites changed time.
 export async function undoBackfeed(workspaceId: string) {
@@ -494,9 +509,10 @@ export async function undoBackfeed(workspaceId: string) {
       movedLastRun: 0,
       arms: null,
       actingSince: FieldValue.delete(),
-      messagePreferences: FieldValue.delete(),
+      messageTrials: FieldValue.delete(),
+      messageHours: FieldValue.delete(),
       messageError: FieldValue.delete(),
-      provenDays: FieldValue.delete(),
+      kinds: FieldValue.delete(),
       lastRunDay: FieldValue.delete(),
       lastError: FieldValue.delete(),
       updatedAt: nowIso(),
@@ -515,18 +531,34 @@ export async function undoBackfeed(workspaceId: string) {
   return moved;
 }
 
+// Saved on its own and before the ranking, so a day on which the ranking fails
+// is not lost for the messages too. When this fails, yesterday's shares stay.
+async function learnMessages(workspaceId: string, runId: string, nowMs: number, saved: SavedRows<SavedSend>) {
+  const { own, result } = await loadMessageResults(workspaceId, nowMs, saved).then(
+    ({ trials, hours, own }) => ({
+      own, result: { messageTrials: trials, messageHours: hours, messageError: FieldValue.delete() },
+    }),
+    (error) => {
+      console.warn(`[backfeed] Message history unavailable in ${workspaceId}:`, error);
+      return { own: [], result: { messageError: (error instanceof Error ? error.message : String(error)).slice(0, 300) } };
+    },
+  );
+  if (await finishRun(workspaceId, runId, result, false)) await saveResults(workspaceId, "sends", own);
+}
+
 async function runBackfeedDay(workspace: Workspace, state: Partial<BackfeedState>, runId: string, nowMs: number) {
-  // Paused is final until the owner switches Backfeed off and on. All that is
-  // left to do is finish putting moved invites back.
+  const saved = await loadResults(workspace.id, nowMs);
+  await learnMessages(workspace.id, runId, nowMs, saved.sends);
+  // Once paused, invites are not moved again until the owner switches Backfeed
+  // off and on. All that is left to do for them is finish putting them back.
   if (state.mode === "paused") {
-    if (state.restoreLeft) {
-      const { left } = await restoreSlots(workspace.id);
-      await finishRun(workspace.id, runId, { restoreLeft: left, lastError: FieldValue.delete() });
-    }
+    const { left } = state.restoreLeft ? await restoreSlots(workspace.id) : { left: 0 };
+    await finishRun(workspace.id, runId, { restoreLeft: left, lastRunAt: nowIso(), lastError: FieldValue.delete() });
     return 0;
   }
 
-  const run = await runBackfeedForWorkspace(workspace, { nowMs, write: true, runId, state });
+  const run = await runBackfeedForWorkspace(workspace, { nowMs, write: true, runId, state, saved: saved.invites });
+  const learned = [...run.invites, ...run.deleted];
   // A put-back that fails must not lose the stop: the record still says
   // paused, with rows left, and tomorrow's run finishes the put-back.
   const restored =
@@ -536,54 +568,31 @@ async function runBackfeedDay(workspace: Workspace, state: Partial<BackfeedState
           return { moved: 0, left: 1 };
         })
       : null;
-  // Back to watching with no moved invite left waiting: this stretch of
-  // trading is over, and the next one is compared from its own first trade.
-  const stretchOver = run.mode === "watching" && run.stillMoved === 0;
-  let messagePreferences: BackfeedState["messagePreferences"] = [];
-  let messageError: string | undefined;
-  if (!restored) {
-    try {
-      messagePreferences = await loadMessagePreferences(workspace.id, nowMs, state.messagePreferences);
-    } catch (error) {
-      console.warn(`[backfeed] Message history unavailable in ${workspace.id}:`, error);
-      messageError = (error instanceof Error ? error.message : String(error)).slice(0, 300);
-      // Retain the comparison start and any stops, but do not use these
-      // preferences until a complete scan succeeds.
-      messagePreferences = state.messagePreferences ?? [];
-    }
-  }
   const now = nowIso();
-  const saved = await finishRun(workspace.id, runId, {
+  const finished = await finishRun(workspace.id, runId, {
     workspaceId: workspace.id,
     mode: run.mode,
     reason: run.reason,
     lastRunAt: now,
     lastError: FieldValue.delete(),
-    messagePreferences,
-    messageError: messageError ?? FieldValue.delete(),
-    ...(stretchOver
-      ? { actingSince: FieldValue.delete() }
-      : run.moved && !state.actingSince
-        ? { actingSince: now }
-        : {}),
-    provenDays: run.provenDays,
+    ...(run.moved && !state.actingSince ? { actingSince: now } : {}),
     restoreLeft: restored?.left ?? 0,
-    counted: run.invites.length,
-    accepted: run.invites.filter((invite) => invite.accepted).length,
-    auc: run.backtest.auc,
-    aucLow: run.backtest.aucLow,
-    aucHigh: run.backtest.aucHigh,
-    waiting: run.waitingCount,
+    counted: learned.length,
+    accepted: learned.filter((invite) => invite.accepted).length,
+    kinds: backfeedKindResults(learned),
+    waiting: run.waiting.length,
     movedLastRun: run.moved,
     movedTotal: (state.movedTotal ?? 0) + run.moved,
-    arms: stretchOver ? null : run.arms,
+    // Once the comparison ends (compareBackfeedArms) its last result stays.
+    arms: run.arms ?? state.arms ?? null,
   });
-  if (!saved) return 0;
+  if (!finished) return 0;
+  await saveResults(workspace.id, "invites", run.own);
   if (restored) {
     await logBackfeed(
       workspace.id,
       "completed",
-      `Backfeed paused itself: the half of the invites it ranks did worse than the half it leaves alone. ${restored.moved} invite${restored.moved === 1 ? "" : "s"} put back. Switch Backfeed off and on in Settings to start it again.`,
+      `Backfeed stopped moving invites: the ones it ranks did worse than the ones it leaves alone. ${restored.moved} invite${restored.moved === 1 ? "" : "s"} put back. Switch Backfeed off and on in Settings to start it again.`,
     );
   }
   if (run.moved) {
@@ -645,7 +654,7 @@ export async function runBackfeed(mode: AutomationSafetyMode) {
       console.error(`[backfeed] run failed for ${workspace.id}:`, error);
       const failure = { workspaceId: workspace.id, lastError: message.slice(0, 300), updatedAt: nowIso() };
       if (claimed) {
-        if (!(await finishRun(workspace.id, runId, { ...failure, provenDays: 0 }).catch(() => false))) continue;
+        if (!(await finishRun(workspace.id, runId, failure).catch(() => false))) continue;
       } else {
         await stateRef(workspace.id).set(failure, { merge: true }).catch(() => undefined);
       }

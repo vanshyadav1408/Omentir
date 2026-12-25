@@ -24,6 +24,15 @@ describe("sequenceOutboundMessageTimes", () => {
       ]),
     ).toEqual(["2026-09-18T10:00:00.000Z"]);
   });
+
+  test("leaves out what the owner typed, or the step that waited then reads as sent", () => {
+    expect(
+      sequenceOutboundMessageTimes([
+        { direction: "outbound", createdAt: "2026-09-18T10:00:00.000Z", outboundSource: "automation" },
+        { direction: "outbound", createdAt: "2026-09-18T10:20:00.000Z", outboundSource: "manual" },
+      ]),
+    ).toEqual(["2026-09-18T10:00:00.000Z"]);
+  });
 });
 
 describe("lastInboundMessage", () => {

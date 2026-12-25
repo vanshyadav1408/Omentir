@@ -16,16 +16,20 @@ const write = (key: string, value: Document) => {
   documents.set(key, value);
   versions.set(key, (versions.get(key) ?? 0) + 1);
 };
+type Update = { key: string; patch: Document; precondition?: { lastUpdateTime?: unknown } };
+// All of them or none, like a Firestore batch.
+const applyUpdates = (updates: Update[]) => {
+  for (const { key } of updates) beforeUpdate?.(key);
+  if (updates.some(({ key, precondition }) => precondition && precondition.lastUpdateTime !== versions.get(key))) {
+    throw Object.assign(new Error("FAILED_PRECONDITION"), { code: 9 });
+  }
+  for (const { key, patch } of updates) write(key, { ...documents.get(key), ...patch });
+};
 const reference = (key: string) => ({
   id: key.split("/")[1],
+  key,
   get: async () => snapshot(key),
-  update: async (patch: Document, precondition?: { lastUpdateTime?: unknown }) => {
-    beforeUpdate?.(key);
-    if (precondition && precondition.lastUpdateTime !== versions.get(key)) {
-      throw new Error("FAILED_PRECONDITION");
-    }
-    write(key, { ...documents.get(key), ...patch });
-  },
+  update: async (patch: Document, precondition?: Update["precondition"]) => applyUpdates([{ key, patch, precondition }]),
 });
 const snapshot = (key: string) => ({
   id: key.split("/")[1],
@@ -64,11 +68,20 @@ mock.module("./firebase", () => ({
       ...query(name),
       doc: (id: string) => reference(`${name}/${id}`),
     }),
+    batch: () => {
+      const updates: Update[] = [];
+      return {
+        update: ({ key }: { key: string }, patch: Document, precondition?: Update["precondition"]) =>
+          updates.push({ key, patch, precondition }),
+        commit: async () => applyUpdates(updates),
+      };
+    },
     getAll: async (...refs: { get: () => unknown }[]) => Promise.all(refs.map((ref) => ref.get())),
   }),
 }));
 
 const { bringQueuedMessagesForward, planActionSlots } = await import("./data");
+const { SLOT_MINUTES } = await import("./send-schedule");
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -189,9 +202,9 @@ test("a first message goes out at its wait step, however many invites are queued
   expect(await planOne("message", "message", now + 5 * MINUTE)).toBe(now + 5 * MINUTE);
 });
 
-test("messages still keep five minutes apart from each other", async () => {
+test("messages still keep a full slot apart from each other", async () => {
   saveMessage("queued", now + 5 * MINUTE);
-  expect(await planOne("message", "message", now + 5 * MINUTE)).toBe(now + 10 * MINUTE);
+  expect(await planOne("message", "message", now + 5 * MINUTE)).toBe(now + (5 + SLOT_MINUTES) * MINUTE);
 });
 
 test("queued messages use up their day's message cap", async () => {
@@ -277,13 +290,15 @@ test("bringing messages forward respects the wait step and leaves retries alone"
 
 // The lead can answer while the pass is running. Overwriting that would put a
 // canned message back in front of a reply.
-test("a message that changed after it was read is not moved", async () => {
+test("a message that changed after it was read is not moved, and the others still are", async () => {
   saveMessage("message", now + 5 * DAY, { updatedAt: iso(now - DAY) });
+  saveMessage("other", now + 5 * DAY + HOUR, { updatedAt: iso(now - DAY) });
   beforeUpdate = (key) => {
-    if (!key.startsWith("campaignEnrollments/")) return;
+    if (key !== "campaignEnrollments/message") return;
     beforeUpdate = undefined;
     write(key, { ...documents.get(key), status: "reply_received" });
   };
-  expect(await bringQueuedMessagesForward("ws")).toBe(0);
+  expect(await bringQueuedMessagesForward("ws")).toBe(1);
   expect(storedTime("message")).toBe(now + 5 * DAY);
+  expect(storedTime("other")).toBeLessThan(now + DAY);
 });

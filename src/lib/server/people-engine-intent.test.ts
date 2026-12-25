@@ -1,5 +1,6 @@
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
 import type { IntentSignalEvent, IntentSignalTrigger, SignalPerson } from "../intent-signals";
+import { LinkedInResponseError } from "./linkedin-errors";
 import type { Agent, Lead, LinkedInAccount, ProductProfile } from "./types";
 
 mock.module("server-only", () => ({}));
@@ -9,8 +10,15 @@ const promoted: string[] = [];
 let events: IntentSignalEvent[];
 let people: SignalPerson[];
 let backlog: unknown[];
+// What the last run asked for.
+let targeting: string;
 let postDate: string;
 let product: ProductProfile | null;
+let known: Partial<Lead>[];
+// People the database refuses to save.
+let unsaved: string[];
+// Live profiles that differ from what the web said.
+let live: Record<string, { profile: Partial<SignalPerson>; currentJobs: { title: string; company: string }[] } | Error>;
 const rejected = new Set<string>();
 const claims: boolean[] = [];
 const viewed: string[] = [];
@@ -48,7 +56,11 @@ const funding = (): IntentSignalEvent => ({
 });
 
 mock.module("./data", () => ({
-  listLeads: async () => [],
+  consumeProfileViewBudget: async () => true,
+  listAgents: async () => [],
+  profileViewsToday: async () => 0,
+  getAgent: async () => running,
+  listLeads: async () => known,
   listLinkedInAccounts: async () => [],
   consumeDailyQuota: async () => true,
   loadWorkspaceLeadRejections: async () => (key: string) => rejected.has(key),
@@ -56,20 +68,27 @@ mock.module("./data", () => ({
     if (status === "error") errors.push(message);
   },
   markLeadSignalPromoted: async (id: string) => promoted.push(id),
-  saveDiscoveryBacklog: async () => 0,
+  readDiscoveryBacklog: async () => ({ people: backlog, searches: {}, targeting }),
+  readSignalCache: async () => null,
+  writeSignalCache: async () => {},
+  saveDiscoveryBacklog: async (_agent: Agent, next: { targeting: string }) => {
+    targeting = next.targeting;
+    return 0;
+  },
   saveLeadRejections: async (_agent: Agent, keys: Map<string, string>) => {
     for (const key of keys.keys()) rejected.add(key);
   },
-  takeDiscoveryBacklog: async () => backlog,
   updateAgentPeopleEngineCursor: async () => true,
   upsertLeadSignal: async (signal: { signalType: string }) => ({ signal: { ...signal, id: signal.signalType } }),
   upsertLead: async (_workspace: string, _group: string, lead: Partial<Lead>) => {
+    if (unsaved.includes(lead.name!)) throw new Error("Unavailable");
     saved.push(lead);
-    return { ...lead, id: lead.name };
+    return { ...lead, id: lead.name, groupIds: ["group"] };
   },
 }));
 mock.module("./blacklist", () => ({ getBlockedCountryKeys: async () => ({ countries: new Set() }) }));
 mock.module("./workspace-lead-history", () => ({
+  releaseWorkspaceLead: async () => {},
   wasWorkspaceLeadProcessed: async () => false,
   claimWorkspaceLead: async () => async (done: boolean) => claims.push(done),
 }));
@@ -97,16 +116,23 @@ mock.module("./linkedin", () => ({
   ],
   listLinkedInPostReactions: reactions,
   normalizeLinkedInActor: (profile: SignalPerson) => profile,
-  retrieveLinkedInProfile: async ({ identifier }: { identifier: string }) => {
+  retrieveLinkedInProfileAndJobs: async ({ identifier }: { identifier: string }) => {
     viewed.push(identifier);
-    if (identifier === "verified") return person(identifier);
-    return identifier === "moved" ? { company: "Elsewhere" } : null;
+    if (live[identifier] instanceof Error) throw live[identifier];
+    if (live[identifier]) return live[identifier];
+    if (identifier === "verified") return { profile: person(identifier), currentJobs: [] };
+    return identifier === "moved" ? { profile: { company: "Elsewhere" }, currentJobs: [] } : null;
   },
   retrieveLinkedInCompanyEvidence: async () => null,
   takeLinkedInSearchLimitNotice: () => false,
+  takeLinkedInSearchPauseNotice: () => false,
+  linkedInPeopleSearchPausedUntil: () => 0,
+  linkedInSearchLimitReached: () => false,
 }));
 const { runPeopleEngineForAgent } = await import("./people-engine");
+let running: Agent;
 
+let change: Partial<NonNullable<Agent["signalSources"]>>;
 async function discover(...triggers: IntentSignalTrigger[]) {
   const agent: Agent = {
     id: "agent", workspaceId: "ws", mode: "signals", targetGroupId: "group",
@@ -117,14 +143,17 @@ async function discover(...triggers: IntentSignalTrigger[]) {
     signalSources: {
       triggers, hiringRoles: ["SDR"], keywords: ["outbound"], founderUrls: [],
       competitorUrls: triggers.includes("competitor_engagement") ? ["https://linkedin.com/company/rival"] : [],
+      ...change,
     },
   };
+  running = agent;
   await runPeopleEngineForAgent({
     agent, account: { id: "account" } as LinkedInAccount, profile: product, timezone: "UTC",
   });
 }
 
 beforeEach(() => {
+  setSystemTime();
   product = { useCases: ["Automate outreach"] } as ProductProfile;
   claims.length = 0;
   viewed.length = 0;
@@ -135,6 +164,11 @@ beforeEach(() => {
   events = [];
   people = [];
   backlog = [];
+  targeting = "";
+  change = {};
+  known = [];
+  unsaved = [];
+  live = {};
   saved.length = 0;
   promoted.length = 0;
   postDate = ago(1);
@@ -288,4 +322,260 @@ test("a recent job announcement is the author's own LinkedIn activity", async ()
     observedAt: ago(2), url: "https://linkedin.com/posts/buyer_job", person: person("buyer") }];
   await discover("new_job");
   expect(saved.map((lead) => lead.linkedinActivitySource)).toEqual(["post"]);
+});
+
+const newJob = (): IntentSignalEvent => ({
+  trigger: "new_job", text: "Started a new role: Head of Sales at Acme", quote: "Happy to share that I lead sales at Acme now",
+  observedAt: ago(2), url: "https://linkedin.com/posts/mover_job",
+  person: { name: "mover", title: "Head of Sales", company: "Acme", linkedInUrl: "https://linkedin.com/in/mover" },
+});
+
+test("someone who announced a job is found by it before and after they change their profile", async () => {
+  // Many announce first. By the old job on the profile they were turned down.
+  const old = { title: "Partnerships Lead", company: "Elsewhere" };
+  for (const currentJobs of [[old], [old, { title: "Head of Sales EMEA", company: "Acme Inc." }]]) {
+    saved.length = 0;
+    known = [];
+    events = [newJob()];
+    live = { mover: { profile: { ...person("mover"), title: "Partnerships Lead at Elsewhere", company: "Elsewhere" }, currentJobs } };
+    await discover("new_job");
+    expect(saved).toMatchObject([currentJobs.length === 1
+      ? { title: "Head of Sales", company: "Acme", intent: { confidence: 60 } }
+      : { title: "Head of Sales EMEA", company: "Acme Inc.", intent: { confidence: 100 } }]);
+  }
+});
+
+test("a role shortened in the post is read from the headline that spells it out", async () => {
+  events = [{ ...newJob(), person: { ...newJob().person!, title: "Director", headline: "Head of Sales at Acme" } }];
+  live = { mover: { profile: person("mover"), currentJobs: [{ title: "Head of Sales", company: "Acme" }] } };
+  await discover("new_job");
+  expect(saved).toMatchObject([{ name: "mover", title: "Head of Sales" }]);
+});
+
+test("the profile's name for a new job does not lose someone who announced a fitting one", async () => {
+  events = [newJob()];
+  live = { mover: { profile: person("mover", "Boston"), currentJobs: [{ title: "GTM", company: "Acme" }] } };
+  await discover("new_job");
+  // Their word alone counts less than a job the profile confirms.
+  expect(saved).toMatchObject([{ title: "Head of Sales", company: "Acme", intent: { confidence: 60 } }]);
+});
+
+test("a comment by someone who just announced a job is about the new company", async () => {
+  const old = { title: "Partnerships Lead", company: "Elsewhere" };
+  events = [{ ...newJob(), person: { ...newJob().person!, name: "commenter", linkedInUrl: "https://linkedin.com/in/commenter" } }];
+  live = { commenter: { profile: { ...person("commenter"), title: "Partnerships Lead at Elsewhere", company: "Elsewhere" }, currentJobs: [old] } };
+  await discover("new_job", "competitor_engagement");
+  expect(saved).toMatchObject([{ name: "commenter", title: "Head of Sales", company: "Acme" }]);
+});
+
+test("a waiting event goes with the topic or role it came from, and only with that", async () => {
+  const waiting = (signalType: "topic_post" | "hiring") => ({
+    personKey: "https-linkedin-com-in-buyer",
+    lead: person("buyer"),
+    signals: [{ lead: person("buyer"), signalType, signalSource: "test", signalText: "Acme is hiring", signalUrl: "https://example.org/1",
+      signalObservedAt: ago(1), leadReason: "Hiring", evidence: ["We will spend the funding on outbound sales."] }],
+  });
+  const cases: ["topic_post" | "hiring", typeof change, typeof change, typeof change][] = [
+    ["topic_post", { keywords: ["inbound"] }, { hiringRoles: ["AE"] }, { keywords: ["inbound", "outbound"] }],
+    ["hiring", { hiringRoles: ["AE"] }, { keywords: ["inbound"] }, { hiringRoles: ["SDR", "AE"] }],
+  ];
+  for (const [signalType, own, other, added] of cases) {
+    await discover("topic_post", "hiring");
+    for (const [edited, kept] of [[other, 1], [added, 1], [own, 0]] as const) {
+      const before = targeting;
+      saved.length = 0;
+      rejected.clear();
+      backlog = [waiting(signalType)];
+      change = edited;
+      await discover("topic_post", "hiring");
+      expect([signalType, saved.length]).toEqual([signalType, kept]);
+      targeting = before;
+    }
+    change = {};
+    backlog = [];
+  }
+});
+
+test("a new job outside the titles asked for costs no profile view", async () => {
+  // The old headline still said Head of Sales.
+  events = [{ ...newJob(), person: { ...newJob().person!, title: "Yoga Teacher" } }];
+  await discover("new_job");
+  expect(viewed).toEqual([]);
+});
+
+test("a fourth buyer gets the place of one who turned out to have left", async () => {
+  events = [funding()];
+  people = ["left1", "left2", "a", "b", "c", "d"].map((name) => person(name));
+  const elsewhere = { profile: { company: "Elsewhere" }, currentJobs: [{ title: "Head of Sales", company: "Elsewhere" }] };
+  live = { left1: elsewhere, left2: elsewhere };
+  await discover("funding");
+  expect(saved.map((lead) => lead.name)).toEqual(["a", "b", "c"]);
+  // Nobody opens a profile there again until the company makes news later on.
+  expect(viewed).not.toContain("d");
+  known = saved.map((lead) => ({ ...lead, id: lead.name, groupIds: ["group"] }));
+  viewed.length = 0;
+  await discover("funding");
+  expect(viewed).toEqual([]);
+});
+
+test("only people with a verdict use up a company's three places", async () => {
+  // A save that failed, and one raise read in two papers, both took places.
+  events = [funding()];
+  people = ["a", "b", "c"].map((name) => person(name));
+  unsaved = ["a", "b", "c"];
+  await discover("funding");
+  expect(saved).toEqual([]);
+  unsaved = [];
+  events = [funding(), { ...funding(), url: "https://other.example.org/acme" }];
+  await discover("funding");
+  expect(saved.map((lead) => lead.name)).toEqual(["a", "b", "c"]);
+});
+
+test("three people at one company is the limit however LinkedIn writes its name", async () => {
+  for (const ad of ["1", "2"]) {
+    events = [{ ...funding(), trigger: "hiring", text: "Acme is hiring: SDR", url: `https://jobs.example.org/${ad}` }];
+    people = ["a", "b", "c"].map((name) => person(name + ad));
+    live = Object.fromEntries(people.map(({ name }) => [name, {
+      profile: { ...person(name), company: "Acme Robotics" }, currentJobs: [{ title: "Head of Sales", company: "Acme Robotics" }],
+    }]));
+    await discover("hiring");
+    known = saved.map((lead) => ({ ...lead, id: lead.name, groupIds: ["group"], sourceAgentId: "agent" }));
+  }
+  expect(saved.map((lead) => lead.company)).toEqual(["Acme Robotics", "Acme Robotics", "Acme Robotics"]);
+});
+
+test("someone with two jobs works at the company in the news when either one is there", async () => {
+  // A profile shows one company. The other job is as real.
+  events = [funding()];
+  people = [person("both")];
+  live = { both: {
+    profile: { ...person("both"), title: "Advisor and builder", company: "Side Project" },
+    currentJobs: [{ title: "Advisor", company: "Side Project" }, { title: "Head of Sales", company: "Acme" }],
+  } };
+  await discover("funding");
+  expect(saved).toMatchObject([{ name: "both", title: "Head of Sales", company: "Acme" }]);
+
+  // A comment on a rival's post is one more reason, not one less.
+  people = [person("commenter")];
+  live = { commenter: {
+    profile: { ...person("commenter"), title: "Advisor and builder", company: "Side Project" },
+    currentJobs: [{ title: "Advisor", company: "Side Project" }, { title: "Head of Sales", company: "Acme" }],
+  } };
+  await discover("funding", "competitor_engagement");
+  expect(saved[1]).toMatchObject({ name: "commenter", title: "Head of Sales", company: "Acme" });
+});
+
+test("the profile's title for a new job counts more than the headline over the post", async () => {
+  events = [{ ...newJob(), text: "Started a new role: VP at Acme", person: { ...newJob().person!, title: "VP", headline: "Head of Sales at Acme" } }];
+  live = { mover: { profile: { ...person("mover"), title: "VP Engineering at Acme" }, currentJobs: [{ title: "VP Engineering", company: "Acme" }] } };
+  await discover("new_job");
+  expect(saved).toEqual([]);
+});
+
+test("someone promoted inside their company is found before they change their profile", async () => {
+  // The old job at the same company looked like the answer, and turned them down for good.
+  events = [newJob()];
+  live = { mover: { profile: { ...person("mover"), title: "Customer Support Manager at Acme" }, currentJobs: [{ title: "Customer Support Manager", company: "Acme" }] } };
+  await discover("new_job");
+  expect(saved).toMatchObject([{ title: "Head of Sales", company: "Acme" }]);
+  // A post without a role leaves only the headline, which is the old job.
+  saved.length = 0;
+  known = [];
+  events = [{ ...newJob(), text: "Started a new role at Acme", person: { ...newJob().person!, title: "Head of Sales at Elsewhere" } }];
+  await discover("new_job");
+  expect(saved).toEqual([]);
+});
+
+test("someone whose profile lists only past jobs does not work at the company in the news", async () => {
+  events = [funding()];
+  people = [person("left")];
+  live = { left: {
+    profile: { ...person("left"), company: "", profileContext: { experience: ["Head of Sales at Acme"] } } as Partial<Lead>,
+    currentJobs: [],
+  } };
+  await discover("funding");
+  expect(saved).toEqual([]);
+});
+
+test("three people turned down over one event end it, until the company makes news again", async () => {
+  // A colleague would be judged on the same news. Each cost a view, every day.
+  product = { useCases: ["Track stock"] } as ProductProfile;
+  const hiring = (url: string): IntentSignalEvent => ({ ...funding(), trigger: "hiring", text: "Acme is hiring SDRs", url });
+  events = [hiring("https://jobs.example.org/1")];
+  people = ["a", "b", "c", "d"].map((name) => person(name));
+  live = Object.fromEntries(people.map(({ name }) => [name, { profile: person(name), currentJobs: [] }]));
+  await discover("hiring");
+  expect(viewed).toEqual(["a", "b", "c"]);
+  viewed.length = 0;
+  await discover("hiring");
+  expect(viewed).toEqual([]);
+  events = [hiring("https://jobs.example.org/2")];
+  await discover("hiring");
+  expect(viewed).toHaveLength(3);
+});
+
+test("a company with three people in one agent still has a place in another", async () => {
+  known = ["x", "y", "z"].map((name) => ({
+    ...person(name), id: name, groupIds: ["other"], sourceAgentId: "other", signalType: "funding" as const, signalObservedAt: ago(1),
+  }));
+  events = [funding()];
+  people = [person("a")];
+  await discover("funding");
+  expect(saved.map((lead) => lead.name)).toEqual(["a"]);
+});
+
+test("a slogan over a post does not hide the job the news gives the same person", async () => {
+  events = [
+    { trigger: "topic_post", text: "Posted about outbound", quote: "Outbound still works when you do the research",
+      observedAt: ago(1), url: "https://linkedin.com/posts/buyer_topic", person: { ...person("buyer"), title: "Helping teams win" } },
+    funding(),
+  ];
+  people = [person("buyer")];
+  await discover("topic_post", "funding");
+  expect(saved).toMatchObject([{ name: "buyer", title: "Head of Sales" }]);
+});
+
+test("one raise in two papers opens a profile once", async () => {
+  events = [funding()];
+  people = [person("moved")];
+  await discover("funding");
+  events = [{ ...funding(), url: "https://other.example.org/acme-raises", company: { ...funding().company!, name: "Acme Inc." } }];
+  await discover("funding");
+  expect(viewed).toEqual(["moved"]);
+});
+
+test("one raise in the papers of two months opens a profile once", async () => {
+  setSystemTime(new Date("2027-02-03T10:00:00Z"));
+  people = [person("moved")];
+  for (const [observedAt, url] of [["2027-01-31T08:00:00.000Z", "https://a.example.org"], ["2027-02-01T08:00:00.000Z", "https://b.example.org"]]) {
+    events = [{ ...funding(), observedAt, url }];
+    await discover("funding");
+  }
+  expect(viewed).toEqual(["moved"]);
+});
+
+test("a person who is no longer on LinkedIn is not a lead and is not looked for again", async () => {
+  // The web index had an address that opens nobody. With a place next to it the
+  // person was saved, and could never be invited.
+  events = [funding()];
+  people = [person("deleted")];
+  live = { deleted: new LinkedInResponseError(404, "Not found", '{"type":"errors/invalid_recipient"}') };
+  await discover("funding");
+  await discover("funding");
+  expect(viewed).toEqual(["deleted"]);
+  expect(saved).toEqual([]);
+});
+
+test("changing the agent opens the people it turned down once more, not on every run", async () => {
+  events = [{ ...funding(), trigger: "hiring", text: "Acme is hiring SDRs" }];
+  people = [person("verified")];
+  product = { useCases: ["Track stock"] } as ProductProfile;
+  await discover("hiring");
+  const verdicts = new Set(rejected);
+  // What an edited description does: every view key is new, the verdict stays.
+  for (const key of verdicts) if (rejected.has(key) && key.includes("Sales leaders in software")) rejected.delete(key);
+  viewed.length = 0;
+  await discover("hiring");
+  await discover("hiring");
+  expect(viewed).toEqual(["verified"]);
 });

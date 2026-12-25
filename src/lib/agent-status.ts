@@ -19,6 +19,10 @@ export type AgentStatusFacts = {
   // False for outreach-only agents, which never run a lead search.
   findsLeads: boolean;
   nextRunAt?: string;
+  // Why LinkedIn showed few or no people in the last lead search.
+  searchProblem?: Agent["searchProblem"];
+  // The agent's lead group has at least one lead.
+  hasLeads?: boolean;
   // The LinkedIn account the agent's outreach would send from is connected.
   accountConnected: boolean;
   // Omentir-side kill switch for the workspace (AUTOMATION_PAUSED_WORKSPACE_IDS).
@@ -51,6 +55,12 @@ const SEND_NOUN: Record<AgentSendKind, string> = {
   reply: "reply",
 };
 
+const SEARCH_PROBLEM: Record<NonNullable<Agent["searchProblem"]>, string> = {
+  limited: "LinkedIn's monthly search limit is reached, so expect few new leads until next month.",
+  paused: "LinkedIn has paused search on your account for now.",
+  empty: "LinkedIn showed nobody in the last search. Try other job titles or locations.",
+};
+
 // Anything due within this window reads as "going out now": the tick runs every
 // few minutes, so an exact minute would be false precision.
 const DUE_NOW_MS = 5 * 60 * 1000;
@@ -64,8 +74,18 @@ export function describeAgentStatus(
   },
 ): AgentStatusLine {
   const { formatAt, nowMs } = options;
-  const nextSearch = () =>
-    facts.findsLeads && facts.nextRunAt ? ` Next lead search ${formatAt(facts.nextRunAt)}.` : "";
+  // Due already: a new agent, or a search the next tick picks up.
+  const due = Boolean(facts.nextRunAt) && Date.parse(facts.nextRunAt!) <= nowMs;
+  const nextSearch =
+    facts.findsLeads && facts.nextRunAt
+      ? ` Next lead search ${due ? "is about to start" : formatAt(facts.nextRunAt)}.` +
+        (facts.searchProblem ? ` ${SEARCH_PROBLEM[facts.searchProblem]}` : "")
+      : "";
+  // Sends do not depend on the search, and a failed one runs again by itself,
+  // so it is only a note behind the line the agent would get without it.
+  const searchFailed =
+    facts.findsLeads && facts.agentStatus === "error" ? ` The last lead search failed.${nextSearch}` : "";
+  const searchNote = searchFailed || nextSearch;
 
   if (!options.subscriptionActive) {
     return {
@@ -88,13 +108,6 @@ export function describeAgentStatus(
       text: "You paused this agent. Nothing sends until you turn it back on.",
     };
   }
-  if (facts.agentStatus === "error") {
-    return {
-      tone: "stopped",
-      label: "Stopped",
-      text: "The last lead search failed. Turn the agent off and on to retry.",
-    };
-  }
   if (!facts.accountConnected) {
     return {
       tone: "stopped",
@@ -107,9 +120,9 @@ export function describeAgentStatus(
   }
   if (facts.leadsOnly) {
     return {
-      tone: "active",
+      tone: searchFailed ? "waiting" : "active",
       label: "Finding leads",
-      text: `This agent only finds leads and never contacts them.${nextSearch()}`,
+      text: `This agent only finds leads and never contacts them.${searchNote}`,
     };
   }
   // Settings beats the campaign: an active sequence with sends lined up still
@@ -120,7 +133,7 @@ export function describeAgentStatus(
       tone: "paused",
       label: "Outreach off",
       text: facts.findsLeads
-        ? `Outreach is off for this workspace, so nobody is being contacted. This agent still finds leads.${nextSearch()}`
+        ? `Outreach is off for this workspace, so nobody is being contacted. This agent still finds leads.${searchNote}`
         : "Outreach is off for this workspace, so nobody is being contacted.",
     };
   }
@@ -129,7 +142,7 @@ export function describeAgentStatus(
       ? {
           tone: "waiting",
           label: "Finding leads",
-          text: `No outreach is set up, so nobody gets contacted.${nextSearch()}`,
+          text: `No outreach is set up, so nobody gets contacted.${searchNote}`,
         }
       : {
           tone: "stopped",
@@ -141,7 +154,7 @@ export function describeAgentStatus(
     return {
       tone: "paused",
       label: "Paused",
-      text: "Outreach is paused, so nobody is being contacted.",
+      text: `Outreach is paused, so nobody is being contacted.${searchFailed}`,
     };
   }
 
@@ -155,13 +168,13 @@ export function describeAgentStatus(
       return {
         tone: "paused",
         label: "Paused",
-        text: `LinkedIn limited invites from this account. Invites resume ${formatAt(limit)}.`,
+        text: `LinkedIn limited invites from this account. Invites resume ${formatAt(limit)}.${searchFailed}`,
       };
     }
     const when =
       Date.parse(next.at) - nowMs <= DUE_NOW_MS ? "is going out now" : formatAt(next.at);
     const limitNote = limit ? ` Invites are paused by LinkedIn until ${formatAt(limit)}.` : "";
-    return { tone: "active", label: "Sending", text: `Next ${noun} ${when}.${limitNote}` };
+    return { tone: "active", label: "Sending", text: `Next ${noun} ${when}.${limitNote}${searchFailed}` };
   }
 
   if (facts.awaitingAcceptance > 0) {
@@ -169,20 +182,29 @@ export function describeAgentStatus(
     return {
       tone: "waiting",
       label: "Waiting",
-      text: `${count} ${count === 1 ? "invite is" : "invites are"} waiting to be accepted. Follow-ups go out when people accept.${nextSearch()}`,
+      text: `${count} ${count === 1 ? "invite is" : "invites are"} waiting to be accepted. Follow-ups go out when people accept.${searchNote}`,
     };
   }
   return facts.findsLeads
     ? {
         tone: "waiting",
         label: "Waiting",
-        text: `Everyone found so far has been contacted.${nextSearch()}`,
+        text: `${facts.hasLeads === false ? "No leads yet." : "Everyone found so far has been contacted."}${searchNote}`,
       }
     : {
         tone: "waiting",
         label: "Idle",
-        text: "Everyone in this lead group has been contacted. Add leads to keep sending.",
+        text:
+          facts.hasLeads === false
+            ? "No leads yet. Add leads to start sending."
+            : "Everyone in this lead group has been contacted. Add leads to keep sending.",
       };
+}
+
+// An agent whose last search failed goes on sending, so it is on: one press of
+// its switch must pause it.
+export function agentIsOn(status: Agent["status"]) {
+  return status !== "paused";
 }
 
 // "in 25 min", "today at 3:40 PM", "tomorrow at 8:00 AM", "Tue at 9:40 AM",

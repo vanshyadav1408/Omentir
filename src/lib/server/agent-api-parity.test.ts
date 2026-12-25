@@ -339,7 +339,7 @@ test("an assistant can see that Backfeed stopped itself, which the setting alone
     expect(stopped.workspace.settings.backfeedEnabled).toBe(true);
     expect(stopped.workspace.backfeedMode).toBe("paused");
 
-    // A workspace that never switched it on pays for no extra read.
+    // A workspace that switched it off pays for no extra read.
     settings.backfeedEnabled = false;
     calls.length = 0;
     const off = (await call("omentir_get_context")).structuredContent;

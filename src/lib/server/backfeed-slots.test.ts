@@ -14,6 +14,7 @@ const documents = new Map<string, Document>();
 const versions = new Map<string, number>();
 // Runs between restoreBackfeedSlots' read and its writes.
 let afterQuery: (() => void) | undefined;
+let lastTransaction: Promise<unknown> = Promise.resolve();
 
 const isDelete = (value: unknown) =>
   Boolean(value) && (value as object).constructor?.name === "DeleteTransform";
@@ -77,16 +78,21 @@ mock.module("./firebase", () => ({
         },
       };
     },
-    runTransaction: async <T>(fn: (transaction: {
+    // One after the other, which is what Firestore makes of transactions that
+    // touch the same documents.
+    runTransaction: <T>(fn: (transaction: {
       get: (ref: { key: string }) => Promise<ReturnType<typeof snapshot>>;
       set: (ref: { key: string }, value: Document) => void;
       update: (ref: { key: string }, patch: Document) => void;
-    }) => Promise<T>) =>
-      fn({
+    }) => Promise<T>) => {
+      const run = lastTransaction.then(() => fn({
         get: async (ref) => snapshot(ref.key),
         set: (ref, value) => write(ref.key, value),
         update: (ref, patch) => write(ref.key, patch),
-      }),
+      }));
+      lastTransaction = run.catch(() => undefined);
+      return run;
+    },
   }),
 }));
 const { createOwnedWorkspace, ensureWorkspace, getBackfeedMode, restoreBackfeedSlots, swapBackfeedSlots, updateWorkspaceSettings } =
@@ -103,14 +109,15 @@ function seed(id: string, slot: string, extra: Document = {}) {
     campaignId: `campaign-of-${id}`, leadId: `lead-of-${id}`, ...extra,
   });
 }
-const trade = (promote = "good", demote = "weak") =>
-  swapBackfeedSlots({
-    workspaceId: "ws",
-    runId: "current",
-    sender: "acc",
-    promote: { id: promote, campaignId: `campaign-of-${promote}`, slot: row(promote).nextActionAt as string, stepIndex: 0 },
-    demote: { id: demote, campaignId: `campaign-of-${demote}`, slot: row(demote).nextActionAt as string, stepIndex: 0 },
-  });
+// The first lead takes the slot of the second, the second that of the third, and
+// the last one gets the slot the first one leaves.
+const planned = (...ids: string[]) => ({
+  workspaceId: "ws",
+  runId: "current",
+  sender: "acc",
+  rows: ids.map((id) => ({ id, campaignId: `campaign-of-${id}`, slot: row(id).nextActionAt as string, stepIndex: 0 })),
+});
+const trade = (...ids: string[]) => swapBackfeedSlots(planned(...(ids.length ? ids : ["good", "weak"])));
 
 beforeEach(() => {
   documents.clear();
@@ -132,7 +139,18 @@ test("a trade hands each lead the other's time and remembers where both started"
   });
 });
 
-test("a trade is dropped whole when either lead is no longer waiting at the slot the plan saw", async () => {
+test("in a chain every lead takes the next one's slot, the first goes to the front, and one step undoes it all", async () => {
+  // Nobody may be moved back from day 24 to day 31 at once here, so the lead in
+  // the middle gives up its place too.
+  seed("late", at(31));
+  expect(await trade("late", "weak", "good")).toBe(true);
+  expect(["late", "weak", "good"].map((id) => row(id).nextActionAt)).toEqual([at(24), at(30), at(31)]);
+  expect(["late", "weak", "good"].map((id) => row(id).backfeedFirstSlot)).toEqual([at(31), at(24), at(30)]);
+  expect(await restoreBackfeedSlots("ws")).toEqual({ moved: 3, left: 0 });
+  expect(["late", "weak", "good"].map((id) => row(id).nextActionAt)).toEqual([at(31), at(24), at(30)]);
+});
+
+test("a trade is dropped whole when any lead in it is no longer waiting at the slot the plan saw", async () => {
   // Each of these happens between the daily plan and its write. Writing the
   // traded time anyway would, for a sent invite, overwrite its give-up date.
   const changes: Document[] = [
@@ -146,20 +164,15 @@ test("a trade is dropped whole when either lead is no longer waiting at the slot
     { workspaceId: "someone-else" },
   ];
   for (const change of changes) {
-    for (const changed of ["good", "weak"]) {
+    for (const changed of ["late", "weak", "good"]) {
       seed("weak", at(24));
       seed("good", at(30));
-      const planned = {
-        workspaceId: "ws",
-        runId: "current",
-        sender: "acc",
-        promote: { id: "good", campaignId: "campaign-of-good", slot: at(30), stepIndex: 0 },
-        demote: { id: "weak", campaignId: "campaign-of-weak", slot: at(24), stepIndex: 0 },
-      };
+      seed("late", at(31));
+      const plan = planned("late", "weak", "good");
       write(`campaignEnrollments/${changed}`, change);
-      const before = [{ ...row("good") }, { ...row("weak") }];
-      expect(await swapBackfeedSlots(planned)).toBe(false);
-      expect([row("good"), row("weak")]).toEqual(before);
+      const before = ["late", "weak", "good"].map((id) => ({ ...row(id) }));
+      expect(await swapBackfeedSlots(plan)).toBe(false);
+      expect(["late", "weak", "good"].map(row)).toEqual(before);
     }
   }
 });
@@ -193,6 +206,18 @@ test("switching back on before undo starts cannot revive the previous plan", asy
   expect(documents.get("backfeedState/ws")!.runId).toBeUndefined();
   expect(await trade()).toBe(false);
   expect([row("good").nextActionAt, row("weak").nextActionAt]).toEqual([at(30), at(24)]);
+});
+
+test("two settings saved at the same moment both stick: a pause of all outreach must never be lost", async () => {
+  const settings = () => documents.get("workspaces/ws")!.settings;
+  for (const saves of [
+    [{ outreachPaused: true }, { backfeedEnabled: false }],
+    [{ backfeedEnabled: false }, { outreachPaused: true }],
+  ]) {
+    await updateWorkspaceSettings("ws", { outreachPaused: false, backfeedEnabled: true });
+    await Promise.all(saves.map((save) => updateWorkspaceSettings("ws", save)));
+    expect(settings()).toMatchObject({ outreachPaused: true, backfeedEnabled: false });
+  }
 });
 
 test("a lead moved twice keeps the slot it first held, so the limit on moving it back counts from there", async () => {
@@ -269,6 +294,17 @@ test("undo keeps the three week limit from the slot a lead first held", async ()
   expect(row("far").nextActionAt).toBe(at(24));
   expect(row("partner").nextActionAt).toBe(at(31));
   for (const id of ["early", "partner", "far"]) expect(row(id).backfeed).toBeUndefined();
+});
+
+test("undo lets a lead that was going to wait for months go back that much further", async () => {
+  // The same three as above, but "early" had joined 30 days before its first
+  // slot. Left out, it would keep a slot that another lead held before.
+  const marker = (from: number, to: number) => ({ from: at(from), to: at(to), sender: "acc", at: at(1) });
+  seed("early", at(22), { backfeed: marker(24, 22), backfeedFirstSlot: at(1), createdAt: "2026-11-01T10:00:00.000Z" });
+  seed("partner", at(24), { backfeed: marker(22, 24), backfeedFirstSlot: at(22) });
+  seed("far", at(31), { backfeed: marker(20, 31), backfeedFirstSlot: at(20) });
+  await restoreBackfeedSlots("ws");
+  expect(["far", "partner", "early"].map((id) => row(id).nextActionAt)).toEqual([at(22), at(24), at(31)]);
 });
 
 test("undo loads no send windows when no moved invite is left in place", async () => {

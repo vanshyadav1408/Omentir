@@ -20,8 +20,9 @@ export type WorkspaceSettings = {
   // and AI reply for the workspace, whatever its agents and campaigns say.
   // Lead finding and reply syncing keep running. Unset means outreach is on.
   outreachPaused?: boolean;
-  // Backfeed uses invite acceptances and message outcomes to guide invite
-  // order, new AI drafts and follow-up times. On by default.
+  // Backfeed uses invite acceptances and message outcomes to guide whom lead
+  // finders look for, invite order, new AI drafts and follow-up times. On by
+  // default.
   backfeedEnabled?: boolean;
 };
 
@@ -255,6 +256,10 @@ export type Agent = {
   // without the user asking. Unset on agents created before this existed and
   // on full find-plus-outreach agents.
   leadsOnly?: boolean;
+  // Why the last lead search saw few or no people: LinkedIn's monthly search
+  // limit (about three people per search), a pause, or an empty answer.
+  // Rewritten by every run.
+  searchProblem?: "limited" | "paused" | "empty";
   targetGroupId: string;
   targetGroupName: string;
   status: "active" | "paused" | "running" | "error";
@@ -425,6 +430,15 @@ export type ExclusionEntry = {
   createdAt: string;
 };
 
+// How Backfeed had an AI message written (backfeed-messages.ts), so its answer
+// can be counted for that style. False means the usual brief.
+export type MessageStyles = {
+  // 1 for the first message of the sequence.
+  message: number;
+  short: boolean;
+  question: boolean;
+};
+
 export type WritingRules = {
   writingInstructions?: string;
   exampleMessages?: string[];
@@ -548,6 +562,9 @@ export type CampaignEnrollment = {
   // breaker ends. clearInviteCooldown wakes these if the breaker lifts early.
   inviteCooldownParkedAt?: string;
   lastError?: string;
+  // The lead's message that ended the AI's part. Two in a row can mean the same,
+  // so lastError alone cannot tell which one it was.
+  endedByReplyId?: string;
   retryCount?: number;
   connectionSentAt?: string;
   // The note the invite actually carried. Re-rendering the template later
@@ -556,6 +573,10 @@ export type CampaignEnrollment = {
   // Stopped at the give-up date with the invite still unanswered. The lead can
   // still accept later, so the acceptance sweep keeps looking for these.
   inviteExpired?: boolean;
+  // When the acceptance sweep last opened this lead's profile because the invite
+  // had vanished, and did not find them connected. Older than connectionSentAt,
+  // it was about an earlier invite and counts for nothing.
+  acceptanceCheckedAt?: string;
   // AI message drafted ahead of time (when the preceding wait step starts) so
   // the Actions page can show exactly what will be sent; the send path reuses
   // it when stepIndex still matches, then clears it.
@@ -563,6 +584,7 @@ export type CampaignEnrollment = {
     rulesReviewed?: boolean;
     draftRevision?: string;
     senderAccountId?: string;
+    styles?: MessageStyles;
     stepIndex: number;
     body: string;
     createdAt: string;
@@ -573,10 +595,16 @@ export type CampaignEnrollment = {
   // Set once a step with an A/B variant actually sends this lead its A or B
   // text. Leads who never reached such a step stay out of the comparison.
   abVariant?: "A" | "B";
+  // A send that was started and not yet recorded. It stays when LinkedIn's
+  // answer is lost, until the tick has looked up whether it went out. body is
+  // the message text, which is how the chat shows that.
   pendingAction?: {
     kind: "connection" | "message" | "reply";
     stepIndex: number;
     startedAt: string;
+    body?: string;
+    // The lead's message an AI reply answers.
+    answeredId?: string;
   };
   // Set when Backfeed traded this waiting invite's slot. from is the slot the
   // row held before Backfeed moved it, to the one Backfeed gave it, and sender
@@ -646,9 +674,14 @@ export type Conversation = {
   // owner is emailed about it, and only then may the AI reply say "I'll send it".
   replyOwnerRequest?: string;
   replyIntentAt?: string;
-  // Sticky outcome timestamp. Later replies may change replyIntent, but a
-  // confirmed booking remains part of the conversation's history.
+  // The reply the label above was given to. Missing on older conversations.
+  replyIntentMessageId?: string;
+  // Sticky outcome timestamps. Later replies may change replyIntent, but a
+  // confirmed booking, strong interest and a refusal remain part of the
+  // conversation's history.
   meetingBookedAt?: string;
+  interestedAt?: string;
+  refusedAt?: string;
   // Clears a manual follow-up task until a newer inbound reply is classified.
   manualFollowUpCompletedAt?: string;
   createdAt: string;

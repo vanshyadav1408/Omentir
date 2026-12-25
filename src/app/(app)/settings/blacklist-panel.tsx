@@ -148,7 +148,11 @@ export default function BlacklistPanel() {
               startTransition(async () => {
                 try {
                   const result = unwrapAction(await addToBlacklistAction(text));
-                  setText("");
+                  // A line we cannot read stays in the box, so it is not taken for blocked.
+                  setText(result.unreadable.join("\n"));
+                  if (result.unreadable.length) {
+                    showError("Some lines are not blocked. Use a profile link or a company name.");
+                  }
                   setNotice(
                     result.added === result.parsed
                       ? `Blocked ${result.added}.`

@@ -9,6 +9,7 @@ import {
   staleInvitationIds,
   type LinkedInAccountHealth,
 } from "@/lib/linkedin-health";
+import { resolveUsableLinkedInAccount } from "@/lib/linkedin-account-fallback";
 import { type AutomationSafetyMode, isWorkspaceAutomationPaused } from "./automation-safety";
 import {
   claimSystemTask,
@@ -16,6 +17,8 @@ import {
   listCampaigns,
   listLeadAgentRefs,
   listLinkedInAccounts,
+  listOwnerLinkedInAccountRows,
+  listWorkspaceIdsSharingLinkedIn,
   logAutomationRun,
 } from "./data";
 import { cleanId, getDb, nowIso } from "./firebase";
@@ -35,17 +38,19 @@ function accountUsageRef(linkedInAccountId: string, day = new Date().toISOString
   return getDb().collection("usageDays").doc(`account-${cleanId(linkedInAccountId)}-${day}`);
 }
 
-// The account a campaign sends from: its own if connected, else the workspace's
-// first connected one, as getLinkedInAccountForWorkspace resolves it.
-function sendingAccountId(connected: LinkedInAccount[], linkedInAccountId?: string) {
-  return (connected.find((account) => account.id === linkedInAccountId) ?? connected[0])?.id;
+// The account a campaign sends from, as getLinkedInAccountForWorkspace resolves
+// it: never a teammate's in place of one that was disconnected.
+function sendingAccountId(connected: LinkedInAccount[], rows: LinkedInAccount[], linkedInAccountId?: string) {
+  const sender = resolveUsableLinkedInAccount(rows.find((row) => row.id === linkedInAccountId), connected);
+  return connected.find((account) => account.accountId === sender?.accountId)?.id;
 }
 
 export async function loadLinkedInHealth(workspace: Workspace): Promise<LinkedInAccountHealth[]> {
   // The enrollment and lead reads are the same full-workspace projections the
   // Overview page loads; this only runs when Settings shows the accounts tab.
-  const [accounts, campaigns, enrollments, leads] = await Promise.all([
+  const [accounts, accountRows, campaigns, enrollments, leads] = await Promise.all([
     listLinkedInAccounts(workspace.id),
+    listOwnerLinkedInAccountRows(workspace),
     listCampaigns(workspace.id),
     listCampaignEnrollmentPreviews(workspace.id).then((list) =>
       enrollmentsBeforeTakeover(workspace.id, list),
@@ -64,7 +69,7 @@ export async function loadLinkedInHealth(workspace: Workspace): Promise<LinkedIn
     const campaign = campaignsById.get(enrollment.campaignId);
     // Under sender rotation the invite came from the enrollment's own sender.
     const accountId = campaign
-      ? sendingAccountId(accounts, enrollmentSenderId(campaign, enrollment))
+      ? sendingAccountId(accounts, accountRows, enrollmentSenderId(campaign, enrollment))
       : undefined;
     if (!accountId) continue;
     // Either record can be the one that remembers the accept: the enrollment
@@ -108,26 +113,60 @@ export async function loadLinkedInHealth(workspace: Workspace): Promise<LinkedIn
 // holds the tick for more than about half a minute.
 const WITHDRAWALS_PER_RUN = 10;
 const WITHDRAW_INTERVAL_MS = 2 * 60 * 60 * 1000;
+// One refusal is about that invite. This many in a row are about the account or
+// LinkedIn itself, and the rest would fail the same way.
+const MAX_FAILED_WITHDRAWALS_IN_A_ROW = 3;
 
 function humanPause() {
   return new Promise((resolve) => setTimeout(resolve, 2000 + Math.random() * 1500));
 }
 
-async function withdrawForAccount(workspace: Workspace, account: LinkedInAccount, afterDays: number) {
+// The invites belong to the LinkedIn account, and every workspace that can reach
+// it has a setting for them. The most careful one counts: never (0) wherever it
+// is set, otherwise the longest wait.
+async function sharedWithdrawAfterDays(workspace: Workspace, homeWorkspaceIds: string[]) {
+  const ids = new Set<string>();
+  for (const homeId of new Set(homeWorkspaceIds)) {
+    const sharing = await listWorkspaceIdsSharingLinkedIn(homeId === workspace.id ? workspace : homeId);
+    for (const id of sharing) ids.add(id);
+  }
+  const settings = await Promise.all(
+    [...ids].map(async (id) => {
+      const shared = id === workspace.id
+        ? workspace
+        : ((await getDb().collection("workspaces").doc(id).get()).data() as Workspace | undefined);
+      return normalizeInviteWithdrawAfterDays(shared?.settings?.inviteWithdrawAfterDays);
+    }),
+  );
+  return settings.includes(0) ? 0 : Math.max(...settings);
+}
+
+async function withdrawForAccount(workspace: Workspace, account: LinkedInAccount, homeWorkspaceIds: string[]) {
   if (!(await claimSystemTask(`invite-withdraw-${account.accountId}`, WITHDRAW_INTERVAL_MS))) {
     return 0;
   }
+  const afterDays = await sharedWithdrawAfterDays(workspace, homeWorkspaceIds);
+  if (!afterDays) return 0;
   const usageRef = accountUsageRef(account.accountId);
-  const usedToday = Number((await usageRef.get()).data()?.invitesWithdrawn || 0);
+  const usage = (await usageRef.get()).data();
+  const usedToday = Number(usage?.invitesWithdrawn || 0);
   const budget = Math.min(WITHDRAWALS_PER_RUN, MAX_DAILY_INVITE_WITHDRAWALS - usedToday);
   if (budget <= 0) return 0;
 
   // A partial list is fine here: anything it did return with an old enough
   // date is still safe to withdraw.
   const { invitations } = await listSentInvitations(account.accountId);
-  const ids = staleInvitationIds(invitations, { nowMs: Date.now(), afterDays, max: budget });
+  // Some LinkedIn never takes back. They are the oldest, so without this they
+  // came first in every run and nobody behind them got a turn.
+  const refusedToday: string[] = usage?.withdrawalsRefused ?? [];
+  const ids = staleInvitationIds(
+    invitations.filter((invite) => !refusedToday.includes(invite.id)),
+    { nowMs: Date.now(), afterDays, max: budget },
+  );
 
   let withdrawn = 0;
+  let failed = 0;
+  let failedInARow = 0;
   let failure: string | undefined;
   for (const id of ids) {
     try {
@@ -137,24 +176,32 @@ async function withdrawForAccount(workspace: Workspace, account: LinkedInAccount
         { accountId: account.accountId, invitesWithdrawn: FieldValue.increment(1), updatedAt: nowIso() },
         { merge: true },
       );
+      failedInARow = 0;
     } catch (error) {
-      // Stop on the first failure: a provider error on one withdrawal usually
-      // means the rest would fail the same way.
       failure = error instanceof Error ? error.message : "unknown error";
-      break;
+      failed += 1;
+      failedInARow += 1;
+      await usageRef.set(
+        { accountId: account.accountId, withdrawalsRefused: FieldValue.arrayUnion(id), updatedAt: nowIso() },
+        { merge: true },
+      );
+      if (failedInARow === MAX_FAILED_WITHDRAWALS_IN_A_ROW) break;
     }
     await humanPause();
   }
 
   if (withdrawn || failure) {
     const weeks = Math.round(afterDays / 7);
+    const done = `Withdrew ${withdrawn} invitation${withdrawn === 1 ? "" : "s"} pending over ${weeks} weeks on ${account.displayName}`;
     await logAutomationRun({
       workspaceId: workspace.id,
       kind: "campaign",
       status: failure ? "error" : "completed",
-      message: failure
-        ? `Withdrew ${withdrawn} invitation${withdrawn === 1 ? "" : "s"} pending over ${weeks} weeks on ${account.displayName}, then stopped: ${failure}`
-        : `Withdrew ${withdrawn} invitation${withdrawn === 1 ? "" : "s"} pending over ${weeks} weeks on ${account.displayName}.`,
+      message: !failure
+        ? `${done}.`
+        : failedInARow === MAX_FAILED_WITHDRAWALS_IN_A_ROW
+          ? `${done}, then stopped: ${failure}`
+          : `${done}. ${failed} could not be withdrawn: ${failure}`,
     }).catch((error) => console.error("[invite-withdraw] failed to log run:", error));
   }
   return withdrawn;
@@ -175,6 +222,10 @@ export async function runInviteWithdrawals(mode: AutomationSafetyMode) {
     byWorkspace.set(account.workspaceId, [...(byWorkspace.get(account.workspaceId) ?? []), account]);
   }
 
+  // One LinkedIn account can be connected under several logins, each with a row.
+  const homesOf = (accountId: string) =>
+    [...byWorkspace.values()].flat().filter((row) => row.accountId === accountId).map((row) => row.workspaceId);
+
   let total = 0;
   for (const [workspaceId, workspaceAccounts] of byWorkspace) {
     if (isWorkspaceAutomationPaused(mode, workspaceId)) continue;
@@ -187,7 +238,7 @@ export async function runInviteWithdrawals(mode: AutomationSafetyMode) {
     if (!afterDays || !hasActiveSubscription(workspace)) continue;
     for (const account of workspaceAccounts) {
       try {
-        total += await withdrawForAccount(workspace, account, afterDays);
+        total += await withdrawForAccount(workspace, account, homesOf(account.accountId));
       } catch (error) {
         console.error(`[invite-withdraw] ${workspaceId}/${account.id} failed:`, error);
       }

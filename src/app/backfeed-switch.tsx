@@ -6,7 +6,7 @@ import { unwrapAction } from "@/lib/action-result";
 import { userFacingError, useToast } from "@/app/toast";
 import { ToggleRow } from "@/app/ui/toggle-row";
 
-// The Backfeed switch for one workspace, off unless someone turns it on. Saved
+// The Backfeed switch for one workspace, on unless someone turns it off. Saved
 // the moment it is flipped, like the outreach switch: switching it off puts the
 // invites it moved back at once. Backfeed can stop itself with the switch still
 // on, and only off and on starts it again, so the row says when that happened.
@@ -42,7 +42,7 @@ export default function BackfeedSwitch({
       description={
         on && stopped
           ? "Stopped itself after worse results. Switch it off and on to restart."
-          : "Uses acceptances and interested replies to adjust invite order, AI drafts and follow-up times."
+          : "Looks for active people and learns from replies who to invite first, what to write and when."
       }
       enabled={on}
       onChange={toggle}

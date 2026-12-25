@@ -75,6 +75,12 @@ export type EmailSendResult = { id: string } | { notSent: string };
  */
 const FINAL_REFUSALS = new Set(["recipient_suppressed", "recipient_unreachable", "idempotency_key_reused"]);
 
+/**
+ * For each request, an image upload too. A mail PostHog accepted after we gave
+ * up is safe: the caller tries again with the same key and no second one goes out.
+ */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 type PostHogReply = { ok: boolean; status: number; json: Record<string, unknown> };
 
 async function postHogPost(
@@ -92,6 +98,7 @@ async function postHogPost(
       ...extraHeaders,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   let json: Record<string, unknown> = {};
   try {
@@ -135,6 +142,7 @@ async function uploadInlineImages(client: EmailClient, images: InlineImage[]) {
       headers: answer.headers && typeof answer.headers === "object" ? (answer.headers as Record<string, string>) : {},
       body: new Uint8Array(file.body),
       redirect: "manual",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!put.ok) throw new Error(`PostHog's file storage refused ${file.filename} (HTTP ${put.status}).`);
   }

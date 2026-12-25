@@ -9,6 +9,7 @@ import {
   saveProductProfileAction,
   suggestCompetitorPagesAction,
   updateAgentAction,
+  updateAgentForSetupAction,
 } from "@/app/actions";
 import {
   getAgent,
@@ -160,17 +161,19 @@ export default async function NewAgentPage({
     <AgentSetup
       key={agent?.id || "new-agent"}
       createAgent={
-        isResumingOutreach
-          ? launchExistingAgentFromSetupAction
-          : agent
-            ? updateAgentAction
-            : params.mode === "outreach"
-              ? launchOutreachAgentFromSetupAction
-              : launchAgentFromSetupAction
+        !agent
+          ? params.mode === "outreach"
+            ? launchOutreachAgentFromSetupAction
+            : launchAgentFromSetupAction
+          : agent.leadsOnly
+            ? updateAgentForSetupAction
+            : existingCampaign
+              ? updateAgentAction
+              : launchExistingAgentFromSetupAction
       }
       prepareAgent={createAgentAndDiscoverLeadsAction}
-      leadsOnly={!agent && params.mode === "leads"}
-      outreachOnly={!agent && params.mode === "outreach"}
+      leadsOnly={agent ? Boolean(agent.leadsOnly) : params.mode === "leads"}
+      outreachOnly={agent && !isResumingOutreach ? agent.mode === "outreach" : params.mode === "outreach"}
       stealCustomers={
         agent?.mode === "steal_customers" || (!agent && params.mode === "steal")
       }
@@ -190,6 +193,7 @@ export default async function NewAgentPage({
       initialSteps={existingCampaign?.steps}
       initialSenderAccountIds={existingCampaign?.senderAccountIds}
       initialReplyHandling={existingCampaign?.replyHandling}
+      initialNotifyOnReply={existingCampaign?.notifyOnReply}
       initialBookingLink={existingCampaign?.bookingLink}
       linkedInAccounts={linkedInAccounts.map((account) => ({
         id: account.id,

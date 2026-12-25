@@ -12,6 +12,8 @@ export type ParsedLinkedInLeadCsv = {
 };
 
 export const LINKEDIN_CSV_MAX_BYTES = 1_000_000;
+// The name shown for someone the file has only a link for.
+export const NAMELESS_CSV_LEAD = "LinkedIn member";
 const MAX_UNIQUE_LEADS = 500;
 
 function headerKey(value: string) {
@@ -211,7 +213,7 @@ export function parseLinkedInLeadCsv(csv: string): ParsedLinkedInLeadCsv {
         : [row[firstNameIndex] || "", row[lastNameIndex] || ""].filter(Boolean).join(" ");
     leads.push({
       linkedInUrl,
-      name: name.trim() || "LinkedIn member",
+      name: name.trim() || NAMELESS_CSV_LEAD,
       title: titleIndex >= 0 ? row[titleIndex] || "" : "",
       company: companyIndex >= 0 ? row[companyIndex] || "" : "",
       location: locationIndex >= 0 ? row[locationIndex] || "" : "",

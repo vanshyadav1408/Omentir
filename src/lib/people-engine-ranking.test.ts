@@ -37,6 +37,10 @@ describe("titleMatchPriority", () => {
     expect(titleMatchPriority("Marketing Intern", titles)).toBe(0);
   });
 
+  test("ranks titles in other scripts too, so those agents do not view people in random order", () => {
+    expect(titleMatchPriority("Директор по маркетингу, Acme", ["Директор по маркетингу"])).toBeGreaterThan(0);
+  });
+
   test("adds nothing when the agent has no titles or the profile has no headline", () => {
     expect(titleMatchPriority("Marketing Manager", [])).toBe(0);
     expect(titleMatchPriority("", titles)).toBe(0);

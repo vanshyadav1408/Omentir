@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomBytes, randomUUID } from "node:crypto";
-import { LinkedInResponseError } from "../linkedin-errors";
+import { isAccountRefused, LinkedInResponseError } from "../linkedin-errors";
 import { ACCEPT_GRAPHQL, companySizeCodes, endpoints } from "./endpoints";
 import {
   base64UrlDecode,
@@ -166,7 +166,7 @@ const memberIdByVanity = new Map<string, string>();
 const universalNameByCompanyId = new Map<string, string>();
 
 function rememberMember(publicIdentifier: string | undefined, memberId: string | undefined) {
-  if (publicIdentifier && memberId) memberIdByVanity.set(publicIdentifier.toLowerCase(), memberId);
+  if (publicIdentifier && memberId) memberIdByVanity.set(plainIdentifier(publicIdentifier).toLowerCase(), memberId);
 }
 
 function looksLikeMemberId(value: string) {
@@ -805,7 +805,7 @@ async function listReactions({ session, params, query }: HandlerInput) {
 }
 
 async function getCompany({ session, params }: HandlerInput) {
-  const identifier = params[0];
+  const identifier = plainIdentifier(params[0]);
   const response = await send(session, {
     path: /^\d+$/.test(identifier) ? endpoints.companyById(identifier) : endpoints.companyByUniversalName(identifier),
   });
@@ -833,6 +833,23 @@ function warnSearchLimit(accountId: string) {
   if (Date.now() - (searchLimitWarnedAt.get(accountId) || 0) < 60 * 60_000) return;
   searchLimitWarnedAt.set(accountId, Date.now());
   console.warn(`[linkedin-own] ${accountId} reached LinkedIn's monthly people-search limit; searches return only a few results until it resets.`);
+}
+
+// The GraphQL search query answers every search with nobody since December, so
+// each search spent a request on it before reading LinkedIn's page. Once the page
+// finds people the query did not, that account skips the query for a day.
+const GRAPHQL_SEARCH_RETRY_MS = 24 * 60 * 60_000;
+const graphqlSearchSkippedUntil = new Map<string, number>();
+
+function searchPosition(web: Awaited<ReturnType<typeof webSearch>>) {
+  return {
+    // A page LinkedIn refused is not the last one: say where to go on from.
+    cursor: web.more || web.paused || web.failed || web.empty ? String(web.next) : null,
+    ...(web.limitReached ? { search_limit_reached: true } : {}),
+    ...(web.paused ? { search_paused: true } : {}),
+    ...(web.failed ? { search_cut_short: true } : {}),
+    ...(web.empty ? { search_page_empty: true } : {}),
+  };
 }
 
 async function search({ session, query, body }: HandlerInput) {
@@ -863,11 +880,7 @@ async function search({ session, query, body }: HandlerInput) {
       sessionHooks(session.accountId, session.version),
     );
     if (web.limitReached) warnSearchLimit(session.accountId);
-    return {
-      items: web.items,
-      cursor: web.more ? String(Math.max(0, Number(input.cursor) || 0) + web.items.length) : null,
-      ...(web.limitReached ? { search_limit_reached: true } : {}),
-    };
+    return { items: web.items, ...searchPosition(web) };
   }
 
   const category = String(input.category || input.type || "");
@@ -910,12 +923,11 @@ async function search({ session, query, body }: HandlerInput) {
       rememberMember(record.public_identifier, record.provider_id);
     }
     if (web.limitReached) warnSearchLimit(session.accountId);
-    return {
-      items: normalizedItems,
-      cursor: web.more ? String(start + normalizedItems.length) : null,
-      ...(web.limitReached || graphqlLimitReached ? { search_limit_reached: true } : {}),
-    };
+    if (normalizedItems.length) graphqlSearchSkippedUntil.set(session.accountId, Date.now() + GRAPHQL_SEARCH_RETRY_MS);
+    return { items: normalizedItems, ...searchPosition(web), ...(graphqlLimitReached ? { search_limit_reached: true } : {}) };
   }
+
+  if ((graphqlSearchSkippedUntil.get(session.accountId) || 0) > Date.now()) return searchViaWeb();
 
   for (let page = 0; page < MAX_SEARCH_PAGES_PER_CALL && items.length < limit; page += 1) {
     let response: Awaited<ReturnType<typeof send>>;
@@ -926,8 +938,9 @@ async function search({ session, query, body }: HandlerInput) {
     } catch (error) {
       // The GraphQL search query id rotates and can 400/500. On the first
       // page, fall through to LinkedIn's own search HTML instead of failing
-      // the whole discovery run.
-      if (page === 0) return searchViaWeb();
+      // the whole discovery run. A signed-out or rate-limited account gets the
+      // same answer there, so it is not asked twice.
+      if (page === 0 && !isAccountRefused(error)) return searchViaWeb();
       throw error;
     }
     const pageItems =

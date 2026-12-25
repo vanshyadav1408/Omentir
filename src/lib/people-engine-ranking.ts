@@ -18,7 +18,7 @@ const CONTAINS_TITLE_WORDS = 12;
 const JOINING_WORDS = new Set(["a", "an", "and", "at", "for", "in", "of", "the", "to"]);
 
 function words(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 export function titleMatchPriority(headline: string, targetTitles: string[]) {

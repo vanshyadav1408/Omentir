@@ -108,6 +108,7 @@ describe("isInviteRateLimitedErrorType", () => {
 
   test("a rate-limited message does not pause invites", () => {
     expect(isInviteRateLimitedErrorType("errors/too_many_requests", "message")).toBe(false);
+    expect(isInviteRateLimitedErrorType("errors/provider_blocked", "message")).toBe(false);
   });
 
   test("a resend block stays with the three-distinct-leads rule, because one of those is usually about that one person", () => {

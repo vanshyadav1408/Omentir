@@ -224,10 +224,12 @@ export async function findLinkedInSearchLeads(workspaceId: string, rawUrl: strin
   }
   const account = await getLinkedInAccount(workspaceId);
   if (!account) throw new Error("Connect a LinkedIn account in Settings first. The search runs on it.");
+  const outcome = { shown: 0, ended: false };
   const profiles = await searchLinkedInProfilesByUrl({
     accountId: account.accountId,
     url: parsed.pageUrl!,
     limit: SEARCH_IMPORT_LIMIT,
+    outcome,
   });
   const leads = profiles
     .filter((profile) => profile.linkedInUrl && !isAnonymousLinkedInProfile(profile))
@@ -245,7 +247,13 @@ export async function findLinkedInSearchLeads(workspaceId: string, rawUrl: strin
   }
   const csv = buildLinkedInLeadCsv(leads);
   // Drops anything the CSV path would refuse, so the count shown is the count imported.
-  return { csv, count: parseLinkedInLeadCsv(csv).leads.length, limit: SEARCH_IMPORT_LIMIT };
+  return {
+    csv,
+    count: parseLinkedInLeadCsv(csv).leads.length,
+    limit: SEARCH_IMPORT_LIMIT,
+    // LinkedIn failed or stopped on a later page, so people are missing.
+    incomplete: !outcome.ended && profiles.length < SEARCH_IMPORT_LIMIT,
+  };
 }
 
 // The messages sent to a lead and their replies, oldest first.

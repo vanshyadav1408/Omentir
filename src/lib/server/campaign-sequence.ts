@@ -40,7 +40,7 @@ const campaignSequenceActionSchema = z.object({
   mode: z.enum(["ai", "manual"]).optional(),
   manualMessage: z.string().optional(),
   variantMessage: z.string().optional(),
-  waitValue: z.coerce.number().finite().min(1).max(10_080).optional(),
+  waitValue: z.coerce.number().finite().min(1).optional(),
   waitUnit: z.enum(["minutes", "hours", "days"]).optional(),
   includeNote: z.boolean().optional(),
   requireNote: z.boolean().optional(),
@@ -93,22 +93,34 @@ export function campaignActionsFromSteps(steps: CampaignStep[]) {
 
 function waitMinutesFromAction(action: CampaignSequenceAction) {
   const value = Math.max(1, Number(action.waitValue || 1));
-  const minutes =
-    action.waitUnit === "days" ? value * 24 * 60 : action.waitUnit === "minutes" ? value : value * 60;
-  return Math.min(10_080, minutes);
+  return action.waitUnit === "days" ? value * 24 * 60 : action.waitUnit === "minutes" ? value : value * 60;
 }
 
-export const outreachSequenceActionSchema = campaignSequenceActionSchema;
+// For the API and assistants. The app's form may hold a longer wait and has to
+// be able to save it again.
+export const outreachSequenceActionSchema = campaignSequenceActionSchema.refine(
+  (action) => waitMinutesFromAction(action) <= 30 * 24 * 60,
+  "A wait between steps can be 30 days at most.",
+);
 
 export function campaignStepsFromActions(actions: unknown): CampaignStep[] | null {
   const parsed = z.array(campaignSequenceActionSchema).min(1).max(20).safeParse(actions);
   if (!parsed.success) return null;
 
   const steps: CampaignStep[] = [];
+  // People keep their place by id, so no two steps get the same one: not one
+  // that came without an id, and not a copy of another step.
+  const given = new Set(parsed.data.map((action) => action.id?.trim()));
+  const used = new Set<string>();
   parsed.data
     .filter((action) => action.enabled !== false)
     .forEach((action, index) => {
-      const id = String(action.id || `${action.kind || "step"}-${index}`).trim();
+      let id = action.id?.trim() || "";
+      if (!id || used.has(id)) {
+        id = `${action.kind || "step"}-${index}`;
+        while (given.has(id) || used.has(id)) id += "-new";
+      }
+      used.add(id);
       if (index > 0) {
         steps.push({
           id: id === "first-message" && steps[0]?.id === "connect" && index === 1 ? "wait-after-approval" : `wait-${id}`,
@@ -249,18 +261,43 @@ export function buildDefaultAiOutreachSteps(options?: {
   ];
 }
 
+const manualSequenceSchema = z.array(z.object({
+  id: z.string().trim().min(1),
+  kind: z.enum(["connect", "message"]),
+  text: z.string().trim(),
+  variant: z.string().trim(),
+  waitMinutes: z.number().int().min(1),
+})).min(1);
+
 // Manual outreach means the user writes every message. An empty message step
-// is AI-drafted at send time, so a sequence with fewer than three messages sent
-// AI text the user never wrote. Drop unwritten trailing messages (and the wait
-// before each) instead.
-function withoutTrailingEmptyMessages(steps: CampaignStep[]) {
-  const trimmed = [...steps];
-  while (trimmed.length > 1) {
-    const last = trimmed[trimmed.length - 1];
-    if (last.type !== "message" || last.messageTemplate.trim()) break;
-    trimmed.splice(-2);
+// is AI-drafted at send time, so one is refused instead of sending text the
+// user never wrote. Ids are the form's own, and a saved campaign comes back
+// step for step, so saving an agent does not disturb the people in it.
+function manualStepsFromForm(formData: FormData): CampaignStep[] {
+  let actions: z.infer<typeof manualSequenceSchema>;
+  try {
+    actions = manualSequenceSchema.parse(JSON.parse(String(formData.get("manualSequence"))));
+  } catch {
+    throw new Error("Check your outreach steps.");
   }
-  return trimmed;
+
+  const steps: CampaignStep[] = [];
+  for (const { id, kind, text, variant, waitMinutes } of actions) {
+    if (steps.length) {
+      const afterApproval = id === "first-message" && steps.length === 1 && steps[0].id === "connect";
+      steps.push({ id: afterApproval ? "wait-after-approval" : `wait-${id}`, type: "wait", delayMinutes: waitMinutes });
+    }
+    if (kind === "connect") {
+      steps.push({ id, type: "connect", includeNote: Boolean(text), noteTemplate: text });
+      continue;
+    }
+    if (!text) throw new Error("Write every message in your sequence, or remove the empty step.");
+    steps.push({ id, type: "message", messageTemplate: text, ...(variant ? { variantTemplate: variant } : {}) });
+  }
+  if (!steps.some((step) => step.type === "message")) {
+    throw new Error("Add at least one message to your outreach sequence.");
+  }
+  return steps;
 }
 
 export function buildCampaignSteps(formData: FormData, fallbackFirstMessageDelayMinutes: number) {
@@ -282,13 +319,6 @@ export function buildCampaignSteps(formData: FormData, fallbackFirstMessageDelay
   const thirdWaitMinutes =
     Math.max(1, Number(formData.get("thirdWaitHours") || 30) || 30) * 60;
   const firstMessage = String(formData.get("firstMessage") || "").trim();
-  const secondMessage = String(formData.get("secondMessage") || "").trim();
-  const thirdMessage = String(formData.get("thirdMessage") || "").trim();
-  // Optional A/B variants of the three manual messages.
-  const variant = (name: string) => {
-    const text = String(formData.get(name) || "").trim();
-    return text ? { variantTemplate: text } : {};
-  };
 
   const sequenceSteps = parseCampaignSequence(formData.get("sequence"));
   if (formData.has("sequence") && !sequenceSteps) {
@@ -304,20 +334,7 @@ export function buildCampaignSteps(formData: FormData, fallbackFirstMessageDelay
           aiNote: formData.get("aiConnectionNote") === "on",
         })
       : useManualDefaultOutreach
-        ? withoutTrailingEmptyMessages([
-            {
-              id: "connect",
-              type: "connect",
-              includeNote,
-              noteTemplate: connectionNote,
-            },
-            { id: "wait-after-approval", type: "wait", delayMinutes: afterApprovalMinutes },
-            { id: "first-message", type: "message", messageTemplate: firstMessage, ...variant("firstMessageB") },
-            { id: "wait-second-message", type: "wait", delayMinutes: secondWaitMinutes },
-            { id: "second-message", type: "message", messageTemplate: secondMessage, ...variant("secondMessageB") },
-            { id: "wait-third-message", type: "wait", delayMinutes: thirdWaitMinutes },
-            { id: "third-message", type: "message", messageTemplate: thirdMessage, ...variant("thirdMessageB") },
-          ])
+        ? manualStepsFromForm(formData)
         : [
             {
               id: "connect",

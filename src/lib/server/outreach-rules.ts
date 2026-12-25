@@ -201,12 +201,16 @@ export function isInviteResendBlockedErrorType(errorType: string | undefined) {
 // lead it kept sending invites into the limit every few minutes with the
 // owner never told (2026-11: 836 failed invites on one account in five days
 // and 353 on another; both cleared the following Monday). Connect steps only:
-// a rate-limited message is no reason to stop invites.
+// a rate-limited message is no reason to stop invites. HTTP 999 is LinkedIn
+// blocking the account's requests altogether: just as little about the lead.
 export function isInviteRateLimitedErrorType(
   errorType: string | undefined,
   stepType: string | undefined,
 ) {
-  return stepType === "connect" && errorType === "errors/too_many_requests";
+  return (
+    stepType === "connect" &&
+    (errorType === "errors/too_many_requests" || errorType === "errors/provider_blocked")
+  );
 }
 
 // Noted invite failed in a way LinkedIn often still accepts as a bare Connect.

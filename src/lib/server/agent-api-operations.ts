@@ -48,6 +48,7 @@ import {
   updateWorkspaceSettings,
   updateWorkspaceTimezone,
   upsertProductProfile,
+  takeBackAgent,
 } from "./data";
 import { sumAgentLeadTotals } from "@/lib/agent-lead-totals";
 import {
@@ -76,6 +77,7 @@ import {
 } from "./workspace-actions";
 import { SPACING_MINUTES } from "./send-schedule";
 import { enrollmentsBeforeTakeover } from "./takeover-counts";
+import { linkedInSource } from "@/lib/competitor-pages";
 import {
   INVALID_SCHEDULING_LINK_MESSAGE,
   normalizeSchedulingLink,
@@ -101,6 +103,7 @@ import {
   draftAgentSetupResource,
   exportLeadsResource,
   getChatMessagesResource,
+  checkCsvLeads,
   importCsvLeadsResource,
   listInboxResource,
   listWorkspaceResources,
@@ -134,7 +137,7 @@ import {
 } from "@/lib/steal-customers-targeting";
 import { countAcceptedConnections, countRepliedLeads } from "@/lib/outreach-stage";
 import { countSendsInRange, pipelineValue } from "@/lib/overview-summary";
-import { campaignSenderIds, enrollmentSenderId } from "@/lib/sender-rotation";
+import { accountAfterAgentEdit, campaignSenderIds, enrollmentSenderId } from "@/lib/sender-rotation";
 import { buildAbResults } from "@/lib/ab-test-stats";
 import { buildActivityTotalsFromLive, mergeActivityTotals, toActivityDayKey } from "@/lib/activity-overview";
 import { buildAgentMetrics } from "@/lib/agent-metrics";
@@ -166,9 +169,23 @@ const agentFiltersSchema = z.object({
   keywords: z.array(z.string().trim().min(1)).min(1, "at least one keyword is required"),
 });
 
+// The setup form refuses these too. A website instead of a LinkedIn page used to
+// be saved and then searched for as a person, so the agent found nobody.
+const linkedInPagesSchema = z
+  .array(z.string().trim().transform((value, context) => {
+    const page = linkedInSource(value);
+    if (page) return page.url;
+    context.addIssue({
+      code: "custom",
+      message: "Use LinkedIn company or profile links, such as https://www.linkedin.com/company/acme.",
+    });
+    return z.NEVER;
+  }))
+  .default([]);
+
 const agentSignalSourcesSchema = z.object({
-  competitorUrls: z.array(z.string().trim().min(1)).default([]),
-  founderUrls: z.array(z.string().trim().min(1)).default([]),
+  competitorUrls: linkedInPagesSchema,
+  founderUrls: linkedInPagesSchema,
   keywords: z.array(z.string().trim().min(1)).default([]),
   // Intent signals for a classic (ICP) agent. With any of these set the agent
   // saves only people who carry one, instead of searching by title.
@@ -712,6 +729,12 @@ const EMPTY_OUTREACH_FILTERS = {
   keywords: [] as string[],
 };
 
+// A full plan, a name already in use or a missing answer: the assistant has to
+// hear which, or it reports "internal error" and tries again.
+function couldNotSave(error: unknown): never {
+  asAgentError(error, "Could not save the agent.", 409);
+}
+
 async function ensureOutreachCampaign(input: {
   workspaceId: string;
   agent: Agent;
@@ -763,8 +786,12 @@ async function ensureOutreachCampaign(input: {
     ...(input.skipExistingConnections !== undefined
       ? { skipExistingConnections: input.skipExistingConnections }
       : {}),
+  }).catch(couldNotSave);
+  // The next tick queues whoever this misses. Failing here took the agent back
+  // and left its campaign writing to the leads of a group others fill.
+  await enrollGroupInCampaign(input.workspaceId, campaign).catch((error) => {
+    console.error(`Queueing the leads of campaign ${campaign.id} failed. The next tick does it.`, error);
   });
-  await enrollGroupInCampaign(input.workspaceId, campaign);
   return campaign;
 }
 
@@ -920,6 +947,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
     throw new AgentApiOperationError("Set up outreach before choosing who sends it or who it skips.", 400);
   }
   const senderAccountIds = await senderIdsFor(context.workspace.id, account.id, input.senderAccountIds ?? []);
+  if (input.csvContents) await checkCsvLeads(context, input.csvContents);
 
   const agent = await createAgent(context.workspace.id, {
     name: input.name || input.groupName,
@@ -936,20 +964,20 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
     linkedInAccountId: account.id,
     targetGroupName: input.groupName,
     leadsOnly: wantsOutreach ? undefined : true,
-  });
+  }).catch(couldNotSave);
 
-  let imported = 0;
+  let added: { imported: number; alreadySaved: number } | undefined;
   if (isOutreachOnly && input.csvContents) {
     try {
-      const result = await importCsvLeadsResource(context, {
+      const { imported, alreadySaved } = await importCsvLeadsResource(context, {
         agentId: agent.id,
         csvContents: input.csvContents,
         importSource: input.importSource,
       });
-      imported = result.imported;
+      added = { imported, alreadySaved };
     } catch (error) {
       try {
-        await deleteAgent(context.workspace.id, agent.id);
+        await takeBackAgent(context.workspace.id, agent.id);
       } catch (cleanupError) {
         console.error(
           "[agent-api] failed to clean up agent after CSV import error:",
@@ -1027,7 +1055,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
       // Roll back the agent so a failed outreach attach does not leave a
       // half-launched finder counting against the plan limit (mirrors the UI).
       try {
-        await deleteAgent(context.workspace.id, agent.id);
+        await takeBackAgent(context.workspace.id, agent.id);
       } catch (cleanupError) {
         console.error(
           "[agent-api] failed to clean up agent after outreach setup error:",
@@ -1042,7 +1070,7 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
   return {
     agent,
     leadGroup: { id: agent.targetGroupId, name: agent.targetGroupName },
-    ...(imported ? { imported } : {}),
+    ...added,
     discovery: {
       status: "scheduled",
       // The first run is due immediately - discovery is not scheduled for some
@@ -1093,8 +1121,8 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   const agent = await getAgent(context.workspace.id, input.agentId);
   if (!agent) throw new AgentApiOperationError("Agent not found.", 404);
 
-  // Switching the discovery account must point at a connected account in this
-  // workspace, same as the UI account picker.
+  // Switching the account must point at a connected account in this workspace,
+  // same as the UI account picker.
   let linkedInAccountId = agent.linkedInAccountId;
   if (input.linkedInAccountId) {
     const account = await getLinkedInAccountForWorkspace(
@@ -1135,12 +1163,23 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   ) {
     throw new AgentApiOperationError("leadsOnly cannot be combined with outreach options.", 400);
   }
+  const editsSenders =
+    input.senderAccountIds !== undefined || input.skipExistingConnections !== undefined;
+  const groupCampaigns =
+    input.linkedInAccountId || editsSenders
+      ? (await listCampaigns(context.workspace.id)).filter(
+          (campaign) => campaign.groupId === agent.targetGroupId,
+        )
+      : [];
+  // The account picked for the agent is also the one that sends, as on the form.
+  const agents = input.linkedInAccountId ? await listAgents(context.workspace.id) : undefined;
+  const mainAccountFor = (campaign: Campaign) =>
+    agents
+      ? accountAfterAgentEdit(campaign, { ...agent, linkedInAccountId }, agents)
+      : campaign.linkedInAccountId;
   const sendersByCampaign = new Map<string, string[]>();
   let newSequenceSenderIds: string[] = [];
-  if (input.senderAccountIds !== undefined || input.skipExistingConnections !== undefined) {
-    const groupCampaigns = (await listCampaigns(context.workspace.id)).filter(
-      (campaign) => campaign.groupId === agent.targetGroupId,
-    );
+  if (editsSenders) {
     if (
       !groupCampaigns.length &&
       !input.setupOutreach && !input.steps && !input.replyHandling && nextMode !== "steal_customers"
@@ -1151,7 +1190,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       for (const campaign of groupCampaigns) {
         sendersByCampaign.set(
           campaign.id,
-          await senderIdsFor(context.workspace.id, campaign.linkedInAccountId, input.senderAccountIds),
+          await senderIdsFor(context.workspace.id, mainAccountFor(campaign), input.senderAccountIds),
         );
       }
       if (!groupCampaigns.length) {
@@ -1215,7 +1254,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       signalSources: cleanedSignalSources,
       ...(linkedInAccountId ? { linkedInAccountId } : {}),
       targetGroupName: input.groupName ?? agent.targetGroupName,
-    });
+    }).catch(couldNotSave);
   }
   if (input.status === "paused") {
     await pauseAgent(context.workspace.id, agent.id);
@@ -1228,8 +1267,13 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   if (input.leadsOnly !== undefined) {
     updated = await setAgentLeadsOnly(context.workspace.id, agent.id, input.leadsOnly);
   }
-  for (const [campaignId, senderAccountIds] of sendersByCampaign) {
-    await updateCampaign(context.workspace.id, campaignId, { senderAccountIds });
+  for (const campaign of groupCampaigns) {
+    const senderAccountIds = sendersByCampaign.get(campaign.id);
+    if (!agents && !senderAccountIds) continue;
+    await updateCampaign(context.workspace.id, campaign.id, {
+      ...(agents ? { linkedInAccountId: mainAccountFor(campaign) } : {}),
+      ...(senderAccountIds ? { senderAccountIds } : {}),
+    });
   }
 
   // Applied to every sequence built on this agent's lead group, like the window
@@ -1316,7 +1360,9 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     // Missing stored window only applies when creating outreach on an agent
     // that has none yet. Existing campaigns keep their own sendWindow above.
     const sendWindow = sendWindowForOutreachAttach(input.sendWindow, existing?.sendWindow);
-    const messageTone = input.messageTone ?? existing?.messageTone ?? NEW_AGENT_MESSAGE_TONE;
+    // An older agent has no stored tone and keeps the voice it has.
+    const messageTone =
+      input.messageTone ?? (existing ? existing.messageTone : NEW_AGENT_MESSAGE_TONE);
     const campaignGoal = input.campaignGoal ?? existing?.campaignGoal;
     const writingInstructions = input.writingInstructions ?? existing?.writingInstructions;
     const replyWritingRules = input.replyWritingRules ?? existing?.replyWritingRules;
@@ -1375,7 +1421,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
           replyHandling,
           bookingLink,
           notifyOnReply,
-          messageTone,
+          ...(messageTone ? { messageTone } : {}),
           ...(campaignGoal ? { campaignGoal } : {}),
           ...(customSteps ? { steps: customSteps } : {}),
           ...(input.writingRulesEnabled !== undefined ? { writingRulesEnabled } : {}),
@@ -1398,7 +1444,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       replyHandling,
       bookingLink: bookingLink || null,
       notifyOnReply,
-      messageTone,
+      messageTone: messageTone || null,
       campaignGoal: campaignGoal || null,
       writingRulesEnabled: writingRulesEnabledFor({
         writingRulesEnabled, writingInstructions, replyWritingRules, steps: steps ?? [],

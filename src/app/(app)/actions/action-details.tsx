@@ -55,20 +55,7 @@ function Avatar({ lead, size = "md" }: { lead: Lead; size?: "sm" | "md" | "lg" }
   );
 }
 
-export function resultMessage(result: string, kind: ScheduledAction["kind"]) {
-  if (result === "connection") return { ok: true, text: "Connection request sent. The next step has been scheduled automatically." };
-  if (result === "message") return { ok: true, text: "Message sent. The next step has been scheduled automatically." };
-  if (result === "already-connected") return { ok: true, text: "This lead is already connected. The sequence advanced to the next step." };
-  if (result === "skipped-connection") return { ok: true, text: "Already a connection, so this lead was skipped." };
-  if (result === "action-claimed") return { ok: true, text: "This action is already being processed." };
-  if (result === "invite-limit") return { ok: false, text: "Today’s connection-request limit has been reached. The action was rescheduled." };
-  if (result === "invite-cooldown") return { ok: false, text: "New invitations are paused after LinkedIn rejected several attempts. This action remains scheduled; Send connection now will try again." };
-  if (result === "invite-spaced") return { ok: false, text: "Another connection request went out in the last few minutes. This one was rescheduled to keep sending human-paced." };
-  if (result === "message-limit") return { ok: false, text: "Today’s message limit has been reached. The action was rescheduled." };
-  if (result === "message-before-connection") return { ok: false, text: "The connection must be accepted before this message can be sent." };
-  if (result === "awaiting-connection") return { ok: false, text: "LinkedIn still shows this connection as pending. The message will send once they accept." };
-  return { ok: false, text: `${kind === "connection" ? "Connection request" : "Message"} was not sent yet (${result.replaceAll("-", " ")}).` };
-}
+export { resultMessage } from "@/lib/run-now-result";
 
 function shortStamp(value: string, timeZone: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
@@ -533,7 +520,7 @@ export function ActionDetails({ action, siblings, onSelectSibling, timeZone, pen
           <OutreachSection title={action.isReply ? "Their reply" : "Next up"} first={inline || (!showTimeline && !intro)}>
             <p className="text-sm font-medium text-zinc-900">{action.title}</p>
             <p className="mt-0.5 text-xs text-zinc-500">
-              {action.awaitingConnection ? "When they accept the connection request" : `${dateLabel(action.at, timeZone, true)} · ${timeLabel(action.at, timeZone)}`}
+              {action.held ? "Paused" : action.awaitingConnection ? "When they accept the connection request" : `${dateLabel(action.at, timeZone, true)} · ${timeLabel(action.at, timeZone)}`}
             </p>
             <ActionMessage key={action.id} action={action} disabled={pending} onSaved={onMessageSaved} />
 

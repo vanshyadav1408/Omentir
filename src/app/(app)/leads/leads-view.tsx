@@ -36,9 +36,10 @@ import {
   LEAD_SIGNAL_FILTERS,
   leadSignalFilter,
   leadSignalLabel,
+  linkedInProfileUrl,
+  signalDay,
   type LeadSignalFilter,
 } from "@/lib/intent-signals";
-import { formatZonedDate } from "@/lib/time-zone";
 import type { LeadOutreachSummary, ScheduledAction } from "@/lib/server/scheduled-actions";
 import {
   ActionDetails,
@@ -49,6 +50,7 @@ import {
   resultMessage,
 } from "@/app/(app)/actions/action-details";
 import { LeadAvatar } from "@/app/lead-avatar";
+import LoadFailed from "@/app/ui/load-failed";
 import Spinner from "@/app/ui/spinner";
 
 type LeadsViewProps = {
@@ -88,10 +90,7 @@ function outreachEmptyCopy(status: LeadPreview["outreachStatus"]) {
 function leadSignalLine(lead: LeadPreview, timeZone: string) {
   const label = leadSignalLabel(lead.signalType);
   if (!label) return "";
-  const date =
-    isWebSignalTrigger(lead.signalType) && lead.signalObservedAt
-      ? formatZonedDate(lead.signalObservedAt, timeZone, { month: "short", day: "numeric" })
-      : "";
+  const date = isWebSignalTrigger(lead.signalType) ? signalDay(lead.signalObservedAt, timeZone) : "";
   return [lead.intent && `Intent ${lead.intent.score}/100`, label, date].filter(Boolean).join(" · ");
 }
 
@@ -158,20 +157,11 @@ function LeadContact({ lead, timeZone }: { lead: LeadPreview; timeZone: string }
   );
 }
 
-function LeadSignal({
-  lead,
-  groupName,
-  timeZone,
-}: {
-  lead: LeadPreview;
-  groupName?: string;
-  timeZone: string;
-}) {
+function LeadSignal({ lead, timeZone }: { lead: LeadPreview; timeZone: string }) {
   const webSignal = isWebSignalTrigger(lead.signalType);
-  const signalKeyword = webSignal
-    ? ""
-    : lead.signalText || (groupName ? `"${groupName.toLowerCase()}"` : "");
-  const postUrl = lead.signalUrl || lead.engagementContext?.postUrl;
+  const signalKeyword = webSignal ? "" : lead.signalText;
+  // A person found by a search carries their own profile as the signal's link.
+  const postUrl = [lead.signalUrl, lead.engagementContext?.postUrl].find((url) => url && !linkedInProfileUrl(url));
   // A post signal keeps the person's own words in signalText. A company signal
   // repeats the reason there, which is already on the line above.
   const quote =
@@ -180,10 +170,10 @@ function LeadSignal({
     lead.engagementContext?.postText ||
     (webSignal && lead.signalText !== lead.leadReason ? lead.signalText : "");
   const fromNews = lead.signalType === "funding" || lead.signalType === "hiring";
-  const signalDate =
-    webSignal && lead.signalObservedAt
-      ? formatZonedDate(lead.signalObservedAt, timeZone, { month: "short", day: "numeric" })
-      : "";
+  // Old leads have no saved reason, and a guess could be about something that
+  // never happened.
+  const reason = [lead.leadReason, webSignal && signalDay(lead.signalObservedAt, timeZone)].filter(Boolean).join(" · ");
+  if (!lead.intent && !reason && !postUrl && !quote && !signalKeyword) return null;
   return (
     <OutreachSection title="Why they're a lead" first>
       {lead.intent ? (
@@ -196,11 +186,10 @@ function LeadSignal({
         </div>
       ) : null}
       <p className="text-[13px] leading-5 text-zinc-700">
-        {lead.leadReason || "Engaged with a LinkedIn post"}
-        {signalDate ? ` · ${signalDate}` : ""}
+        {reason}
         {postUrl ? (
           <>
-            {" · "}
+            {reason ? " · " : ""}
             <a
               href={postUrl}
               target="_blank"
@@ -481,7 +470,6 @@ export default function LeadsView({ groups }: LeadsViewProps) {
         </div>
       );
     }
-    const group = loadedGroups.find((item) => openLead.groupIds.includes(item.id));
     const outreach = outreachByLead[openLead.id];
     const summary = outreach?.summary;
     if (openAction) {
@@ -512,7 +500,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
           onStop={() => stopOutreach(openAction)}
           onMessageSaved={() => loadLeadOutreach(openLead.id, { quiet: true })}
           onClose={onClose}
-          intro={<LeadSignal lead={openLead} groupName={group?.name} timeZone={timeZone} />}
+          intro={<LeadSignal lead={openLead} timeZone={timeZone} />}
           stage={Math.max(summary?.stage ?? 0, openAction.isReply ? 4 : 0)}
         />
       );
@@ -545,7 +533,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
                 : outreachErrors[openLead.id]}
           </p>
           <div className="mt-5">
-            <LeadSignal lead={openLead} groupName={group?.name} timeZone={timeZone} />
+            <LeadSignal lead={openLead} timeZone={timeZone} />
           </div>
           {summary ? (
             <OutreachProgressSection
@@ -797,6 +785,8 @@ export default function LeadsView({ groups }: LeadsViewProps) {
         <section className="m3-card m3-card-outlined m3-card-lg m3-lateral-viewport flex min-h-0 flex-1 flex-col bg-white">
         {isInitialLoading ? (
           <LeadsTableSkeleton />
+        ) : leadsResource.failed ? (
+          <LoadFailed message="Leads could not be loaded." onRetry={leadsResource.retry} />
         ) : (
           <ContentReveal key={leadPage.groupId} className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-2 lg:grid-cols-[minmax(20rem,2fr)_minmax(0,3fr)]">
             <div className="flex min-h-0 min-w-0 flex-col md:border-r md:border-zinc-200">

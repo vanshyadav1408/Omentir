@@ -15,20 +15,22 @@ import type { CampaignStep } from "./types";
 // Ids are not always stable. An edit through the API or MCP that leaves them
 // out gets generated ones ("connect-0", "message-1"). Matching by id alone then
 // found nothing and ended outreach for every waiting lead. So a step whose id
-// exists on one side only is paired by its place in the sequence instead.
+// exists on one side only is paired by its place in the sequence instead, and so
+// is an id two steps share, which does not say which of them is meant.
 export function remapStepIndex(
   oldSteps: CampaignStep[],
   newSteps: CampaignStep[],
   currentStepIndex: number,
 ): number {
-  const newIndexById = new Map(newSteps.map((step, index) => [step.id, index]));
-  const oldIds = new Set(oldSteps.map((step) => step.id));
+  const isOwnId = (steps: CampaignStep[], id: string) => steps.filter((step) => step.id === id).length === 1;
+  const newIndexById = new Map(newSteps.flatMap(({ id }, index) =>
+    isOwnId(newSteps, id) && isOwnId(oldSteps, id) ? [[id, index] as const] : []));
   const oldSlots = sequenceSlots(oldSteps);
   // Only new steps with an unknown id. A known id is a step that moved, and
   // pairing it by place could hand a lead a message it already received.
   const newIndexBySlot = new Map<string, number>();
   sequenceSlots(newSteps).forEach((slot, index) => {
-    if (!oldIds.has(newSteps[index].id)) newIndexBySlot.set(slot, index);
+    if (!newIndexById.has(newSteps[index].id)) newIndexBySlot.set(slot, index);
   });
 
   for (let i = currentStepIndex; i < oldSteps.length; i += 1) {

@@ -132,6 +132,10 @@ function useSection<T>(section: StatsSection, query: Query, refresh: number, tic
       fetch(`/api/stats?${params}`, { signal: controller.signal, cache: "no-store" })
         .then(async (response) => {
           const body = await response.json().catch(() => ({}));
+          if (body.busy && polls < STALE_POLLS) {
+            timer = window.setTimeout(() => load(polls + 1), STALE_POLL_MS);
+            return;
+          }
           if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
           const data = body as StatsResponse<T>;
           const stale = data.stale === true && polls < STALE_POLLS;

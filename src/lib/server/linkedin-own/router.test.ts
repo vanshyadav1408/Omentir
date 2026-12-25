@@ -10,15 +10,17 @@ mock.module("server-only", () => ({}));
 mock.module("../data", () => ({
   consumeAvatarViewBudget: async () => "ok",
   consumeProfileViewBudget: async () => profileViewsAllowed,
-  listLinkedInAccounts: async () => [],
+  listLinkedInAccounts: async () => workspaceAccounts,
 }));
 
+let workspaceAccounts: Array<{ accountId: string }> = [];
+let signedOutAccount = "";
 let profileViewsAllowed = true;
 let sessionAvailable = true;
 const deletedSessions: string[] = [];
 mock.module("./session-store", () => ({
   loadOwnSession: async (accountId: string) => {
-    if (!sessionAvailable) {
+    if (!sessionAvailable || accountId === signedOutAccount) {
       const { LinkedInResponseError } = await import("../linkedin-errors");
       throw new LinkedInResponseError(401, "expired", JSON.stringify({ type: "errors/disconnected_account" }));
     }
@@ -32,6 +34,19 @@ mock.module("./session-store", () => ({
 
 type Call = { path: string; method?: string; body?: unknown; write?: boolean };
 const calls: Call[] = [];
+const searchPages: string[] = [];
+const searchPageAccounts = new Set<string>();
+const pagesRead = () => searchPages.map((url) => Number(new URL(url).searchParams.get("page")));
+let refusePage = 0;
+let emptyPage = 0;
+// A people search page, of which LinkedIn hides `hidden` people from this
+// account: their cards carry no profile link.
+const peoplePage = (page: number, hidden: number, people = 10) =>
+  `<div data-sdui-screen="s">${Array.from({ length: people }, (_, index) =>
+    index < hidden
+      ? '<div role="listitem"><p>LinkedIn Member</p></div>'
+      : `<div role="listitem"><a href="https://www.linkedin.com/in/person-${page}-${index}/"><p>Person ${page} ${index}</p><p>• 3rd+</p><p>Head of Growth</p><p>Berlin</p></a></div>`,
+  ).join("")}</div>`;
 let inviteError: { status: number; type: string } | null = null;
 let conversationsPage1: unknown[] = [];
 let conversationsPage2: unknown[] = [];
@@ -57,6 +72,17 @@ mock.module("./transport", () => ({
       }
       // What a profile read looks like today: no relationship attached.
       if (path.includes("no-relationship")) return fx.profileWithoutRelationshipResponse();
+      if (path.includes("two-jobs")) {
+        const response = fx.profileResponse();
+        response.included.push({
+          $type: "com.linkedin.voyager.dash.identity.profile.Position",
+          entityUrn: `urn:li:fsd_profilePosition:(${fx.ALICE},3)`,
+          title: "Mentor",
+          companyName: "Startup Mentors Club",
+          dateRange: { start: { year: 2025, month: 6 } },
+        } as never);
+        return response;
+      }
       return fx.profileResponse();
     }
     if (path.startsWith("/voyagerRelationshipsDashMemberRelationships/")) return fx.memberRelationshipResponse(relationship);
@@ -106,17 +132,61 @@ mock.module("./transport", () => ({
     if (path.includes("action=withdraw")) return undefined;
     if (path.includes("/relationships/dash/connections")) return fx.connectionsResponse;
     // The GraphQL search answers empty today, which sends search to the web page.
-    if (path.includes("voyagerSearchDashClusters")) return path.includes("Limited") ? { data: {}, included: [] } : fx.peopleSearchResponse;
+    if (path.includes("voyagerSearchDashClusters")) {
+      if (path.includes("Blocked")) {
+        const { LinkedInResponseError } = await import("../linkedin-errors");
+        throw new LinkedInResponseError(503, "blocked", JSON.stringify({ type: "errors/provider_blocked" }));
+      }
+      return /Limited|Paused|Hidden|Deep|Veiled|Endless|Nobody|currentCompany|gone company/.test(path) ? { data: {}, included: [] } : fx.peopleSearchResponse;
+    }
+    if (path.startsWith("/organization/companies")) {
+      if (path.includes("universalName=gone-company&") || path.endsWith("universalName=gone-company")) {
+        const { LinkedInResponseError } = await import("../linkedin-errors");
+        throw new LinkedInResponseError(404, "not found", JSON.stringify({ type: "errors/resource_not_found" }));
+      }
+      return fx.companyResponse;
+    }
     if (path.startsWith("/feed/updates/")) return fx.feedResponse;
+    if (path.startsWith("/feed/updates?")) return fx.companyFeedResponse;
     throw new Error(`unexpected LinkedIn call ${request.path}`);
   },
   fetchLinkedInMedia: async () => new Response("bytes", { headers: { "content-type": "application/pdf" } }),
-  fetchLinkedInWebPage: async (_session: unknown, url: URL) =>
-    String(url).includes("Limited")
+  fetchLinkedInWebPage: async (session: { accountId: string }, url: URL) => {
+    searchPages.push(String(url));
+    searchPageAccounts.add(session.accountId);
+    const page = Number(url.searchParams.get("page") || 1);
+    if (page === refusePage) {
+      refusePage = 0;
+      const { LinkedInResponseError } = await import("../linkedin-errors");
+      throw new LinkedInResponseError(503, "try later", JSON.stringify({ type: "errors/provider_error" }));
+    }
+    if (page === emptyPage) return peoplePage(page, 0, 0);
+    // 64 people: six full pages and one with four. The second account sees others.
+    if (String(url).includes("Deep")) {
+      const first = session.accountId.endsWith("b") ? 200 : 0;
+      return page <= 6 ? peoplePage(first + page, 0) : peoplePage(first + page, 0, 4);
+    }
+    // Thirty people this account may see, and hidden ones for as long as one reads.
+    if (String(url).includes("Veiled")) return peoplePage(page, page <= 3 ? 0 : 10);
+    if (String(url).includes("Endless")) return peoplePage(page, 0);
+    if (String(url).includes("Nobody")) return peoplePage(page, 0, 0);
+    // A company's staff: who LinkedIn shows depends on the word asked with it.
+    if (url.searchParams.has("currentCompany")) {
+      return peoplePage(url.searchParams.get("keywords") === "associate" ? 2 : 1, 0, 1);
+    }
+    if (String(url).includes("/search/results/companies/")) {
+      return `<div data-sdui-screen="s"><div role="listitem"><a href="https://www.linkedin.com/company/gone-company-services/"><p>Gone Company Services</p><p>Consulting</p><p>Berlin</p></a></div></div>`;
+    }
+    return String(url).includes("Paused")
+      ? `<div data-sdui-screen="s"><p>Our systems have detected unusual search traffic coming from your account</p><p>To protect member privacy and system security, search activity on your account has been paused. Try again later.</p></div>`
+      : String(url).includes("Hidden")
+      ? peoplePage(page, 3)
+      : String(url).includes("Limited")
       ? `<div data-sdui-screen="s"><a href="https://www.linkedin.com/in/only-one/"><div>Only One</div><span>Only One</span><span>• 2nd</span><p>Head of Growth at Oneco</p><p>Berlin</p></a><section><h2>You've reached the monthly limit for profile searches</h2></section></div>`
       : String(url).includes("/search/results/people/")
       ? `<div data-sdui-screen="s"><a href="https://www.linkedin.com/in/url-found/"><div>Url Found</div><span>Url Found</span><span>• 2nd</span><p>Founder at Urlco</p><p>Berlin</p></a></div>`
-      : "",
+      : "";
+  },
   flagshipWebRequest: async (_session: unknown, request: Call) => {
     calls.push(request);
     return '0:{"response":{"errors":[]}}';
@@ -147,6 +217,12 @@ beforeEach(() => {
   accountSeq += 1;
   ACCOUNT = ownAccountIdForMember(`${fx.SELF}t${accountSeq}`);
   calls.length = 0;
+  searchPages.length = 0;
+  searchPageAccounts.clear();
+  refusePage = 0;
+  emptyPage = 0;
+  workspaceAccounts = [];
+  signedOutAccount = "";
   inviteError = null;
   profileViewsAllowed = true;
   sessionAvailable = true;
@@ -170,6 +246,14 @@ test("own accounts read profiles and relationships through the own client", asyn
   const lead = await linkedin.retrieveLinkedInProfile({ accountId: ACCOUNT, identifier: "https://www.linkedin.com/in/alice-example/" });
   expect(lead).toMatchObject({ providerProfileId: fx.ALICE, company: "Acme Widgets" });
   expect(await linkedin.isFirstDegreeConnection({ accountId: ACCOUNT, identifier: fx.ALICE })).toBe(false);
+});
+
+// Alice works at Acme Widgets and says so in her headline. The mentor seat she
+// took later was saved as her employer, checked for fit and named in messages.
+test("a newer side job does not replace the employer named in the headline", async () => {
+  const lead = await linkedin.retrieveLinkedInProfile({ accountId: ACCOUNT, identifier: "two-jobs" });
+  expect(lead?.title).toContain("Acme Widgets");
+  expect(lead?.company).toBe("Acme Widgets");
 });
 
 // Profile links keep accented names percent-encoded. Encoded a second time,
@@ -466,6 +550,253 @@ test("an ordinary search raises no search-limit notice", async () => {
     criteria: { titles: ["Head of Growth"], industries: [], locations: [], keywords: [] },
   });
   expect(linkedin.takeLinkedInSearchLimitNotice(ACCOUNT, startedAt)).toBe(false);
+});
+
+// LinkedIn stops answering searches on an account that searched too much. More
+// searching finds nobody and can only make the pause longer, but messaging and
+// a second connected account keep working.
+test("a paused account stops searching for an hour while another account takes over", async () => {
+  const agent = { id: "agent", workspaceId: "ws" } as Parameters<typeof linkedin.searchLinkedInProfiles>[0]["agent"];
+  const search = (title: string) => linkedin.searchLinkedInProfiles({
+    accountId: ACCOUNT,
+    agent,
+    limit: 2,
+    criteria: { titles: [title], industries: [], locations: [], keywords: [] },
+  });
+  expect(linkedin.linkedInPeopleSearchPausedUntil(ACCOUNT)).toBe(0);
+  expect(await search("Paused Role")).toEqual([]);
+  expect(linkedin.linkedInPeopleSearchPausedUntil(ACCOUNT)).toBeGreaterThan(Date.now());
+  expect(linkedin.takeLinkedInSearchPauseNotice(ACCOUNT)).toBe(true);
+  expect(linkedin.takeLinkedInSearchPauseNotice(ACCOUNT)).toBe(false);
+
+  calls.length = 0;
+  searchPages.length = 0;
+  expect(await search("Head of Growth")).toEqual([]);
+  expect([...calls, ...searchPages]).toEqual([]);
+
+  workspaceAccounts = [{ accountId: `${ACCOUNT}b` }];
+  expect(await search("Head of Growth")).toHaveLength(2);
+
+  // Only read the clock an hour on. A search under a moved clock would leave
+  // the search spacing an hour ahead and stall every later test.
+  setSystemTime(new Date(Date.now() + 61 * 60_000));
+  const pausedAnHourLater = linkedin.linkedInPeopleSearchPausedUntil(ACCOUNT);
+  setSystemTime();
+  expect(pausedAnHourLater).toBe(0);
+}, 20_000);
+
+test("a pasted search link says search is paused instead of blaming the link", async () => {
+  const url = "https://www.linkedin.com/search/results/people/?keywords=Paused";
+  const error = await linkedin.searchLinkedInProfilesByUrl({ accountId: ACCOUNT, url, limit: 5 }).catch((caught) => caught);
+  expect(String(error)).toContain("paused search");
+});
+
+// Lead finding runs on whichever connected account can search. One signed-out
+// account used to end every search before the healthy one was asked.
+test("a signed-out account does not stop the workspace's other account from searching", async () => {
+  const agent = { id: "agent", workspaceId: "ws" } as Parameters<typeof linkedin.searchLinkedInProfiles>[0]["agent"];
+  const criteria = { titles: ["Head of Growth"], industries: [], locations: [], keywords: [] };
+  signedOutAccount = ACCOUNT;
+  await expect(linkedin.searchLinkedInProfiles({ accountId: ACCOUNT, agent, limit: 2, criteria })).rejects.toThrow();
+  workspaceAccounts = [{ accountId: `${ACCOUNT}b` }];
+  expect(await linkedin.searchLinkedInProfiles({ accountId: ACCOUNT, agent, limit: 2, criteria })).toHaveLength(2);
+}, 30_000);
+
+// LinkedIn hides some people from an account. A page with three of them is
+// still a full page, and the people behind it are the ones a mature agent has
+// not met yet.
+test("a full page with hidden members does not end the search, and no page is read twice", async () => {
+  const agent = { id: "agent", workspaceId: "ws" } as Parameters<typeof linkedin.searchLinkedInProfiles>[0]["agent"];
+  const leads = await linkedin.searchLinkedInProfiles({
+    accountId: ACCOUNT,
+    agent,
+    limit: 40,
+    criteria: { titles: ["Hidden Role"], industries: [], locations: [], keywords: [] },
+    excludeKeys: new Set(["nobody"]),
+  });
+  expect(leads).toHaveLength(40);
+  expect(new Set(searchPages).size).toBe(searchPages.length);
+  expect(searchPages).toHaveLength(10);
+}, 20_000);
+
+// Searches are spaced seconds apart. Moves the clock instead of sitting through it.
+async function withoutWaiting<T>(task: () => Promise<T>) {
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = ((run: () => void, ms = 0) => {
+    setSystemTime(new Date(Date.now() + ms));
+    return realSetTimeout(run, 0);
+  }) as typeof setTimeout;
+  try {
+    return await task();
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    setSystemTime();
+  }
+}
+
+// One search as an agent's run makes it. `progress` is what a run keeps for the
+// next one.
+async function deepSearch(progress: import("../linkedin").LinkedInSearchProgress, skip: (person: { name?: string }) => boolean = () => false, title = "Deep Role") {
+  const outcome = { shown: 0, ended: false };
+  const people = await withoutWaiting(() => linkedin.searchLinkedInProfiles({
+    accountId: ACCOUNT,
+    agent: { id: "agent", workspaceId: "ws" } as Parameters<typeof linkedin.searchLinkedInProfiles>[0]["agent"],
+    limit: 40,
+    criteria: { titles: [title], industries: [], locations: [], keywords: [] },
+    skipProfile: skip,
+    progress,
+    outcome,
+  }));
+  return { names: people.map((person) => person.name), outcome };
+}
+
+// A search lists people in much the same order each time. Read from the top on
+// every run, an agent with two job titles met the same 250 known people and
+// found nobody new after its second week.
+test("a repeated search goes on where the last run stopped, then rests once everyone was read", async () => {
+  const progress = {};
+  const first = await deepSearch(progress);
+  // All fifty, not only the forty asked for: the next run starts after them.
+  expect(first.names).toHaveLength(50);
+  const second = await deepSearch(progress);
+  expect(second.names).toHaveLength(14);
+  expect(new Set([...first.names, ...second.names]).size).toBe(64);
+  expect(pagesRead()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+
+  searchPages.length = 0;
+  expect(await deepSearch(progress)).toEqual({ names: [], outcome: { shown: 0, ended: true } });
+  expect(searchPages).toEqual([]);
+}, 20_000);
+
+test("a page LinkedIn refuses costs nobody: earlier people are kept and the next run asks for that page", async () => {
+  const progress = {};
+  refusePage = 3;
+  expect((await deepSearch(progress)).names).toHaveLength(20);
+  expect((await deepSearch(progress)).names[0]).toBe("Person 3 0");
+}, 20_000);
+
+// LinkedIn answers a page that failed on its side with 200 and no results.
+// Taken for the end, one such page put the search to rest for a week.
+test("an empty page in the middle is asked again, and is the end only if it is still empty a day later", async () => {
+  const progress: import("../linkedin").LinkedInSearchProgress = {};
+  await deepSearch(progress);
+  emptyPage = 6;
+  expect((await deepSearch(progress)).names).toEqual([]);
+  emptyPage = 0;
+  expect((await deepSearch(progress)).names).toHaveLength(14);
+
+  const stuck: import("../linkedin").LinkedInSearchProgress = {};
+  await deepSearch(stuck);
+  emptyPage = 6;
+  await deepSearch(stuck);
+  for (const position of Object.values(stuck)) position.doubtedAt! -= 25 * 60 * 60_000;
+  await deepSearch(stuck);
+  searchPages.length = 0;
+  expect((await deepSearch(stuck)).outcome.ended).toBe(true);
+  expect(searchPages).toEqual([]);
+});
+
+// LinkedIn has no page 101. The next run asked for it, found nobody, and took
+// the hundred pages before it from the top again, every day.
+test("a search rests after LinkedIn's hundredth page", async () => {
+  const progress: import("../linkedin").LinkedInSearchProgress = {};
+  await deepSearch(progress, undefined, "Endless Role");
+  for (const position of Object.values(progress)) position.next = "970";
+  searchPages.length = 0;
+  expect((await deepSearch(progress, undefined, "Endless Role")).names).toHaveLength(30);
+  expect(pagesRead()).toEqual([98, 99, 100]);
+  searchPages.length = 0;
+  expect((await deepSearch(progress, undefined, "Endless Role")).names).toEqual([]);
+  expect(searchPages).toEqual([]);
+}, 20_000);
+
+// An account with a small network gets "LinkedIn Member" for everybody outside
+// it, up to the last page. Reading on costs the account and finds no one.
+test("a search ends where LinkedIn only shows members it hides", async () => {
+  const progress = {};
+  expect((await deepSearch(progress, undefined, "Veiled Role")).names).toHaveLength(30);
+  expect(pagesRead()).toEqual([1, 2, 3, 4, 5]);
+  await deepSearch(progress, undefined, "Veiled Role");
+  expect(searchPages).toHaveLength(5);
+}, 20_000);
+
+// LinkedIn shows each account other people. Asked whenever a search found
+// nobody new, the other accounts tripled the searches; never asked, two thirds
+// of the people only they can see were missed.
+test("the next account is asked once this one was read to the end, not while it still shows people", async () => {
+  workspaceAccounts = [{ accountId: `${ACCOUNT}b` }];
+  const progress = {};
+  const known = (person: { name?: string }) => !person.name?.startsWith("Person 2");
+  expect((await deepSearch(progress, known)).names[0]).toBe("Person 2 0");
+  expect([...searchPageAccounts]).toEqual([ACCOUNT]);
+  const { names } = await deepSearch(progress, (person) => !person.name?.startsWith("Person 20"));
+  expect([...searchPageAccounts]).toEqual([ACCOUNT, `${ACCOUNT}b`]);
+  expect(names[0]).toBe("Person 201 0");
+
+  searchPageAccounts.clear();
+  const { outcome } = await deepSearch({}, () => true, "Endless Role");
+  expect(outcome).toEqual({ shown: 250, ended: false });
+  expect([...searchPageAccounts]).toEqual([ACCOUNT]);
+});
+
+// The first job title nobody holds sent the search on to the workspace's other
+// account. That one was signed out, and its error ended the whole run.
+test("a signed-out second account does not turn an empty search into a failure", async () => {
+  workspaceAccounts = [{ accountId: `${ACCOUNT}b` }];
+  signedOutAccount = `${ACCOUNT}b`;
+  expect(await deepSearch({}, undefined, "Nobody")).toEqual({ names: [], outcome: { shown: 0, ended: false } });
+}, 20_000);
+
+test("an account LinkedIn blocks is not asked a second time through the search page", async () => {
+  const agent = { id: "agent", workspaceId: "ws" } as Parameters<typeof linkedin.searchLinkedInProfiles>[0]["agent"];
+  await expect(linkedin.searchLinkedInProfiles({
+    accountId: ACCOUNT,
+    agent,
+    limit: 2,
+    criteria: { titles: ["Blocked Role"], industries: [], locations: [], keywords: [] },
+  })).rejects.toThrow("blocked");
+  expect(searchPages).toEqual([]);
+}, 20_000);
+
+// ---- competitor pages (Steal Customers)
+
+test("a competitor link with an accent reaches LinkedIn encoded once", async () => {
+  await linkedin.listLinkedInPostsForProfile({
+    accountId: ACCOUNT,
+    identifier: "https://www.linkedin.com/company/lor%C3%A9al/",
+    isCompany: true,
+    limit: 5,
+  });
+  expect(calls.find((call) => call.path.startsWith("/organization/companies"))?.path).toContain("universalName=lor%C3%A9al");
+});
+
+// Both used to end in silence: no posts and no reason, or the commenters of
+// whichever company had the nearest name.
+test("a competitor page that does not open is reported, and no other company takes its place", async () => {
+  const link = { accountId: ACCOUNT, identifier: "gone-company", isCompany: true, limit: 5 };
+  await expect(linkedin.listLinkedInPostsForProfile(link)).rejects.toThrow("Check the link");
+  const staff = await linkedin.searchLinkedInEmployeesAtCompany({
+    accountId: ACCOUNT,
+    agent: { id: "agent", workspaceId: "ws" } as Parameters<typeof linkedin.searchLinkedInEmployeesAtCompany>[0]["agent"],
+    companyLabel: "gone company",
+    companyIdentifier: "gone-company",
+    limit: 10,
+  });
+  expect(staff).toEqual([]);
+  expect(searchPages.some((url) => url.includes("/people/"))).toBe(false);
+}, 20_000);
+
+// Whom LinkedIn shows for a company depends on the word asked with it, so two
+// words that bring nobody new say nothing about the next ones.
+test("every role word is asked for a competitor's staff", async () => {
+  const staff = await withoutWaiting(() => linkedin.searchLinkedInEmployeesAtCompany({
+    accountId: ACCOUNT,
+    agent: { id: "agent", workspaceId: "ws" } as Parameters<typeof linkedin.searchLinkedInEmployeesAtCompany>[0]["agent"],
+    companyLabel: "acme widgets",
+    companyIdentifier: "acme-widgets",
+    limit: 10,
+  }));
+  expect(staff.map((person) => person.name)).toEqual(["Person 1 0", "Person 2 0"]);
 });
 
 test("an unknown profile reads as invalid_recipient, so avatar refresh tries the next id", async () => {

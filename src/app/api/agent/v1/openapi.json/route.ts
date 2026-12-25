@@ -53,7 +53,7 @@ const signalSources = {
       type: "array",
       items: { type: "string", enum: ["funding", "hiring", "new_job", "topic_post", "competitor_engagement"] },
       description:
-        "Intent signals for a classic agent. With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on or liked a competitor's post, needs competitorUrls). Omit for a normal title search.",
+        "Intent signals for a classic agent. With any set, the agent saves only people who carry one: funding (their company raised money), hiring (their company posted a job, needs hiringRoles), new_job (they started a role in filters.titles), topic_post (they posted about one of keywords, needs keywords), competitor_engagement (they commented on a competitor's post, needs competitorUrls). Omit for a normal title search.",
     },
     hiringRoles: {
       type: "array",
@@ -290,7 +290,7 @@ export async function GET() {
         get: {
           operationId: "listScheduledActions",
           summary:
-            "List upcoming outreach in send order with each action's exact planned send time, the message or connection note that will go out, and any blocking reason.",
+            "List upcoming outreach in send order with each action's exact planned send time, the message or connection note that will go out, and any blocking reason. Leads of a paused agent are left out, and the list is empty while outreach is off.",
           parameters: [
             {
               name: "agentId",
@@ -607,7 +607,7 @@ export async function GET() {
       "/api/agent/v1/leads/import": {
         post: {
           operationId: "importCsvLeads",
-          summary: "Import LinkedIn profile URLs from CSV into an outreach-only agent.",
+          summary: "Import LinkedIn profile URLs from CSV into an outreach-only agent. People the workspace already has stay where they are and count as alreadySaved, not imported.",
           requestBody: {
             required: true,
             content: {
@@ -626,7 +626,7 @@ export async function GET() {
       "/api/agent/v1/leads/linkedin-search": {
         post: {
           operationId: "findLinkedInSearchLeads",
-          summary: "Run a LinkedIn people search link and return up to 100 people as CSV text. Nothing is saved.",
+          summary: "Run a LinkedIn people search link and return up to 100 people as CSV text. Nothing is saved. incomplete is true when LinkedIn cut the list short.",
           requestBody: jsonBody(agentToolInputSchemas.omentir_find_linkedin_search_leads),
           responses: {
             "200": { description: "CSV text and count" },

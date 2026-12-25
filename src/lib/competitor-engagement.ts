@@ -83,12 +83,40 @@ export function isRecentEnough(
  * tool names, no "outbound", etc.). Domain fit comes from productKeywords instead.
  */
 const UNIVERSAL_EVALUATION_PATTERN =
-  /\b(?:price|pricing|cost|how much|quote|quotes|budget|fee|fees|rate|rates|premium|premiums|plan|plans|package|packages|tier|tiers|license|licen[cs]e|subscription|demo|trial|sample|pilot|poc|proof of concept|alternative|alternatives|vs\.?|versus|looking for|searching for|need(?:ing)?|evaluat\w*|consider(?:ing)?|research(?:ing)?|switch(?:ing)?|migrat\w*|replac\w*|instead of|compare|comparison|recommend(?:ation)?|integrat\w*|compatible|compatibility|support(?:s|ed)?|work(?:s)? with|does (?:this|it)|how (?:does|do|can)|anyone (?:use|using|tried|recommend)|has anyone|where (?:can|do) i|is (?:this|it) (?:good|worth)|worth (?:it|the)|onboard(?:ing)?|implement(?:ation|ing)?|setup|set up|availability|available|coverage|warranty|lead time|moq|minimum order|wholesale|bulk|spec(?:s|ification)?s?|certif\w*|compliance|regulatory)\b/i;
+  /\b(?:price|pricing|cost|how much|quote|quotes|budget|fee|fees|rate|rates|premium|premiums|plan|plans|package|packages|tier|tiers|license|licen[cs]e|subscription|demo|trial|sample|pilot|poc|proof of concept|alternative|alternatives|vs\.?|versus|looking for|searching for|need(?:ing)?|evaluat\w*|consider(?:ing)?|research(?:ing)?|switch(?:ing)?|migrat\w*|replac\w*|instead of|compare|comparison|recommend(?:ation)?|integrat\w*|compatible|compatibility|support(?:s|ed)?|work(?:s)? with|does (?:this|it)|how (?:does|do|can)|anyone (?:use|using|tried|recommend)|has anyone|where (?:can|do) i|is (?:this|it) (?:good|worth)|worth (?:it|the)|onboard(?:ing)?|implement(?:ation|ing)?|setup|set up|availability|available|coverage|warranty|lead time|moq|minimum order|wholesale|bulk|spec(?:s|ification)?s?|certif\w*|compliance|regulatory|interested|sign (?:me|us) up|count (?:me|us) in|learn more|know more|more (?:info\w*|details)|dm me|reach out|get in touch|tried|cancel\w*|struggl\w*|same (?:problem|issue))\b/i;
+
+// Cheering on a competitor's launch.
+const PRAISE_PATTERN =
+  /\b(?:congrat\w*|kudos|bravo|well done|well deserved|way to go|proud (?:of|to)|happy for (?:you|the)|(?:great|good|nice|lovely|awesome|amazing|fantastic|incredible|brilliant|excellent) (?:to (?:see|have|meet)|work|job|team|news|event|post|read|share|stuff|milestone|achievement)|love (?:this|it|seeing|to see))\b/i;
+
+// Japanese, Chinese and Arabic end a question with their own mark.
+const QUESTION_MARK = /[?\uff1f\u061f]/;
+
+/** How long a text is in Latin letters. One Chinese, Japanese or Korean character says as much as several. */
+export function textLength(text: string) {
+  const dense = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu);
+  return text.length + (dense?.length || 0);
+}
 
 function normalizeProductTerms(productKeywords: string[] = []) {
   return productKeywords
     .map((value) => value.trim().toLowerCase())
-    .filter((value) => value.length >= 3);
+    .filter((value) => textLength(value) >= 3);
+}
+
+// "crm" and "erp" are product words, but not inside another word ("enterprise").
+function mentionsTerm(text: string, term: string) {
+  if (textLength(term) > 3) return text.includes(term);
+  return text.split(/[^\p{L}\p{M}\p{N}]+/u).some((word) => word === term || word === `${term}s`);
+}
+
+/** What a comment's words say about its writer, whatever its length. */
+function commentInterest(text: string, productKeywords: string[]) {
+  const lower = text.toLowerCase();
+  return {
+    asks: QUESTION_MARK.test(text) || UNIVERSAL_EVALUATION_PATTERN.test(lower),
+    productHits: normalizeProductTerms(productKeywords).filter((term) => mentionsTerm(lower, term)).length,
+  };
 }
 
 /**
@@ -104,22 +132,16 @@ export function commentBuyingIntentScore(
 ) {
   const trimmed = text.replace(/\s+/g, " ").trim();
   if (!trimmed) return 0;
-  const lower = trimmed.toLowerCase();
   let score = 0;
 
-  if (trimmed.includes("?")) score += 3;
-  if (UNIVERSAL_EVALUATION_PATTERN.test(lower)) score += 4;
-
-  const terms = normalizeProductTerms(productKeywords);
-  let productHits = 0;
-  for (const term of terms) {
-    if (lower.includes(term)) productHits += 1;
-  }
+  if (QUESTION_MARK.test(trimmed)) score += 3;
+  if (UNIVERSAL_EVALUATION_PATTERN.test(trimmed.toLowerCase())) score += 4;
   // Cap so a keyword-heavy profile cannot dominate pure noise length.
-  score += Math.min(productHits, 4) * 2;
+  score += Math.min(commentInterest(trimmed, productKeywords).productHits, 4) * 2;
 
-  if (trimmed.length >= 40) score += 1;
-  if (trimmed.length >= 100) score += 1;
+  const length = textLength(trimmed);
+  if (length >= 40) score += 1;
+  if (length >= 100) score += 1;
   return score;
 }
 
@@ -130,14 +152,13 @@ export function isStealWorthyComment(
 ) {
   if (isNoiseEngagementComment(text)) return false;
   const trimmed = text.replace(/\s+/g, " ").trim();
-  if (trimmed.length < 12) return false;
-  const intent = commentBuyingIntentScore(trimmed, productKeywords);
-  // Prefer evaluation language or product-term hits. Long cheerleading on a
-  // competitor launch is not a buyer signal just because it is wordy.
-  if (intent >= 3) return true;
-  if (intent > 0 && trimmed.length >= 20) return true;
-  // Fallback: long, specific comments without keywords still sometimes convert.
-  return trimmed.length >= 50 && trimmed.includes("?");
+  const { asks, productHits } = commentInterest(trimmed, productKeywords);
+  // "How much?" is a buyer however short it is, and cheering on a competitor
+  // launch is not one however long it is. Anything else somebody took the time
+  // to write is read later: what people want or are unhappy with comes in any
+  // words and any language.
+  if (asks || (productHits > 0 && textLength(trimmed) >= 20)) return true;
+  return textLength(trimmed) >= 40 && !PRAISE_PATTERN.test(trimmed);
 }
 
 /**
@@ -183,15 +204,13 @@ export function scoreStealPostRelevance(text: string, keywords: string[] = []) {
   const lower = body.toLowerCase();
 
   let score = 0;
-  const terms = keywords
-    .map((value) => value.trim().toLowerCase())
-    .filter((value) => value.length >= 3);
+  const terms = normalizeProductTerms(keywords);
 
   // Prefer longer phrases first so "cold email" is not double-counted only as "email".
   const ordered = [...terms].sort((a, b) => b.length - a.length);
   const matched = new Set<string>();
   for (const term of ordered) {
-    if (!lower.includes(term)) continue;
+    if (!mentionsTerm(lower, term)) continue;
     // Skip tokens already covered by a longer matched phrase.
     let covered = false;
     for (const prior of matched) {
@@ -214,15 +233,18 @@ export function scoreStealPostRelevance(text: string, keywords: string[] = []) {
   ) {
     score += 2;
   }
-  if (lower.includes("?")) score += 1;
+  if (QUESTION_MARK.test(lower)) score += 1;
 
   // Competitor company pages are full of recruiting and culture noise. Those
   // threads attract job-seekers and employees, not buyers of similar products.
-  if (
-    /\b(?:we(?:'re| are) hiring|hiring|join (?:our|the) team|open role|job open|careers?|culture|offsite|team dinner|happy friday|congratulations to|congrats to|welcome to the team|employee spotlight|proud of our team)\b/i.test(
-      lower,
-    )
-  ) {
+  // For a seller of hiring software the same words are the product, but a job
+  // advert stays an advert.
+  const isJobAdvert =
+    /(?:we(?:['\u2019]re| are) (?:now |still |also |currently )?|^#)hiring\b|\bhiring\s*[:!]|\bjoin (?:our|the) team\b/i.test(lower);
+  const teamNews = lower.matchAll(
+    /\b(?:hiring|open role|job open|careers?|culture|offsite|team dinner|happy friday|congratulations to|congrats to|welcome to the team|employee spotlight|proud of our team)\b/gi,
+  );
+  if (isJobAdvert || Array.from(teamNews).some(([words]) => !terms.some((term) => term.includes(words)))) {
     score -= 6;
   }
 
@@ -258,7 +280,7 @@ export function selectStealPosts<T>(
   const datedRecent = posts.filter((post) =>
     isRecentEnough(input.getCreatedAt(post), STEAL_MAX_POST_AGE_MS, now),
   );
-  const pool = datedRecent.length ? datedRecent : posts;
+  const pool = datedRecent.length ? datedRecent : posts.filter((post) => !input.getCreatedAt(post));
   if (!pool.length) return [];
 
   const ranked = [...pool].sort(
@@ -289,23 +311,23 @@ export function buildStealPostSearchQueries(input: {
   productKeywords: string[];
   limit?: number;
 }) {
+  const limit = input.limit ?? 12;
+  // A link by number ("company/12345678") has no name to search for.
   const labels = input.competitorLabels
     .map((value) => value.trim())
-    .filter((value) => value.length >= 2);
+    .filter((value) => value.length >= 2 && /\p{L}/u.test(value));
   const keywords = input.productKeywords
     .map((value) => value.trim())
-    .filter((value) => value.length >= 3);
-  const queries: string[] = [];
-  for (const label of labels.slice(0, 4)) {
-    queries.push(label);
-    for (const keyword of keywords.slice(0, 3)) {
-      queries.push(`${label} ${keyword}`);
-    }
-  }
-  for (const keyword of keywords.slice(0, 4)) {
-    queries.push(keyword);
-  }
-  return Array.from(new Set(queries)).slice(0, input.limit ?? 12);
+    .filter((value) => textLength(value) >= 3);
+  // Competitors take turns, so the limit does not leave out the last ones, and
+  // some searches stay free for the product itself.
+  const named = [
+    ...labels,
+    ...keywords.slice(0, 3).flatMap((keyword) => labels.map((label) => `${label} ${keyword}`)),
+  ];
+  const product = keywords.slice(0, 4);
+  const forProduct = Math.min(product.length, Math.ceil(limit / 4));
+  return Array.from(new Set([...named.slice(0, limit - forProduct), ...product])).slice(0, limit);
 }
 
 export function formatEngagementSignalText(input: {
@@ -350,7 +372,21 @@ export function buildEngagementContext(input: {
   };
 }
 
+/** How posts of the connected LinkedIn account are labelled as a source. */
+export const OWN_POST_SOURCE = "connected account own post";
+
+/** The source label of people who commented on a post about a topic. */
+export const topicSource = (topic: string) => `topic "${topic}"`;
+
+/** The topic such a label stands for, or "". */
+export function topicOfSource(sourceLabel: string) {
+  return sourceLabel.match(/^topic "(.+)"$/)?.[1] ?? "";
+}
+
 export function engagementLeadReason(sourceLabel: string, kind: EngagementKind) {
+  if (sourceLabel === OWN_POST_SOURCE) return kind === "comment" ? "Commented on your post" : "Liked your post";
+  const topic = topicOfSource(sourceLabel);
+  if (topic) return `Commented on a post about ${topic}`;
   return kind === "comment"
     ? `Commented on ${sourceLabel} post`
     : `Reacted to ${sourceLabel} post`;
@@ -423,24 +459,24 @@ export function buildPeopleEngineSourceQueue(input: {
   ];
 }
 
+/**
+ * Posts of someone the user chose: a competitor, its staff or founder, or the
+ * user. Or posts about the product, which Backfeed reads. Anything else is a
+ * post that a keyword search happened to find.
+ */
+export function isWatchedPostSource(signalSource: string) {
+  return /^(?:competitor|founder|employee\/founder|employee|connected account|topic) /.test(signalSource);
+}
+
 /** Higher weight for competitor commenters so enrichment budget is not spent on cold search first. */
 export function engagementSignalWeight(input: {
   signalType: string;
   signalSource: string;
 }) {
-  const fromCompetitor =
-    input.signalSource.startsWith("competitor ") ||
-    input.signalSource.startsWith("founder ") ||
-    input.signalSource.startsWith("employee/founder ");
-
-  if (input.signalType === "post_comment") {
-    // Generic keyword-post comments are not harvested for discovery agents.
-    // Only competitor/founder threads keep warm-comment weight.
-    return fromCompetitor ? 18 : 0;
-  }
-  if (input.signalType === "post_reaction") {
-    return fromCompetitor ? 5 : 0;
-  }
+  // Generic keyword-post comments are not harvested for discovery agents.
+  if (!isWatchedPostSource(input.signalSource)) return 0;
+  if (input.signalType === "post_comment") return 18;
+  if (input.signalType === "post_reaction") return 5;
   return 0;
 }
 
@@ -464,14 +500,8 @@ export function isUnscopedKeywordPostEngagement(signals: Array<{
   signalSource: string;
 }>) {
   if (!signals.length) return false;
-  const fromCompetitorOrFounder = (source: string) =>
-    source.startsWith("competitor ") ||
-    source.startsWith("founder ") ||
-    source.startsWith("employee/founder ") ||
-    source.startsWith("connected account ");
-
   return signals.every((signal) => {
-    if (fromCompetitorOrFounder(signal.signalSource)) return false;
+    if (isWatchedPostSource(signal.signalSource)) return false;
     return (
       signal.signalType === "post_reaction" ||
       signal.signalType === "post_comment" ||

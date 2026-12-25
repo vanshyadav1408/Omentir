@@ -5,7 +5,7 @@ import { findLinkedInSearchLeadsAction } from "@/app/actions";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useTransition } from "react";
-import type { FormEvent } from "react";
+import type { Dispatch, FormEvent, SetStateAction } from "react";
 import LogoMark from "@/app/logo-mark";
 import AiLoadingOverlay from "@/app/ai-loading-overlay";
 import MobileHeaderPortal from "@/app/mobile-header-portal";
@@ -47,10 +47,23 @@ import {
 import { StepWritingFields } from "./step-writing-fields";
 import CompetitorPicker from "./competitor-picker";
 import {
+  defaultSeqActions,
+  makeSeqAction,
+  manualSequenceProblem,
+  manualSequenceValue,
+  seqActionsFromSteps,
+  waitAsMinutes,
+  type SeqAction,
+  type SeqKind,
+} from "./manual-sequence";
+import {
   INDUSTRY_SUGGESTIONS,
   KEYWORD_SUGGESTIONS,
   LOCATION_SUGGESTIONS,
   TITLE_SUGGESTIONS,
+  isBeingTyped,
+  matchingSuggestions,
+  withTypedValues,
 } from "./suggestions";
 import Spinner from "@/app/ui/spinner";
 
@@ -91,7 +104,7 @@ type PreparedAgent = {
 type AgentSetupProps = {
   // Launches return the agent so setup can open its page; edits redirect to
   // Agents on the server and return nothing.
-  createAgent: (formData: FormData) => Promise<void | { agentId: string } | ActionFailure>;
+  createAgent: (formData: FormData) => Promise<void | { agentId: string; leftOut?: number } | ActionFailure>;
   prepareAgent: (formData: FormData) => Promise<PreparedAgent | ActionFailure>;
   draftSetup: () => Promise<AgentSetupDraft | ActionFailure>;
   suggestCompetitors: () => Promise<CompetitorPage[] | ActionFailure>;
@@ -119,6 +132,7 @@ type AgentSetupProps = {
   // Sender rotation of the existing campaign, main account included.
   initialSenderAccountIds?: string[];
   initialReplyHandling?: CampaignReplyHandling;
+  initialNotifyOnReply?: boolean;
   initialBookingLink?: string;
   linkedInAccounts?: { id: string; displayName: string; accountId: string; avatarUrl?: string }[];
   setupMode?: boolean;
@@ -143,6 +157,12 @@ type AgentSetupProps = {
 // closed field is pinned to 56px with 24px of vertical padding - two stacked
 // lines are 42px of content in a 32px box, so they would spill into the notched
 // outline. One line at 16px fits, and the open menu matches it.
+const REPLY_HANDLING_TITLES = {
+  handoff: "Stop after the first reply",
+  ai_until_interest: "Continue until interest",
+  ai_until_booked: "Continue until booked",
+};
+
 const SEND_WINDOW_OPTIONS: SelectOption[] = [
   { value: "business", label: "Business hours · Mon-Fri, 9am - 6pm" },
   { value: "extended", label: "Extended hours · Every day, 7am - 10pm" },
@@ -150,25 +170,6 @@ const SEND_WINDOW_OPTIONS: SelectOption[] = [
 ];
 
 type StepKey = "icp" | "signals" | "competitors" | "leads" | "campaign" | "review";
-type SeqKind = "connect" | "message" | "follow";
-
-type SeqAction = {
-  id: string;
-  kind: SeqKind;
-  title: string;
-  enabled: boolean;
-  mode: "ai" | "manual";
-  manualMessage: string;
-  // A/B test: variant B text for a manual message. Empty means no test.
-  variantMessage?: string;
-  aiPrompt: string;
-  goal: string;
-  tone: string;
-  waitValue: number;
-  waitUnit: "minutes" | "hours" | "days";
-  includeNote?: boolean;
-};
-
 // Mixed on purpose: an all-executive default quietly teaches every new agent to
 // hunt only for CEOs and VPs, when the person who feels the problem daily is
 // usually a manager or an individual contributor.
@@ -244,12 +245,6 @@ function TextInput({
   );
 }
 
-function withDraftValue(values: string[], draft: string) {
-  const next = draft.trim();
-  if (!next || values.some((value) => value.toLowerCase() === next.toLowerCase())) return values;
-  return [...values, next];
-}
-
 /**
  * Multi-value field: one standard TextField + plain list below (no nested tag box).
  * Optional suggestions dropdown for ICP fields.
@@ -261,36 +256,31 @@ function MultiValueField({
   setValues,
   placeholder,
   suggestions,
+  keepCommas,
 }: {
   label: string;
   name: string;
   values: string[];
-  setValues: (values: string[]) => void;
+  setValues: Dispatch<SetStateAction<string[]>>;
   placeholder: string;
   suggestions?: string[];
+  keepCommas?: boolean;
 }) {
   const [draft, setDraft] = useState("");
   const [focused, setFocused] = useState(false);
-  const [highlight, setHighlight] = useState(0);
+  // The suggestion an arrow key picked, or -1.
+  const [picked, setPicked] = useState(-1);
 
   function addValue(raw?: string) {
     setFocused(false);
-    const next = withDraftValue(values, raw ?? draft);
-    if (next !== values) setValues(next);
+    // The blur calls this late, when a chip may have been removed meanwhile.
+    setValues((current) => withTypedValues(current, raw ?? draft, suggestions, keepCommas));
     setDraft("");
-    setHighlight(0);
+    setPicked(-1);
   }
 
-  const filtered = (() => {
-    if (!suggestions || !focused) return [] as string[];
-    const lowerSelected = new Set(values.map((value) => value.toLowerCase()));
-    const query = draft.trim().toLowerCase();
-    const pool = suggestions.filter((item) => !lowerSelected.has(item.toLowerCase()));
-    const matched = query
-      ? pool.filter((item) => item.toLowerCase().includes(query))
-      : pool;
-    return matched.slice(0, 10);
-  })();
+  const filtered = suggestions && focused ? matchingSuggestions(suggestions, draft, values) : [];
+  const highlight = picked < 0 && isBeingTyped(filtered[0], draft) ? 0 : picked;
 
   return (
     <div className="grid grid-cols-1 gap-2">
@@ -307,7 +297,7 @@ function MultiValueField({
           onChange={(event) => {
             setDraft(event.target.value);
             setFocused(true);
-            setHighlight(0);
+            setPicked(-1);
           }}
           onFocus={() => setFocused(true)}
           // Adding a chip during a click can move the button under the pointer.
@@ -315,19 +305,15 @@ function MultiValueField({
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
-              if (filtered.length > 0) {
-                addValue(filtered[Math.min(highlight, filtered.length - 1)]);
-              } else {
-                addValue();
-              }
+              addValue(filtered[highlight]);
             } else if (event.key === "ArrowDown") {
               if (filtered.length === 0) return;
               event.preventDefault();
-              setHighlight((current) => (current + 1) % filtered.length);
+              setPicked((highlight + 1) % filtered.length);
             } else if (event.key === "ArrowUp") {
               if (filtered.length === 0) return;
               event.preventDefault();
-              setHighlight((current) => (current - 1 + filtered.length) % filtered.length);
+              setPicked((highlight <= 0 ? filtered.length : highlight) - 1);
             } else if (event.key === "Escape") {
               setFocused(false);
             }
@@ -349,7 +335,6 @@ function MultiValueField({
                     event.preventDefault();
                     addValue(option);
                   }}
-                  onMouseEnter={() => setHighlight(idx)}
                   className={`m3-menu-item ${idx === highlight ? "bg-[var(--md-sys-menu-hover)]" : ""}`}
                 >
                   <span className="m3-menu-item__label truncate">{option}</span>
@@ -370,7 +355,7 @@ function MultiValueField({
               <span className="min-w-0 truncate">{value}</span>
               <button
                 type="button"
-                onClick={() => setValues(values.filter((item) => item !== value))}
+                onClick={() => setValues((current) => current.filter((item) => item !== value))}
                 className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-200 hover:text-zinc-900"
                 aria-label={`Remove ${value}`}
               >
@@ -384,92 +369,6 @@ function MultiValueField({
       ) : null}
     </div>
   );
-}
-
-function seqUid() {
-  return Math.random().toString(36).slice(2, 9);
-}
-
-function makeSeqAction(kind: SeqKind): SeqAction {
-  if (kind === "connect")
-    return {
-      id: seqUid(),
-      kind,
-      title: "Connect request",
-      enabled: true,
-      mode: "ai",
-      // No {{leadReason}} in manual defaults: it never renders as prose, so a
-      // note or message containing it is dropped or rewritten by AI at send.
-      manualMessage:
-        "Hi {{firstName}}, came across what {{company}} is working on and thought it made sense to connect.",
-      aiPrompt:
-        "Write a short, friendly connection note that references {{leadReason}} and {{company}}. Under 280 characters.",
-      goal: "Open the door",
-      tone: "Friendly & professional",
-      waitValue: 0,
-      waitUnit: "days",
-      includeNote: true,
-    };
-  if (kind === "message")
-    return {
-      id: seqUid(),
-      kind,
-      title: "First message",
-      enabled: true,
-      mode: "ai",
-      manualMessage:
-        "Hi {{firstName}},\nI came across what {{company}} is working on. Worth a quick 15-min chat next week?",
-      aiPrompt:
-        "Write a friendly first message referencing {{signalSource}} and {{leadReason}}. End with a clear ask. Under 300 characters.",
-      goal: "Book a meeting",
-      tone: "Professional & friendly",
-      waitValue: 1,
-      waitUnit: "days",
-    };
-  return {
-    id: seqUid(),
-    kind,
-    title: "Follow-up",
-    enabled: true,
-    mode: "ai",
-    manualMessage:
-      "Quick follow-up, {{firstName}}. Thought this was worth sending again.",
-    aiPrompt:
-      "Write a brief polite follow-up referencing {{signalSource}}. Under 280 characters.",
-    goal: "Re-engage",
-    tone: "Polite & low-pressure",
-    waitValue: 18,
-    waitUnit: "hours",
-  };
-}
-
-// Rebuilds the manual sequence from a saved campaign so editing an agent shows
-// the messages it actually sends. Null for AI-written sequences (no message has
-// a template), which keep the editor defaults.
-function seqActionsFromSteps(steps: CampaignStep[] | undefined): SeqAction[] | null {
-  if (!steps?.some((step) => step.type === "message" && step.messageTemplate.trim())) return null;
-  const connect = makeSeqAction("connect");
-  const connectStep = steps.find((step) => step.type === "connect");
-  if (connectStep?.type === "connect" && connectStep.includeNote && connectStep.noteTemplate.trim()) {
-    connect.mode = "manual";
-    connect.manualMessage = connectStep.noteTemplate;
-  }
-  const messages: SeqAction[] = [];
-  steps.forEach((step, index) => {
-    if (step.type !== "message" || !step.messageTemplate.trim()) return;
-    const before = steps[index - 1];
-    const minutes = before?.type === "wait" ? before.delayMinutes : 0;
-    const waitUnit = minutes % 1440 === 0 ? "days" : minutes % 60 === 0 ? "hours" : "minutes";
-    messages.push({
-      ...makeSeqAction(messages.length ? "follow" : "message"),
-      mode: "manual",
-      manualMessage: step.messageTemplate,
-      variantMessage: step.variantTemplate || "",
-      waitUnit,
-      waitValue: waitUnit === "days" ? minutes / 1440 : waitUnit === "hours" ? minutes / 60 : minutes,
-    });
-  });
-  return [connect, ...messages];
 }
 
 function SeqIconRich({ kind, colorClass }: { kind: SeqKind; colorClass: string }) {
@@ -793,6 +692,7 @@ export default function AgentSetup({
   hasExistingCampaign = false,
   initialSteps,
   initialReplyHandling,
+  initialNotifyOnReply,
   initialBookingLink,
   linkedInAccounts = [],
   initialSenderAccountIds,
@@ -846,6 +746,7 @@ export default function AgentSetup({
   const [searchLink, setSearchLink] = useState("");
   const [searchingLink, setSearchingLink] = useState(false);
   const [csvFromSearch, setCsvFromSearch] = useState(false);
+  const [searchCutShort, setSearchCutShort] = useState(false);
   const csvImport = useMemo(() => {
     if (!outreachOnly || !csvContents.trim()) return { leads: 0, skipped: 0 };
     try {
@@ -870,14 +771,27 @@ export default function AgentSetup({
     () => linkedInAccountOptions(linkedInAccounts),
     [linkedInAccounts],
   );
+  const accountPicker = (
+    <SelectField
+      label="LinkedIn account"
+      className="outreach-account-picker"
+      options={linkedInAccountSelectOptions}
+      value={linkedInAccountId}
+      onChange={setLinkedInAccountId}
+      clearable={false}
+      placeholder="Select LinkedIn account"
+    />
+  );
   const hasAiSteps = initialSteps?.some((item) =>
     item.type === "connect" ? item.aiNote : item.type === "message" && !item.messageTemplate.trim(),
   );
   // Steal customers always uses AI outreach: messages need post+comment context
   // the user cannot paste into a static template.
-  const [outreachMode, setOutreachMode] = useState<"automatic" | "manual">(() =>
+  const [initialOutreachMode] = useState<"automatic" | "manual">(() =>
     !stealCustomers && !hasAiSteps && seqActionsFromSteps(initialSteps) ? "manual" : "automatic",
   );
+  const [outreachMode, setOutreachMode] = useState(initialOutreachMode);
+  const manualOutreach = !stealCustomers && outreachMode === "manual";
   const outreachDefaults = agentFormOutreachDefaults({
     storedSendWindow: initialSendWindow,
     storedMessageTone: initialMessageTone,
@@ -907,10 +821,17 @@ export default function AgentSetup({
   const [bookingLink, setBookingLink] = useState(
     initialBookingLink || profile?.schedulingLink || "",
   );
-  // Manual outreach always hands the conversation over on the first reply (the
-  // user writes every message, so the AI must not answer for them). This only
-  // decides whether that hand-off arrives as an email.
-  const [notifyOnReply, setNotifyOnReply] = useState(true);
+  // Manual outreach hands the conversation over on the first reply (the user
+  // writes every message, so the AI must not answer for them). Only an assistant
+  // can set up written messages with AI replies, and those stay as they are.
+  const savedReplyHandling = !manualOutreach
+    ? replyHandling
+    : initialOutreachMode === "manual" &&
+        (initialReplyHandling === "ai_until_interest" || initialReplyHandling === "ai_until_booked")
+      ? initialReplyHandling
+      : "handoff";
+  // Whether that hand-off arrives as an email.
+  const [notifyOnReply, setNotifyOnReply] = useState(initialNotifyOnReply !== false);
   // AI outreach only. Manual sequences set their note on the Connect step.
   const [aiConnectionNote, setAiConnectionNote] = useState(() =>
     Boolean(initialSteps?.some((step) => step.type === "connect" && step.aiNote)),
@@ -960,12 +881,8 @@ export default function AgentSetup({
   const autoFindCompetitors = useRef(stealCustomers && !competitors.length);
   const [suggesting, setSuggesting] = useState(stealCustomers && !competitors.length);
   const [suggestError, setSuggestError] = useState("");
-  const [actions, setActions] = useState<SeqAction[]>(() =>
-    (!stealCustomers && seqActionsFromSteps(initialSteps)) || [
-      makeSeqAction("connect"),
-      makeSeqAction("message"),
-      makeSeqAction("follow"),
-    ],
+  const [actions, setActions] = useState<SeqAction[]>(
+    () => (!stealCustomers && seqActionsFromSteps(initialSteps)) || defaultSeqActions(),
   );
 
   // Company profile (editable inline via modal)
@@ -1020,10 +937,11 @@ export default function AgentSetup({
 
   // Edit step modal
   const [editStepId, setEditStepId] = useState<string | null>(null);
+  const [addedStepId, setAddedStepId] = useState<string | null>(null);
   const [editStepMode, setEditStepMode] = useState<"manual" | "ai">("manual");
   const [editStepMessage, setEditStepMessage] = useState("");
   const [editStepWait, setEditStepWait] = useState(1);
-  const [editStepWaitUnit, setEditStepWaitUnit] = useState<"hours" | "days">("days");
+  const [editStepWaitUnit, setEditStepWaitUnit] = useState<SeqAction["waitUnit"]>("days");
   const [editStepIncludeNote, setEditStepIncludeNote] = useState(true);
   const [editStepVariantOn, setEditStepVariantOn] = useState(false);
   const [editStepVariant, setEditStepVariant] = useState("");
@@ -1033,10 +951,10 @@ export default function AgentSetup({
 
   const [setupStepError, setSetupStepError] = useState("");
 
-  const steps = useMemo(() => {
+  const allSteps = useMemo(() => {
     if (outreachOnly) {
       return [
-        ["leads", "1", "CSV", "Upload LinkedIn profiles"],
+        ["leads", "1", isEditing ? "Leads" : "CSV", "Upload LinkedIn profiles"],
         ["campaign", "2", "Outreach", "Message & sequence"],
         ["review", "3", "Review", "Launch your agent"],
       ] as const;
@@ -1062,19 +980,15 @@ export default function AgentSetup({
       ];
       return list.map(([key, label, hint], index) => [key, String(index + 1), label, hint] as const);
     }
-    if (leadsOnly) {
-      return [
-        ["icp", "1", "ICP", "Define your ideal customer profile"],
-        ["leads", "2", "Leads", "Set filters & scoring"],
-      ] as const;
-    }
     return [
       ["icp", "1", "ICP", "Define your ideal customer profile"],
       ["leads", "2", "Leads", "Set filters & scoring"],
       ["campaign", "3", "Outreach", "Message & sequence"],
       ["review", "4", "Review", "Launch your agent"],
     ] as const;
-  }, [leadsOnly, outreachOnly, signalsAgent, stealCustomers, watchesCompetitors]);
+  }, [isEditing, outreachOnly, signalsAgent, stealCustomers, watchesCompetitors]);
+  // A leads-only agent of any type contacts nobody, so it ends at Leads.
+  const steps = leadsOnly ? allSteps.slice(0, -2) : allSteps;
 
   // The step whose Continue button launches the agent instead of advancing.
   const finalStep: StepKey = leadsOnly ? "leads" : "review";
@@ -1147,20 +1061,40 @@ export default function AgentSetup({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Enter in the step's dialog submits the form around it, and on a phone
+    // Continue stays within reach. The step would go out with its sample text.
+    if (editStepId) {
+      saveEditStep();
+      return;
+    }
     if (step !== "review") {
-      if (step === "icp" && !setupIcpComplete) {
-        setSetupStepError("Complete each field on this step to continue.");
-        return;
+      setSubmitError("");
+      // A click on Continue can submit before the field's blur timer fires.
+      const form = new FormData(event.currentTarget);
+      const typed = (name: string) => String(form.get(`${name}Draft`) || "");
+      if (step === "icp") {
+        const icp = [
+          withTypedValues(titles, typed("titles"), TITLE_SUGGESTIONS),
+          withTypedValues(industries, typed("industries"), INDUSTRY_SUGGESTIONS),
+          withTypedValues(locations, typed("locations"), LOCATION_SUGGESTIONS, true),
+          withTypedValues(keywords, typed("keywords"), KEYWORD_SUGGESTIONS),
+        ];
+        if (!prompt.trim() || icp.some((values) => !values.length)) {
+          setSetupStepError("Complete each field on this step to continue.");
+          return;
+        }
+        setTitles(icp[0]);
+        setIndustries(icp[1]);
+        setLocations(icp[2]);
+        setKeywords(icp[3]);
       }
       if (step === "competitors" && !setupCompetitorsComplete) {
         setSetupStepError("Select at least one competitor to continue.");
         return;
       }
       if (step === "signals") {
-        // A click on Continue can submit before the field's blur timer fires.
-        const form = new FormData(event.currentTarget);
-        const roles = withDraftValue(hiringRoles, String(form.get("hiringRolesDraft") || ""));
-        const topics = withDraftValue(signalKeywords, String(form.get("signalKeywordsDraft") || ""));
+        const roles = withTypedValues(hiringRoles, typed("hiringRoles"), TITLE_SUGGESTIONS);
+        const topics = withTypedValues(signalKeywords, typed("signalKeywords"));
         const problem = signalsProblem(false, roles, topics);
         if (problem) {
           setSetupStepError(problem);
@@ -1175,7 +1109,7 @@ export default function AgentSetup({
           setDiscoveryError("Name your lead group to continue.");
           return;
         }
-        if (outreachOnly) {
+        if (outreachOnly && !isEditing) {
           try {
             parseLinkedInLeadCsv(csvContents);
           } catch (error) {
@@ -1209,8 +1143,12 @@ export default function AgentSetup({
         // Full outreach setup is only persisted from the final Launch action.
         // Creating the agent here used to strand users at their plan limit if
         // they refreshed or left before the campaign step was submitted.
-        if (isEditing || !leadsOnly) {
+        if (!leadsOnly) {
           setStep("campaign");
+          return;
+        }
+        if (isEditing) {
+          saveAgent(new FormData(event.currentTarget));
           return;
         }
         if (preparedAgent?.groupName === groupName.trim()) {
@@ -1256,14 +1194,17 @@ export default function AgentSetup({
           return;
         }
       }
+      if (step === "campaign" && manualOutreach && manualSequenceProblem(actions)) {
+        setSetupStepError(manualSequenceProblem(actions));
+        return;
+      }
       if (step === "campaign" && !groupName.trim()) {
         setStep("leads");
         return;
       }
       if (
         step === "campaign" &&
-        (stealCustomers || outreachMode === "automatic") &&
-        replyHandling === "ai_until_booked" &&
+        savedReplyHandling === "ai_until_booked" &&
         !normalizeSchedulingLink(bookingLink) &&
         !normalizeSchedulingLink(profile?.schedulingLink || "")
       ) {
@@ -1280,16 +1221,18 @@ export default function AgentSetup({
     // sent mode=signals for Steal Customers, which then failed the classic ICP
     // assert (job titles / industries / locations) with empty filters.
     if (outreachOnly) {
-      try {
-        parseLinkedInLeadCsv(csvContents);
-      } catch (error) {
-        setSubmitError(
-          error instanceof Error
-            ? error.message
-            : "Choose a CSV file with LinkedIn profiles before launching.",
-        );
-        setStep("leads");
-        return;
+      if (!isEditing) {
+        try {
+          parseLinkedInLeadCsv(csvContents);
+        } catch (error) {
+          setSubmitError(
+            error instanceof Error
+              ? error.message
+              : "Choose a CSV file with LinkedIn profiles before launching.",
+          );
+          setStep("leads");
+          return;
+        }
       }
       formData.set("mode", "outreach");
     } else if (stealCustomers) formData.set("mode", "steal_customers");
@@ -1311,21 +1254,13 @@ export default function AgentSetup({
       setStep(signalsProblem(false) ? "signals" : "competitors");
       return;
     }
-    if (
-      !stealCustomers &&
-      outreachMode === "manual" &&
-      !formData.get("firstMessage") &&
-      !formData.get("secondMessage") &&
-      !formData.get("thirdMessage")
-    ) {
-      setSubmitError(
-        "Add at least one message to your outreach sequence before launching the agent.",
-      );
+    if (manualOutreach && manualSequenceProblem(actions)) {
+      setSetupStepError(manualSequenceProblem(actions));
+      setStep("campaign");
       return;
     }
     if (
-      (stealCustomers || outreachMode === "automatic") &&
-      replyHandling === "ai_until_booked" &&
+      savedReplyHandling === "ai_until_booked" &&
       !normalizeSchedulingLink(bookingLink) &&
       !normalizeSchedulingLink(profile?.schedulingLink || "")
     ) {
@@ -1335,6 +1270,10 @@ export default function AgentSetup({
       setStep("campaign");
       return;
     }
+    saveAgent(formData);
+  }
+
+  function saveAgent(formData: FormData) {
     setSubmitError("");
     startTransition(async () => {
       try {
@@ -1342,6 +1281,7 @@ export default function AgentSetup({
         // outreach, edit).
         markAgentStartedNotice(agentStartedLabel(), agentStartedKind);
         const result = unwrapAction(await createAgent(formData));
+        if (result?.leftOut) markAgentStartedNotice(agentStartedLabel(), agentStartedKind, result.leftOut);
         // A launch lands on the agent it just created. An edit has no result:
         // its server action redirects to Agents, and this replace covers cases
         // where that redirect is swallowed.
@@ -1477,16 +1417,16 @@ export default function AgentSetup({
           setFounderUrls([]);
           setOutreachMode("manual");
           setActions((current) => {
-            const [connect, message, follow] = current.length >= 3
+            const [connect, message, follow] = current.length >= 3 && current[0].kind === "connect"
               ? current
-              : [makeSeqAction("connect"), makeSeqAction("message"), makeSeqAction("follow")];
+              : defaultSeqActions();
             return [
               {
                 ...connect,
                 enabled: true,
                 mode: "manual",
                 manualMessage: draft.connectionNote,
-                includeNote: true,
+                includeNote: Boolean(draft.connectionNote),
               },
               {
                 ...message,
@@ -1544,7 +1484,7 @@ export default function AgentSetup({
           </div>
           <MultiValueField label="Target job titles" name="titles" values={titles} setValues={setTitles} placeholder="e.g. Sales Manager" suggestions={TITLE_SUGGESTIONS} />
           <MultiValueField label="Target industries" name="industries" values={industries} setValues={setIndustries} placeholder="e.g. Marketing" suggestions={INDUSTRY_SUGGESTIONS} />
-          <MultiValueField label="Target locations" name="locations" values={locations} setValues={setLocations} placeholder="e.g. United States" suggestions={LOCATION_SUGGESTIONS} />
+          <MultiValueField label="Target locations" name="locations" values={locations} setValues={setLocations} placeholder="e.g. United States" suggestions={LOCATION_SUGGESTIONS} keepCommas />
           <MultiValueField label="Mandatory keywords" name="keywords" values={keywords} setValues={setKeywords} placeholder="e.g. B2B" suggestions={KEYWORD_SUGGESTIONS} />
           <TextAreaField
             name="prompt"
@@ -1580,6 +1520,8 @@ export default function AgentSetup({
         />
       );
 
+    // An imported list is uploaded once, when its agent is made.
+    const uploads = outreachOnly && !isEditing;
     if (step === "leads")
       return (
         <div className="flex flex-col gap-6">
@@ -1588,16 +1530,16 @@ export default function AgentSetup({
               style={{ fontFamily: "var(--font-varta)" }}
               className="text-[20px] font-semibold tracking-tight text-zinc-950"
             >
-              {outreachOnly ? "Upload LinkedIn profiles" : "Set filters & scoring"}
+              {uploads ? "Upload LinkedIn profiles" : outreachOnly ? "Lead group" : "Set filters & scoring"}
             </h2>
-            {outreachOnly ? (
+            {uploads ? (
               <p className="mt-1 text-[14px] font-medium text-zinc-700">
                 Importing does not send messages.
               </p>
             ) : null}
           </div>
           <TextInput
-            label="New lead group name"
+            label={isEditing ? "Lead group name" : "New lead group name"}
             value={groupName}
             onChange={(value) => {
               setGroupName(value);
@@ -1610,7 +1552,11 @@ export default function AgentSetup({
             }
             required
           />
-          {outreachOnly ? (
+          {/* Leads-only agents have no Outreach step, where the others choose. */}
+          {leadsOnly && (linkedInAccounts.length > 1 || !linkedInAccounts.some((account) => account.id === linkedInAccountId))
+            ? accountPicker
+            : null}
+          {uploads ? (
             <label className="grid cursor-pointer gap-2 rounded-md border border-dashed border-zinc-300 bg-zinc-50 p-5 hover:border-[#ba3871]">
               <span className="text-[14px] font-semibold text-zinc-900">LinkedIn profiles CSV</span>
               <span className="text-[13px] leading-5 text-zinc-600">
@@ -1662,7 +1608,7 @@ export default function AgentSetup({
               ) : null}
             </label>
           ) : null}
-          {outreachOnly ? (
+          {uploads ? (
             <div className="grid gap-2 rounded-md border border-zinc-200 bg-white p-5">
               <span className="text-[14px] font-semibold text-zinc-900">Or paste a LinkedIn search link</span>
               <span className="text-[13px] leading-5 text-zinc-600">
@@ -1687,6 +1633,7 @@ export default function AgentSetup({
                       setCsvContents(result.csv);
                       setCsvFileName("LinkedIn search");
                       setCsvFromSearch(true);
+                      setSearchCutShort(result.incomplete);
                     } catch (error) {
                       setDiscoveryError(
                         error instanceof Error ? error.message : "Could not run that LinkedIn search.",
@@ -1708,6 +1655,7 @@ export default function AgentSetup({
               {csvFromSearch && csvImport.leads ? (
                 <span className="text-[12px] font-medium text-emerald-700">
                   Ready: {csvImport.leads} profile{csvImport.leads === 1 ? "" : "s"} from your LinkedIn search
+                  {searchCutShort ? ". LinkedIn cut the list short, so some people are missing." : ""}
                 </span>
               ) : null}
             </div>
@@ -1721,8 +1669,8 @@ export default function AgentSetup({
               Starts finding leads right away, then daily at the same time.
             </p>
           ) : null}
-          {discoveryError ? (
-            <p className="text-[13px] font-light text-red-600">{discoveryError}</p>
+          {discoveryError || submitError ? (
+            <p className="text-[13px] font-light text-red-600">{discoveryError || submitError}</p>
           ) : null}
         </div>
       );
@@ -1840,7 +1788,7 @@ export default function AgentSetup({
           ) : null}
         </div>
 
-        {outreachOnly ? (
+        {outreachOnly && isEditing ? null : outreachOnly ? (
           <div className="rounded-md border border-zinc-200 bg-white p-5">
             <div
               style={{ fontFamily: "var(--font-varta)" }}
@@ -1925,8 +1873,8 @@ export default function AgentSetup({
                 {locations.join(", ") || "-"}
               </p>
               <p>
-                <span className="font-semibold text-zinc-900">Company size: </span>
-                {keywords.length ? keywords.join(", ") : "-"}
+                <span className="font-semibold text-zinc-900">Keywords: </span>
+                {keywords.join(", ") || "-"}
               </p>
               {signalsAgent ? (
                 <p>
@@ -1963,9 +1911,8 @@ export default function AgentSetup({
             </p>
             <p>
               <span className="font-semibold text-zinc-900">Steps: </span>
-              {actions.filter((a) => a.enabled).length} ({" "}
-              {actions
-                .filter((a) => a.enabled)
+              {sentActions.length} ({" "}
+              {sentActions
                 .map((a) =>
                   a.kind === "connect" ? "Connect" : a.kind === "message" ? "Message" : "Follow-up",
                 )
@@ -1978,9 +1925,9 @@ export default function AgentSetup({
             </p>
             <p>
               <span className="font-semibold text-zinc-900">When a lead replies: </span>
-              {outreachMode === "manual" || replyHandling === "handoff"
+              {savedReplyHandling === "handoff"
                 ? "Stop and hand the conversation to you"
-                : replyHandling === "ai_until_booked"
+                : savedReplyHandling === "ai_until_booked"
                   ? "AI continues until the meeting is booked"
                   : "AI continues until qualified interest"}
             </p>
@@ -1989,6 +1936,20 @@ export default function AgentSetup({
 
       </div>
     );
+  }
+
+  function renderBookingLink() {
+    return savedReplyHandling === "ai_until_booked" ? (
+      <div className="rounded-md border border-zinc-200 bg-white p-5">
+        <TextField
+          label="Demo booking link"
+          value={bookingLink}
+          onChange={(event) => setBookingLink(event.target.value)}
+          placeholder="https://cal.com/your-name/intro"
+          required={!normalizeSchedulingLink(profile?.schedulingLink || "")}
+        />
+      </div>
+    ) : null;
   }
 
   function renderCampaignStep() {
@@ -2027,15 +1988,7 @@ export default function AgentSetup({
           />
         </div>
 
-        <SelectField
-          label="LinkedIn account"
-          className="outreach-account-picker"
-          options={linkedInAccountSelectOptions}
-          value={linkedInAccountId}
-          onChange={setLinkedInAccountId}
-          clearable={false}
-          placeholder="Select LinkedIn account"
-        />
+        {accountPicker}
 
         {linkedInAccounts.length > 1 ? (
           <div className="rounded-md border border-zinc-200 bg-white p-4">
@@ -2220,15 +2173,15 @@ export default function AgentSetup({
               [
                 {
                   id: "handoff",
-                  title: "Stop after the first reply",
+                  title: REPLY_HANDLING_TITLES.handoff,
                 },
                 {
                   id: "ai_until_interest",
-                  title: "Continue until interest",
+                  title: REPLY_HANDLING_TITLES.ai_until_interest,
                 },
                 {
                   id: "ai_until_booked",
-                  title: "Continue until booked",
+                  title: REPLY_HANDLING_TITLES.ai_until_booked,
                   recommended: true,
                 },
               ] as const
@@ -2273,17 +2226,7 @@ export default function AgentSetup({
           </div>
         </div>
 
-        {replyHandling === "ai_until_booked" ? (
-          <div className="rounded-md border border-zinc-200 bg-white p-5">
-            <TextField
-              label="Demo booking link"
-              value={bookingLink}
-              onChange={(event) => setBookingLink(event.target.value)}
-              placeholder="https://cal.com/your-name/intro"
-              required={!normalizeSchedulingLink(profile?.schedulingLink || "")}
-            />
-          </div>
-        ) : null}
+        {renderBookingLink()}
 
         {/* Message Tone */}
         <div className="rounded-md border border-zinc-200 bg-white p-5">
@@ -2435,7 +2378,7 @@ export default function AgentSetup({
     setEditStepMode("manual");
     setEditStepMessage(action.manualMessage);
     setEditStepWait(action.waitValue);
-    setEditStepWaitUnit(action.waitUnit === "minutes" ? "hours" : action.waitUnit);
+    setEditStepWaitUnit(action.waitUnit);
     setEditStepIncludeNote(action.includeNote !== false);
     setEditStepVariantOn(Boolean(action.variantMessage?.trim()));
     setEditStepVariant(action.variantMessage || "");
@@ -2458,6 +2401,15 @@ export default function AgentSetup({
           : a,
       ),
     );
+    setAddedStepId(null);
+    setEditStepId(null);
+  }
+
+  // A step nobody saved must not stay behind: its sample text would be sent.
+  // The keyboard reaches Back and the step bar behind the open dialog.
+  function cancelEditStep() {
+    if (addedStepId === editStepId) setActions(actions.filter((item) => item.id !== addedStepId));
+    setAddedStepId(null);
     setEditStepId(null);
   }
 
@@ -2541,10 +2493,11 @@ export default function AgentSetup({
                             className="h-6 w-12 rounded-md border border-zinc-300 bg-white text-center text-[12px] font-medium text-zinc-700 outline-none focus:border-zinc-900 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                           />
                           <select
-                            value={action.waitUnit === "days" ? "days" : "hours"}
-                            onChange={(e) => setActions(actions.map((a) => a.id === action.id ? { ...a, waitUnit: e.target.value as "hours" | "days" } : a))}
+                            value={action.waitUnit}
+                            onChange={(e) => setActions(actions.map((a) => a.id === action.id ? { ...a, waitUnit: e.target.value as SeqAction["waitUnit"] } : a))}
                             className="h-6 cursor-pointer rounded-md border border-zinc-300 bg-white px-1 text-[12px] font-medium text-zinc-700 outline-none focus:border-zinc-900"
                           >
+                            <option value="minutes">minutes</option>
                             <option value="hours">hours</option>
                             <option value="days">days</option>
                           </select>
@@ -2606,7 +2559,7 @@ export default function AgentSetup({
                           <span style={{ fontFamily: "var(--font-varta)" }} className="text-[12px] font-semibold text-zinc-700">Include invitation note</span>
                           <button
                             type="button"
-                            onClick={() => setActions(actions.map((a) => a.id === action.id ? { ...a, includeNote: !a.includeNote } : a))}
+                            onClick={() => setActions(actions.map((a) => a.id === action.id ? { ...a, mode: "manual", includeNote: !a.includeNote } : a))}
                             className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${action.includeNote ? "bg-[#7c5dff]" : "bg-zinc-300"}`}
                           >
                             <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${action.includeNote ? "left-4.5" : "left-0.5"}`} />
@@ -2680,6 +2633,7 @@ export default function AgentSetup({
               onClick={() => {
                 const next = makeSeqAction("message");
                 setActions([...actions, next]);
+                setAddedStepId(next.id);
                 openEditStep(next);
               }}
               className="flex items-center gap-3 rounded-lg border border-dashed border-zinc-300 bg-white p-4 text-left transition hover:border-zinc-400 hover:bg-zinc-50"
@@ -2701,13 +2655,13 @@ export default function AgentSetup({
             When a lead replies
           </div>
           <p className="mt-2 text-[14px] font-semibold text-zinc-950">
-            Stop after the first reply
+            {REPLY_HANDLING_TITLES[savedReplyHandling]}
           </p>
         </div>
+        {renderBookingLink()}
 
-        {/* Manual outreach always stops at the first reply, so the only thing
-            left to choose is whether the hand-off reaches the user by email. */}
-        <button
+        {/* A hand-off leaves one thing to choose: whether it is emailed. */}
+        {savedReplyHandling === "handoff" ? <button
           type="button"
           onClick={() => setNotifyOnReply((value) => !value)}
           className="flex w-full items-center gap-3 rounded-md border border-zinc-200 bg-white p-4 text-left transition hover:bg-zinc-50"
@@ -2740,14 +2694,14 @@ export default function AgentSetup({
               Email me when a lead replies
             </span>
           </span>
-        </button>
+        </button> : null}
 
         {/* -- Edit Campaign Step modal -- */}
         {editStepId && editingAction ? (
           <div
             className="m3-dialog-scrim z-50"
             role="presentation"
-            onClick={() => setEditStepId(null)}
+            onClick={cancelEditStep}
           >
             <div
               role="dialog"
@@ -2763,7 +2717,7 @@ export default function AgentSetup({
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setEditStepId(null)}
+                  onClick={cancelEditStep}
                   aria-label="Close"
                   className="ms-icon-button text-[var(--md-sys-color-on-surface-variant)]"
                 >
@@ -2860,9 +2814,13 @@ export default function AgentSetup({
                       className="w-28"
                     />
                     <SelectField
-                      options={[{ value: "hours", label: "hours" }, { value: "days", label: "days" }]}
+                      options={[
+                        { value: "minutes", label: "minutes" },
+                        { value: "hours", label: "hours" },
+                        { value: "days", label: "days" },
+                      ]}
                       value={editStepWaitUnit}
-                      onChange={(v) => setEditStepWaitUnit(v as "hours" | "days")}
+                      onChange={(v) => setEditStepWaitUnit(v as SeqAction["waitUnit"])}
                       placeholder="hours"
                       className="w-32"
                     />
@@ -2875,7 +2833,7 @@ export default function AgentSetup({
               <div className="m3-dialog-actions border-t border-[var(--md-sys-color-outline-variant)] px-6 py-3.5 !mt-0">
                 <button
                   type="button"
-                  onClick={() => setEditStepId(null)}
+                  onClick={cancelEditStep}
                   className="m3-dialog-btn m3-dialog-btn--text"
                 >
                   Cancel
@@ -2896,17 +2854,10 @@ export default function AgentSetup({
   }
 
   const enabledActions = actions.filter((action) => action.enabled);
-  const connectAction = enabledActions.find((action) => action.kind === "connect");
   const messageActions = enabledActions.filter((action) => action.kind !== "connect");
   const firstMessageAction = messageActions[0];
   const secondMessageAction = messageActions[1];
   const thirdMessageAction = messageActions[2];
-  const waitAsMinutes = (action: SeqAction | undefined, fallback: number) => {
-    if (!action) return fallback;
-    if (action.waitUnit === "days") return action.waitValue * 24 * 60;
-    if (action.waitUnit === "hours") return action.waitValue * 60;
-    return action.waitValue;
-  };
   const waitAsHours = (action: SeqAction | undefined, fallback: number) => {
     if (!action) return fallback;
     if (action.waitUnit === "days") return action.waitValue * 24;
@@ -2936,6 +2887,8 @@ export default function AgentSetup({
     const { id, kind, mode, waitValue, waitUnit } = item;
     return { id, kind, mode, waitValue, waitUnit, includeNote: false };
   });
+
+  const sentActions = manualOutreach ? enabledActions : aiActions;
 
   const mobileContinueLabel = discovering
     ? leadsOnly
@@ -3016,24 +2969,6 @@ export default function AgentSetup({
             <input key={`founder-${value}`} type="hidden" name="founderUrls" value={value} />
           ))
         : null}
-      <input
-        type="hidden"
-        name="connectionNote"
-        value={
-          connectAction?.mode === "ai" || connectAction?.includeNote === false
-            ? ""
-            : connectAction?.manualMessage || ""
-        }
-      />
-      <input type="hidden" name="afterApprovalMinutes" value={waitAsMinutes(firstMessageAction, 15)} />
-      <input type="hidden" name="firstMessage" value={firstMessageAction?.manualMessage || ""} />
-      <input type="hidden" name="secondWaitHours" value={waitAsHours(secondMessageAction, 18)} />
-      <input type="hidden" name="secondMessage" value={secondMessageAction?.manualMessage || ""} />
-      <input type="hidden" name="thirdWaitHours" value={waitAsHours(thirdMessageAction, 30)} />
-      <input type="hidden" name="thirdMessage" value={thirdMessageAction?.manualMessage || ""} />
-      <input type="hidden" name="firstMessageB" value={firstMessageAction?.variantMessage || ""} />
-      <input type="hidden" name="secondMessageB" value={secondMessageAction?.variantMessage || ""} />
-      <input type="hidden" name="thirdMessageB" value={thirdMessageAction?.variantMessage || ""} />
       {stealCustomers || outreachMode === "automatic" ? (
         <>
           <input type="hidden" name="aiDefaultOutreach" value="on" />
@@ -3047,7 +2982,10 @@ export default function AgentSetup({
           <textarea hidden name="writingInstructions" value={writingInstructions} readOnly />
         </>
       ) : (
-        <input type="hidden" name="manualDefaultOutreach" value="on" />
+        <>
+          <input type="hidden" name="manualDefaultOutreach" value="on" />
+          <input type="hidden" name="manualSequence" value={manualSequenceValue(actions)} />
+        </>
       )}
       {/* Both modes must submit this: without it a manual campaign fell through
           to "ai" and the AI answered replies for a user who wrote every word of
@@ -3055,16 +2993,12 @@ export default function AgentSetup({
       <input
         type="hidden"
         name="replyHandling"
-        value={!stealCustomers && outreachMode === "manual" ? "handoff" : replyHandling}
+        value={savedReplyHandling}
       />
       <input
         type="hidden"
         name="bookingLink"
-        value={
-          (stealCustomers || outreachMode === "automatic") && replyHandling === "ai_until_booked"
-            ? bookingLink
-            : ""
-        }
+        value={savedReplyHandling === "ai_until_booked" ? bookingLink : ""}
       />
       <input
         type="hidden"
@@ -3189,7 +3123,9 @@ export default function AgentSetup({
               <button
                 type="button"
                 onClick={() => {
-                  if (!discovering && !locked) setStep(key);
+                  if (discovering || locked) return;
+                  cancelEditStep();
+                  setStep(key);
                 }}
                 disabled={discovering || locked}
                 className="flex shrink-0 cursor-pointer flex-col items-center gap-1 disabled:cursor-not-allowed sm:flex-row sm:gap-2.5"
@@ -3246,11 +3182,14 @@ export default function AgentSetup({
           {renderStepContent()}
 
           {/* Card footer */}
-          <div className={"mt-8 flex items-center gap-3 border-t border-zinc-100 pt-5 " + (!setupMode && step !== "icp" ? "justify-between" : "justify-end")}>
-            {!setupMode && step !== "icp" ? (
+          <div className={"mt-8 flex items-center gap-3 border-t border-zinc-100 pt-5 " + (!setupMode && stepIndex > 0 ? "justify-between" : "justify-end")}>
+            {!setupMode && stepIndex > 0 ? (
               <button
                 type="button"
-                onClick={() => setStep(previousStep(step))}
+                onClick={() => {
+                  cancelEditStep();
+                  setStep(previousStep(step));
+                }}
                 disabled={discovering}
                 style={{ fontFamily: "var(--font-varta)" }}
                 className="m3-btn m3-btn-outlined h-8 disabled:cursor-not-allowed disabled:opacity-60"

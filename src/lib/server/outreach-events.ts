@@ -7,7 +7,7 @@ import { getDb } from "./firebase";
 import { resolveLeadCountry, resolveLeadTimeZone } from "./lead-time-zone";
 import { containsPricingDetails, isHotReply, isMeetingBooked, normalizeOwnerRequest } from "./reply-automation-policy";
 import { zonedParts } from "./send-schedule";
-import type { Agent, Campaign, CampaignEnrollment, ConversationMessage, Lead, ProductProfile, ReplyIntent } from "./types";
+import type { Agent, Campaign, CampaignEnrollment, ConversationMessage, Lead, MessageStyles, ProductProfile, ReplyIntent } from "./types";
 
 export const OUTREACH_COLLECTION = "outreachEvents";
 
@@ -28,9 +28,15 @@ export function outreachSenderKey(workspaceId: string, id: string) {
   return key(workspaceId, "sender", id);
 }
 
+export function outreachCampaignKey(workspaceId: string, id: string) {
+  return key(workspaceId, "campaign", id);
+}
+
 export function outreachCampaignKeys(workspaceId: string, campaign: Campaign) {
   return {
-    revisionKey: key(workspaceId, campaign.id, campaign.draftRevision || campaign.updatedAt),
+    // Only a change of the copy sets draftRevision. updatedAt also moves when an
+    // agent is renamed or gets another sender, which threw the evidence away.
+    revisionKey: key(workspaceId, campaign.id, campaign.draftRevision || ""),
     toneKey: campaign.messageTone ? key(workspaceId, "tone", campaign.messageTone) : null,
     goal: campaign.campaignGoal ?? null,
     window: campaign.sendWindow ?? "always",
@@ -48,6 +54,7 @@ export type MessageContext = {
   attachments?: number;
   runNow?: boolean;
   reusedDraft?: boolean;
+  styles?: MessageStyles;
   providerCreatedAt?: string;
   ambiguousCampaign?: boolean;
 };
@@ -175,7 +182,7 @@ export function buildOutreachEvent(input: OutreachInput) {
   const event = {
     version: 1, kind, at, workspaceId, leadKey, enrollmentKey,
     historical: Boolean(input.historical),
-    campaignKey: campaignId && !input.ambiguousCampaign ? key(workspaceId, "campaign", campaignId) : null,
+    campaignKey: campaignId && !input.ambiguousCampaign ? outreachCampaignKey(workspaceId, campaignId) : null,
     senderKey: sender ? outreachSenderKey(workspaceId, sender) : null,
     messageKey: input.messageId ? messageKey(input.messageId) : null,
     ...(lead && lead.id === leadId && lead.workspaceId === workspaceId ? leadFeatures(lead, at) : {}),
@@ -213,6 +220,7 @@ export function buildOutreachEvent(input: OutreachInput) {
       attachments: input.attachments ?? null,
       variant: input.variant ?? null,
       reusedDraft: input.reusedDraft ?? null,
+      styles: input.styles ?? null,
       templateKey: template && input.source === "sequence_template" ? key(workspaceId, "template", template) : null,
       ambiguousCampaign: Boolean(input.ambiguousCampaign),
       syncLagSec: input.providerCreatedAt ? secondsSince(recordedAt, at) : null,

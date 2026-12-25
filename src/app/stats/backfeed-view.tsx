@@ -11,40 +11,97 @@ function ratio(n: number, total: number) {
 }
 
 const LEARNER_MODE: Record<BackfeedLearnerRow["mode"], string> = {
-  acting: "Trading slots",
+  acting: "Moving invites",
   watching: "Watching",
   paused: "Stopped itself",
   off: "Off",
 };
+const LEARNER_IDLE: Record<NonNullable<BackfeedLearnerRow["idle"]>, string> = {
+  no_plan: "Not running: no active plan",
+  outreach_paused: "Not running: outreach paused",
+  first_run: "Waiting for its first run",
+};
 const LEARNER_REASON: Record<string, string> = {
   switched_off: "Switched off",
-  not_enough_history: "Not enough answered invites yet",
-  scores_not_proven: "Scores no better than a coin flip here",
-  proven: "Scores beat a coin flip here",
-  worse_accepted: "The half it ranked accepted less",
-  worse_interested: "The half it ranked got fewer interested replies",
-  worse_negative: "The half it ranked got more negative replies",
+  nothing_to_move: "No waiting lead is clearly better than the next ones",
+  ranking: "Better leads go first",
+  worse_accepted: "The leads it ranked accepted less",
+  worse_interested: "The leads it ranked gave fewer interested replies",
+  worse_negative: "The leads it ranked gave more negative replies",
+};
+const LEAD_KIND: Record<string, string> = {
+  comment: "Commented",
+  topic: "Commented on a product topic",
+  post: "Posted",
+  poster: "Searched, posts too",
+  reaction: "Reacted",
+  news: "In the news",
+  search: "Searched",
+  csv: "CSV import",
+  linkedin_import: "LinkedIn import",
 };
 
-function learnerReason(row: BackfeedLearnerRow) {
-  if (row.lastError) return `Last run failed: ${row.lastError}`;
-  // It trades from the 14th day in a row that the scores beat a coin flip.
-  if (row.reason === "proving") return `Scores beat a coin flip ${row.provenDays} of 14 days running`;
-  return LEARNER_REASON[row.reason] ?? "N/A";
+// What each kind of lead did so far, the best chance of a conversation first.
+function kindSummary({ kinds }: BackfeedLearnerRow) {
+  if (!kinds.length) return "N/A";
+  return kinds.map(({ kind, country, invites, accepted, talked, chance }) => (
+    <div key={`${kind}/${country}`}>
+      {LEAD_KIND[kind] ?? kind}{country && ` in ${country}`}: {formatPercent(chance)} chance, {formatNumber(invites)} invites, {formatNumber(accepted)} accepted, {formatNumber(talked)} talked
+    </div>
+  ));
 }
 
-function half(counts: BackfeedLearnerRow["treated"]) {
+function side(counts: BackfeedLearnerRow["treated"]) {
   if (!counts?.invites) return "N/A";
   return `${ratio(counts.accepted, counts.invites)} of ${formatNumber(counts.invites)}, ${formatNumber(counts.interested)} interested, ${formatNumber(counts.negative)} negative`;
 }
 
+type Trial = NonNullable<BackfeedData["messageTrials"]>[number];
+
+function styleLabel({ message, style }: Pick<Trial, "message" | "style">) {
+  if (style === "short") return "Shorter";
+  return message === 1 ? "Asks how they do it today" : message === 2 ? "No question" : "Ends with a question";
+}
+
+// How each workspace's next AI messages are split between the usual brief and
+// the new styles, and the follow-up hours it moved to.
 function messageSummary(row: BackfeedLearnerRow) {
-  if (row.mode === "off" || row.mode === "paused") return LEARNER_MODE[row.mode];
-  if (row.lastError) return "Last run failed";
-  if (row.messageError) return row.messageError;
-  const counts = row.messagePreferences;
-  if (!counts || !(counts.copy || counts.timing || counts.stopped)) return "Watching";
-  return `${counts.copy} for copy, ${counts.timing} for timing, ${counts.stopped} stopped`;
+  if (row.mode === "off") return LEARNER_MODE.off;
+  const lines = [
+    ...(row.messageError ? [`Last scan failed: ${row.messageError}`] : []),
+    ...row.messageTrials.map((trial) => `Message ${trial.message}: ${styleLabel(trial).toLowerCase()} in ${formatPercent(trial.chance)}`),
+    ...row.messageHours.map(({ window, hour }) => `Follow-ups at ${hour}:00 (${window})`),
+  ];
+  return lines.length ? lines.map((line) => <div key={line}>{line}</div>) : "No tried styles yet";
+}
+
+function MessageTrialCard({ trials }: { trials: Trial[] }) {
+  if (!trials.length) return null;
+  const side = (counts: Trial["usual"]) =>
+    `${formatNumber(counts.sent)} sent, ${ratio(counts.answered, counts.sent)} answered, ${ratio(counts.refused, counts.sent)} refused`;
+  return (
+    <section className="stats-card stats-full">
+      <div className="stats-card-head">
+        <h2>Message styles</h2>
+        <span>All workspaces together. Each one still decides from its own results.</span>
+      </div>
+      <div className="stats-backfeed-table">
+        <table className="stats-table">
+          <thead>
+            <tr><th>Message</th><th>New style</th><th>Workspaces</th><th>Usual</th><th>New style</th><th>Chance the new style is better</th></tr>
+          </thead>
+          <tbody>
+            {trials.map((trial) => (
+              <tr key={`${trial.message}/${trial.style}`}>
+                <td>{trial.message}</td><td>{styleLabel(trial)}</td><td>{formatNumber(trial.workspaces)}</td>
+                <td>{side(trial.usual)}</td><td>{side(trial.changed)}</td><td>{formatPercent(trial.chance)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
 }
 
 // Latest daily run for each workspace, independent of the selected period.
@@ -54,15 +111,15 @@ function BackfeedLearnerCard({ rows }: { rows: BackfeedLearnerRow[] }) {
     <section className="stats-card stats-full">
       <div className="stats-card-head">
         <h2>Backfeed</h2>
-        <span>Latest daily run per workspace. Back-test: 50% is a coin flip.</span>
+        <span>Latest daily run per workspace. Chance is how likely the next invite becomes a conversation.</span>
       </div>
       <div className="stats-backfeed-table stats-backfeed-learner">
         <table className="stats-table">
           <thead>
             <tr>
-              <th>Workspace</th><th>Message preferences</th><th>Invite order</th><th>Why</th><th>Learned from</th><th>Back-test</th><th>Waiting</th>
-              <th>Moved (last run / total)</th><th>Ranked half accepted</th><th>Other half accepted</th>
-              <th>Chance ranked half accepts more</th><th>Last run</th>
+              <th>Workspace</th><th>Message styles</th><th>Invite order</th><th>Why</th><th>Learned from</th><th>Kinds of leads</th><th>Waiting</th>
+              <th>Moved (last run / total)</th><th>Ranked leads accepted</th><th>Other leads accepted</th>
+              <th>Chance ranked leads accept more</th><th>Last run</th>
             </tr>
           </thead>
           <tbody>
@@ -70,17 +127,14 @@ function BackfeedLearnerCard({ rows }: { rows: BackfeedLearnerRow[] }) {
               <tr key={r.id}>
                 <td>{r.workspace}{r.sub && <span className="stats-row-sub">{r.sub}</span>}</td>
                 <td>{messageSummary(r)}</td>
-                <td>{LEARNER_MODE[r.mode]}</td>
-                <td>{learnerReason(r)}</td>
+                <td>{r.idle && r.mode !== "off" && r.mode !== "paused" ? LEARNER_IDLE[r.idle] : LEARNER_MODE[r.mode]}</td>
+                <td>{r.lastError ? `Last run failed: ${r.lastError}` : LEARNER_REASON[r.reason] ?? "N/A"}</td>
                 <td>{r.counted ? `${formatNumber(r.counted)} invites, ${formatPercent(r.accepted / r.counted)} accepted` : "N/A"}</td>
-                <td>
-                  {r.auc == null ? "N/A" : formatPercent(r.auc)}
-                  {r.aucLow != null && r.aucHigh != null && ` (${formatPercent(r.aucLow)} to ${formatPercent(r.aucHigh)})`}
-                </td>
+                <td>{kindSummary(r)}</td>
                 <td>{formatNumber(r.waiting)}</td>
                 <td>{formatNumber(r.movedLastRun)} / {formatNumber(r.movedTotal)}</td>
-                <td>{half(r.treated)}</td>
-                <td>{half(r.control)}</td>
+                <td>{side(r.treated)}</td>
+                <td>{side(r.control)}</td>
                 <td>{r.sure == null ? "Too early" : formatPercent(r.sure)}</td>
                 <td>{r.lastRunAt ? r.lastRunAt.slice(0, 10) : "N/A"}</td>
               </tr>
@@ -97,7 +151,12 @@ export function BackfeedView({ data, loading, error }: { data?: BackfeedData; lo
   if (error) return <div className="stats-empty stats-error">{error}</div>;
   if (!data) return <div className="stats-empty"><Spinner /> Loading outreach</div>;
   const { activity, stages, breakdowns } = data;
-  const learner = <BackfeedLearnerCard rows={data.learner ?? []} />;
+  const learner = (
+    <>
+      <BackfeedLearnerCard rows={data.learner ?? []} />
+      <MessageTrialCard trials={data.messageTrials ?? []} />
+    </>
+  );
   const warning = data.collectionLimited && (
     <div className="stats-error" role="status">Backfeed hit its monthly event limit. Some activity may be missing.</div>
   );
