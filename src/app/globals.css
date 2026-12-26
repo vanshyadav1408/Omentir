@@ -8333,8 +8333,9 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   --banner-height: 36px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 22px;
+  padding-inline: 22px;
   height: var(--banner-height);
   background: #101933;
   box-shadow: inset 0 -1px rgb(255 219 142 / 0.2);
@@ -8369,8 +8370,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   align-items: center;
   gap: 15px;
   height: 18px;
-  padding-left: 22px;
-  border-left: 1px solid rgb(255 255 255 / 0.22);
+  margin-inline: auto;
+}
+
+.cal-banner-details > span:first-child {
+  padding-right: 15px;
+  border-right: 1px solid rgb(255 255 255 / 0.22);
 }
 
 .cal-offer-banner .cal-offer-timer {
