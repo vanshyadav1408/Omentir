@@ -1,5 +1,5 @@
 /** The hills span the screen. The two woods keep their proportions, even on
- *  narrow screens. SiteSnow supplies the moving flakes above this scene. */
+ *  narrow screens. */
 export default function HomeWinterSky() {
   return (
     <div className="nx-sky" data-nx-p="" aria-hidden="true">

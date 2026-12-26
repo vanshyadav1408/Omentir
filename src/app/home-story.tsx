@@ -2,7 +2,6 @@ import type { CSSProperties } from "react";
 import HeroCta from "./hero-cta";
 import HomeReelLine from "./home-reel-line";
 import { SlideStops } from "./home-scroll-acts";
-import HomeScrollStops from "./home-scroll-stops";
 import HomeWinterSky from "./home-winter-sky";
 import { LogoGlyph } from "./logo-mark";
 import type { SiteLocale, Translate } from "./site-locale";
@@ -30,12 +29,6 @@ const WHY: Record<SiteLocale, string[]> = {
 };
 
 const NOTES = ["leads found", "invites sent", "follow-ups sent", "call booked"];
-
-/** A scroll stop where the act is `p` of the way through: HomeScrollStops
- *  settles the page on the next stop after each scroll gesture. */
-function Stop({ p }: { p: number }) {
-  return <i className="nx-stop" style={{ top: `calc((100% - 100svh) * ${p})` }} aria-hidden="true" />;
-}
 
 /** A stock photo from public/home-mock as an avatar circle's background. */
 const face = (file: string): CSSProperties => ({ backgroundImage: `url(/home-mock/${file}.jpg)` });
@@ -213,7 +206,6 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
   const why = WHY[locale];
   return (
     <>
-      <HomeScrollStops />
       <section
         id="nx-hero"
         data-nx-act=""
@@ -221,8 +213,6 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
         data-step="0"
         className="nx-act nx-hero"
       >
-        {/* The second line is fully in from 0.43. */}
-        <Stop p={0.6} />
         <SlideStops count={2} />
         <div className="nx-pin">
           <HomeWinterSky />
@@ -253,10 +243,6 @@ export default function HomeStory({ locale = "en" }: { locale?: SiteLocale }) {
         data-step="0"
         className="nx-act nx-problems"
       >
-        {/* Each scene is centered on screen halfway through its step. */}
-        {PROBLEMS.map(([lead], i) => (
-          <Stop key={lead} p={(i + 0.5) / PROBLEMS.length} />
-        ))}
         <SlideStops count={PROBLEMS.length} />
         <div className="nx-pin">
           <div className="nx-stage">

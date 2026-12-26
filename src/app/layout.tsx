@@ -42,7 +42,7 @@ const displayFont = localFont({
 });
 
 /* Onboarding face: Figtree, a free stand-in for the reference onboarding's
-   Proxima Nova. Not preloaded; only /onboarding uses it. */
+   Proxima Nova. Not preloaded; /onboarding and the offer banner use it. */
 const onboardFont = localFont({
   src: "./fonts/figtree-latin.woff2",
   variable: "--font-onboard",

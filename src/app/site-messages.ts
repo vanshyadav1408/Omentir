@@ -49,6 +49,7 @@ export const ZH: Readonly<Record<string, string>> = {
   Menu: "菜单",
   "Open menu": "打开菜单",
   "Close menu": "关闭菜单",
+  Close: "关闭",
 
   // Feature menu
   "Steal Customers": "抢竞品客户",
@@ -201,7 +202,7 @@ export const ZH: Readonly<Record<string, string>> = {
   "New Year offer": "新年特惠",
   "1 month free": "送 1 个月",
   Ends: "倒计时",
-  "1 month free on Pro": "专业版送 1 个月",
+  "New Year Offer: Get 1 Month of Omentir for Free": "新年特惠：免费使用 Omentir 1 个月",
   // The offer timer's units: days, hours, minutes, seconds.
   d: "天",
   h: "时",

@@ -19,23 +19,20 @@ test("the offer links to Pro above the navigation so visitors can still use the 
   const html = renderToStaticMarkup(createElement(MarketingHeader));
   const [banner, navigation] = html.split("<header");
   expect(banner).toContain('href="/pricing#pro"');
-  expect(banner).toContain("Get Started");
+  expect(banner).toContain("Get started");
   expect(banner).not.toContain("Get Pro");
-  expect(banner).toContain("New Year offer");
-  expect(banner).toContain("1 month free on Pro");
-  expect(banner).toContain("2 months for $49");
-  expect(banner).not.toContain("Ends 6 January");
+  expect(banner).toContain("New Year Offer: Get 1 Month of Omentir for Free");
   expect(banner).not.toContain("/checkout");
-  expect(navigation).not.toContain("1 month free on Pro");
+  expect(navigation).not.toContain("New Year Offer: Get 1 Month of Omentir for Free");
   expect(navigation).toContain('href="/pricing"');
 });
 
 test("the header never advertises a price unavailable to past customers, subscribers or visitors after expiry", () => {
   setSystemTime(new Date("2027-01-01T00:00:00Z"));
   for (viewer of [{ regular: true }, { regular: false, plan: "solo" }] as const) {
-    expect(renderToStaticMarkup(createElement(MarketingHeader))).not.toContain("New Year offer");
+    expect(renderToStaticMarkup(createElement(MarketingHeader))).not.toContain("New Year Offer: Get 1 Month of Omentir for Free");
   }
   viewer = { regular: false };
   setSystemTime(new Date(PRO_OFFER_ENDS_AT));
-  expect(renderToStaticMarkup(createElement(MarketingHeader))).not.toContain("New Year offer");
+  expect(renderToStaticMarkup(createElement(MarketingHeader))).not.toContain("New Year Offer: Get 1 Month of Omentir for Free");
 });

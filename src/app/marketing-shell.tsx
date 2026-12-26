@@ -7,7 +7,6 @@ import HeaderAuth from "./header-auth";
 import LanguageSwitch from "./language-switch";
 import LogoMark from "./logo-mark";
 import MarketingHeaderFrame from "./marketing-header-frame";
-import SiteSnow from "./site-snow";
 import MarketingFooter from "./marketing-footer";
 import { MarketingMobileMenuButton } from "./marketing-mobile-nav";
 import { pricingPlans } from "./pricing-plans";
@@ -30,10 +29,9 @@ export function MarketingHeader({
   const intro = pricingPlans.find((plan) => plan.name === "Pro")?.intro;
   return (
     <>
-      <SiteSnow />
       <div className="cal-site cal-header">
         <MarketingHeaderFrame transparentAtTop={transparentAtTop}>
-          {intro && isProOfferLive() ? <ProOfferBanner price={intro.price} /> : null}
+          {intro && isProOfferLive() ? <ProOfferBanner /> : null}
           {/* Width + gutters from .omentir-primary-width.
               Desktop: logo | nav centered in full header | actions */}
           <header className="omentir-primary-width relative flex h-[52px] min-w-0 items-center gap-2 md:gap-4">

@@ -21,8 +21,8 @@ export function useProOfferLive(offerLiveAtBuild?: boolean) {
   );
 }
 
-// The banner and the card can mount at different times. Publish one reading
-// per second so they never show different amounts of time left.
+// Countdowns can mount at different times. Publish one reading per second
+// so two of them never show different amounts of time left.
 const listeners = new Set<() => void>();
 let nowSeconds: number | null = null;
 let clock: ReturnType<typeof setInterval>;
@@ -94,27 +94,63 @@ function Firework({ id }: { id: string }) {
   );
 }
 
+// Closing the banner is remembered in this browser, so it stays closed on
+// every page and visit.
+const CLOSED_KEY = "omentir:offer-banner-closed";
+const closeListeners = new Set<() => void>();
+let closedOnThisPage = false;
+
+function subscribeToClose(onClose: () => void) {
+  closeListeners.add(onClose);
+  return () => {
+    closeListeners.delete(onClose);
+  };
+}
+
+function bannerClosed() {
+  if (closedOnThisPage) return true;
+  try {
+    return localStorage.getItem(CLOSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function closeBanner() {
+  closedOnThisPage = true;
+  try {
+    localStorage.setItem(CLOSED_KEY, "1");
+  } catch {
+    // Storage is blocked: the banner stays closed until the page reloads.
+  }
+  for (const notify of closeListeners) notify();
+}
+
 // MarketingHeader only includes this banner when the offer is live at build time.
-export function ProOfferBanner({ price }: { price: string }) {
+export function ProOfferBanner() {
   const { locale, t } = useSiteLocale();
   const live = useProOfferLive(true);
   const { plan, regular } = usePricingPlan();
-  if (!live || plan || regular) return null;
+  const closed = useSyncExternalStore(subscribeToClose, bannerClosed, () => false);
+  if (!live || plan || regular || closed) return null;
 
   return (
-    <Link href={localePath(locale, "/pricing#pro")} className="cal-offer-banner">
-      <span className="cal-banner-event">
-        <span className="cal-banner-label">{t("New Year offer")}</span>
-        <OfferCountdown />
-      </span>
-      <strong className="cal-banner-copy">{t("1 month free on Pro")}</strong>
-      <span className="cal-banner-details">
-        <span>{t(price)}</span>
+    <div className="cal-offer-banner">
+      <Link href={localePath(locale, "/pricing#pro")}>
+        <strong>{t("New Year Offer: Get 1 Month of Omentir for Free")}</strong>
         <span className="cal-banner-action">
-          {t("Get Started")} <span aria-hidden="true">&rarr;</span>
+          <span>{t("Get started")}</span>
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+            <path d="M6.5 4.5 10 8l-3.5 3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </span>
-      </span>
-    </Link>
+      </Link>
+      <button type="button" aria-label={t("Close")} onClick={closeBanner}>
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      </button>
+    </div>
   );
 }
 

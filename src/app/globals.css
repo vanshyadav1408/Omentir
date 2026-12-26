@@ -8329,129 +8329,89 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   backdrop-filter: none !important;
 }
 
+/* New Year offer strip: one flat bar in the site's gold, one line, one link,
+   and a close button at its right end. It stays on screen while the page
+   scrolls. Figtree at 16, 14 and 12px on a bar 53, 42, 40 and 37px tall. The
+   height sits on the root so the home hero can make room for the bar. */
+:root {
+  --banner-height: 53px;
+}
+
 .cal-offer-banner {
-  --banner-height: 36px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
+  position: relative;
   height: var(--banner-height);
-  background: linear-gradient(90deg, #523284, #293467 24%, #1c2a4b 50%, #293467 76%, #523284);
-  box-shadow: inset 0 -1px rgb(255 255 255 / 0.14);
-  color: #fff;
-  font: 500 15px / 1 var(--font-site-sans);
+  background: #ffdb8e;
+  color: #0b1533;
+  font: 600 16px / 1.3 var(--font-onboard), Arial, sans-serif;
   white-space: nowrap;
 }
 
-.cal-banner-event,
-.cal-banner-details {
+.cal-offer-banner > a {
   display: flex;
   align-items: center;
-  gap: 20px;
+  justify-content: center;
+  gap: 24px;
+  height: 100%;
 }
 
-.cal-banner-event {
-  justify-content: flex-end;
-  gap: 14px;
-}
-
-.cal-banner-label {
-  color: #ffdc90;
-  font-size: 11px;
+.cal-offer-banner strong {
   font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.cal-offer-banner .cal-offer-timer {
-  display: flex;
-  gap: 0.36em;
-  padding-left: 14px;
-  border-left: 1px solid rgb(255 255 255 / 0.33);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.cal-banner-copy {
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
 }
 
 .cal-banner-action {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 16px;
-  height: 26px;
-  border-radius: 9999px;
-  background: #ffdb8e;
-  color: #101933;
-  font-size: 14px;
-  font-weight: 600;
+  gap: 4px;
 }
 
-.cal-offer-banner:hover .cal-banner-action {
-  background: #ffe7b2;
+.cal-offer-banner > a:hover .cal-banner-action > svg {
+  transform: translateX(2px);
 }
 
-.cal-offer-banner:focus-visible {
-  outline: 2px solid #ffdb8e;
+.cal-offer-banner > button {
+  position: absolute;
+  inset-block: 0;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.cal-offer-banner > button:hover {
+  opacity: 1;
+}
+
+.cal-offer-banner > :focus-visible {
+  outline: 2px solid #0b1533;
   outline-offset: -2px;
 }
 
-@media (min-width: 640px) {
-  /* Only the artwork stretches into the space outside the offer. */
-  .cal-banner-event::before,
-  .cal-banner-details::after {
-    content: "";
-    flex: 1;
-    height: var(--banner-height);
-    background:
-      radial-gradient(circle at 35px 12px, #ffdf8e 1.5px, transparent 2px) 0 0 / 157px 36px,
-      radial-gradient(circle at 106px 26px, #fff 1px, transparent 1.5px) 0 0 / 123px 36px,
-      radial-gradient(circle at 5px 8px, #fff 0.7px, transparent 1px) 0 0 / 81px 36px,
-      repeating-radial-gradient(ellipse 100% 340% at -4% -155%, transparent 0 6%, #ebdbff38 6.4% 6.9%, transparent 7.1% 10%) 0 0 / max(145px, 100%) 100%;
-    mask-image: linear-gradient(to right, #000, #0008 72%, transparent);
-  }
-
-  .cal-banner-details::after {
-    transform: scaleX(-1);
-  }
-
-  .cal-banner-copy {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-  }
-
-  .cal-banner-copy::before,
-  .cal-banner-copy::after {
-    content: "";
-    width: 12px;
-    height: 14px;
-    background: #ffd266;
-    clip-path: polygon(50% 0, 63% 35%, 100% 50%, 63% 65%, 50% 100%, 37% 65%, 0 50%, 37% 35%);
-  }
-}
-
-.cal-header [data-at-top="true"] .cal-offer-banner + header {
+.cal-header [data-at-top] .cal-offer-banner + header {
   margin-top: 8px;
 }
 
-[data-at-top="false"] .cal-offer-banner {
-  visibility: hidden;
-  margin-top: calc(-1 * var(--banner-height));
+@media (max-width: 991px) {
+  :root {
+    --banner-height: 42px;
+  }
+
+  .cal-offer-banner {
+    font-size: 14px;
+  }
+
+  .cal-offer-banner > a {
+    gap: 8px;
+  }
+
+  /* The whole line is the link, so only the chevron stays beside it. */
+  .cal-banner-action > span {
+    display: none;
+  }
 }
 
 @media (max-width: 899px) {
-  .cal-banner-action {
-    height: 24px;
-    padding: 0 12px;
-    font-size: 13px;
-  }
-
-  .cal-banner-details > span:first-child,
   .cal-offer-banner + header :is(nav, .cal-header-auth) {
     display: none;
   }
@@ -8461,67 +8421,42 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 }
 
-@media (min-width: 540px) and (max-width: 899px) {
-  .cal-banner-event:has(.cal-offer-timer) .cal-banner-label {
-    display: none;
-  }
-
-  .cal-offer-banner .cal-offer-timer {
-    padding: 0;
-    border: none;
-  }
-}
-
 @media (max-width: 767px) {
+  :root {
+    --banner-height: 40px;
+  }
+
   .cal-offer-banner {
-    --banner-height: 34px;
-    gap: clamp(6px, 3vw - 3px, 15px);
-  }
-
-  .cal-banner-copy {
-    font-size: clamp(13px, 3.6vw, 16px);
-  }
-
-  .cal-offer-banner .cal-offer-timer {
-    font-size: 12px;
-  }
-
-  .cal-banner-label {
-    letter-spacing: normal;
-    text-transform: none;
-    font-weight: 600;
-  }
-
-  .cal-banner-action {
-    padding: 0 9px;
     font-size: 12px;
   }
 }
 
-@media (max-width: 539px) {
-  .cal-offer-banner .cal-offer-timer {
-    display: none;
+@media (max-width: 479px) {
+  :root {
+    --banner-height: 37px;
+  }
+
+  /* The line centers in the room left of the close button. */
+  .cal-offer-banner > a {
+    padding-right: 36px;
+  }
+
+  .cal-offer-banner > button {
+    right: 0;
+    width: 40px;
   }
 }
 
-@media (max-width: 389px) {
+@media (max-width: 359px) {
   .cal-banner-action {
-    font-size: 11px;
-    padding: 0 8px;
-  }
-
-  .cal-banner-action > span {
     display: none;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .cal-offer-banner {
-    transition: margin-top 180ms ease, visibility 180ms;
-  }
-
-  .cal-offer-banner + header {
-    transition: margin-top 180ms ease;
+  .cal-banner-action > svg,
+  .cal-offer-banner > button {
+    transition: transform 150ms ease, opacity 150ms ease;
   }
 }
 
@@ -12332,24 +12267,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     58vw 69svh, 65vw 83svh, 74vw 64svh 1px, 82vw 56svh;
 }
 
-.nx-sky::before,
-.nx-sky::after {
-  content: "";
-  position: absolute;
-  top: 20%;
-  left: 10%;
-  width: clamp(14px, 2vw, 30px);
-  aspect-ratio: 1;
-  background: #ffda78;
-  clip-path: polygon(50% 0, 57% 38%, 62% 43%, 100% 50%, 62% 57%, 57% 62%, 50% 100%, 43% 62%, 38% 57%, 0 50%, 38% 43%, 43% 38%);
-}
-
-.nx-sky::after {
-  top: 26%;
-  left: 90%;
-  scale: .72;
-}
-
 .nx-hills,
 .nx-grove {
   position: absolute;
@@ -12511,16 +12428,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
    scenes rides up with scroll and a hand-drawn line runs through it. */
 .nx-problems {
   height: 520svh;
-}
-
-/* Scroll stops: invisible marks HomeScrollStops settles on, one per
-   gesture, so a quick flick cannot fly past the opening slides. */
-.nx-stop {
-  position: absolute;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
 }
 
 .nx-problems .nx-pin,
@@ -15457,8 +15364,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     backdrop-filter: blur(8px);
   }
 
-  .nx-home .cal-header :is(nav, .cal-header-auth),
-  .nx-stop {
+  .nx-home .cal-header :is(nav, .cal-header-auth) {
     display: none;
   }
 
@@ -15491,7 +15397,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
   @media (max-height: 559px), (prefers-reduced-motion: reduce) {
     .nx-home:has(.cal-offer-banner) .nx-hero .nx-pin {
-      padding-top: 114px;
+      padding-top: calc(var(--banner-height) + 80px);
     }
   }
 
@@ -15499,9 +15405,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
     transform: none;
     will-change: auto;
   }
-
-  .nx-sky::before { top: 16%; }
-  .nx-sky::after { top: 20%; }
 
   .nx-title {
     position: relative;
@@ -15781,20 +15684,11 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 }
 
-/* The scroll targets move behind a stationary stage. Native snapping lets
-   a swipe advance one slide without cancelling touch events or momentum.
-   The last, oversized target leaves the rest of the page free to scroll. */
+/* One screen-tall frame per slide scrolls behind a stationary stage, and
+   the frame in view picks the slide (HomeScrollActs). The page scrolls
+   freely: nothing snaps or holds it on a slide. */
 @media (min-height: 560px) and (prefers-reduced-motion: no-preference) {
-  :root:has(.nx-home[data-slides]) {
-    scroll-snap-type: y mandatory;
-  }
-
   .nx-home[data-slides] {
-    & :is(.nx-frames > i, .nx-why-act, .nx-brand, .nx-slide, .nx-rest) {
-      scroll-snap-align: start;
-      scroll-snap-stop: always;
-    }
-
     & .nx-rest {
       display: block;
       padding-top: 36px;
@@ -15994,259 +15888,5 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 @keyframes nx-approach {
   to {
     transform: scale(1.09);
-  }
-}
-
-/* Seasonal snowfall on every marketing page (site-snow.tsx). Remove after the holidays. */
-.nx-snow {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-/* One depth of snow, one tile (100vmax) wide. The wind slides it a full tile
-   to the right every 80 seconds: slowly while calm, fast in a strong gust 10
-   seconds in and a light one at 48. Every flake is painted twice, a tile
-   apart, so the loop has no seam and the wind never blows the snow back. */
-.nx-snow-wind {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 100vmax;
-  animation: nx-snow-wind 80s linear infinite;
-}
-
-/* The flake's box falls. The two paintings of it sway and rock inside. */
-.nx-snow-wind i {
-  position: absolute;
-  top: 0;
-  width: var(--s);
-  height: calc(var(--s) * var(--a, 0.74));
-  animation: nx-snow-fall var(--t) linear var(--d) infinite;
-}
-
-.nx-snow-wind i::before,
-.nx-snow-wind i::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--br, 64% 36% 71% 29% / 38% 66% 34% 62%);
-  background: var(--bg, #fff);
-  box-shadow: var(--glow, 0 0 calc(var(--s) * 0.5) rgba(255, 255, 255, 0.5));
-  animation: nx-snow-flutter var(--f, 6.7s) ease-in-out var(--d) infinite;
-}
-
-.nx-snow-wind i::after {
-  left: -100vmax;
-  right: 100vmax;
-}
-
-/* Real flakes are uneven clumps, not discs. Each takes one of a few outlines:
-   a lopsided pebble, or a huddle of soft lobes. Mixed moduli keep neighbours
-   different. */
-.nx-snow-wind i:nth-child(3n) {
-  --a: 1.3;
-  --br: 63% 37% 54% 46% / 39% 62% 38% 61%;
-  --tilt: 70deg;
-  --f: 5.3s;
-}
-
-.nx-snow-wind i:nth-child(4n + 2) {
-  --a: 0.9;
-  --br: 0;
-  --glow: none;
-  --bg: radial-gradient(44% 46% at 32% 36%, #fff 0 58%, transparent 100%),
-    radial-gradient(38% 42% at 70% 40%, #fff 0 55%, transparent 100%),
-    radial-gradient(42% 40% at 50% 72%, #fff 0 56%, transparent 100%);
-  --tilt: 125deg;
-  --f: 8.2s;
-}
-
-.nx-snow-wind i:nth-child(5n) {
-  --a: 0.62;
-  --br: 0;
-  --glow: none;
-  --bg: radial-gradient(26% 52% at 20% 58%, #fff 0 56%, transparent 100%),
-    radial-gradient(30% 60% at 44% 40%, #fff 0 52%, transparent 100%),
-    radial-gradient(26% 50% at 66% 62%, #fff 0 56%, transparent 100%),
-    radial-gradient(22% 44% at 84% 38%, #fff 0 54%, transparent 100%);
-  --f: 7.1s;
-}
-
-.nx-snow-wind i:nth-child(7n + 3) {
-  --a: 1.12;
-  --br: 0;
-  --glow: none;
-  --bg: radial-gradient(30% 28% at 46% 22%, #fff 0 56%, transparent 100%),
-    radial-gradient(34% 32% at 26% 50%, #fff 0 54%, transparent 100%),
-    radial-gradient(36% 34% at 66% 46%, #fff 0 56%, transparent 100%),
-    radial-gradient(28% 30% at 40% 78%, #fff 0 54%, transparent 100%),
-    radial-gradient(24% 24% at 74% 76%, #fff 0 56%, transparent 100%);
-  --tilt: 160deg;
-}
-
-/* Snow close to the eye is out of focus. The blur is fixed, never animated. */
-.nx-snow-near i::before,
-.nx-snow-near i::after {
-  filter: blur(calc(var(--s) * 0.14));
-}
-
-@keyframes nx-snow-fall {
-  from {
-    transform: translate3d(0, -6vh, 0);
-  }
-  to {
-    transform: translate3d(0, 106vh, 0);
-  }
-}
-
-/* An uneven side-to-side wobble, tipping over as it swings, like a falling leaf. */
-@keyframes nx-snow-flutter {
-  0%,
-  100% {
-    transform: translateX(calc(var(--sway) * -1)) rotate(calc(var(--tilt, 95deg) * -1)) scaleX(1);
-  }
-  24% {
-    transform: translateX(calc(var(--sway) * 0.55)) rotate(calc(var(--tilt, 95deg) * 0.4)) scaleX(0.78);
-  }
-  49% {
-    transform: translateX(calc(var(--sway) * -0.3)) rotate(calc(var(--tilt, 95deg) * -0.6)) scaleX(1);
-  }
-  73% {
-    transform: translateX(var(--sway)) rotate(var(--tilt, 95deg)) scaleX(0.7);
-  }
-}
-
-/* Distance covered = calm speed x seconds, plus how far each gust has pushed.
-   The gust numbers are seconds of top speed: it builds over 1.5s, holds, then
-   dies away. site-snow.tsx sets the three speeds so the total is one tile. */
-@keyframes nx-snow-wind {
-  0% {
-    transform: translateX(0);
-  }
-  12.5% {
-    transform: translateX(calc(var(--calm) * 10));
-  }
-  13.125% {
-    transform: translateX(calc(var(--calm) * 10.5 + var(--gust) * 0.083));
-  }
-  13.75% {
-    transform: translateX(calc(var(--calm) * 11 + var(--gust) * 0.333));
-  }
-  14.375% {
-    transform: translateX(calc(var(--calm) * 11.5 + var(--gust) * 0.75));
-  }
-  18.125% {
-    transform: translateX(calc(var(--calm) * 14.5 + var(--gust) * 3.75));
-  }
-  19.375% {
-    transform: translateX(calc(var(--calm) * 15.5 + var(--gust) * 4.607));
-  }
-  20.625% {
-    transform: translateX(calc(var(--calm) * 16.5 + var(--gust) * 5.179));
-  }
-  22.5% {
-    transform: translateX(calc(var(--calm) * 18 + var(--gust) * 5.5));
-  }
-  60% {
-    transform: translateX(calc(var(--calm) * 48 + var(--gust) * 5.5));
-  }
-  60.625% {
-    transform: translateX(calc(var(--calm) * 48.5 + var(--gust) * 5.5 + var(--flurry) * 0.083));
-  }
-  61.25% {
-    transform: translateX(calc(var(--calm) * 49 + var(--gust) * 5.5 + var(--flurry) * 0.333));
-  }
-  61.875% {
-    transform: translateX(calc(var(--calm) * 49.5 + var(--gust) * 5.5 + var(--flurry) * 0.75));
-  }
-  63.75% {
-    transform: translateX(calc(var(--calm) * 51 + var(--gust) * 5.5 + var(--flurry) * 2.25));
-  }
-  65% {
-    transform: translateX(calc(var(--calm) * 52 + var(--gust) * 5.5 + var(--flurry) * 3.083));
-  }
-  66.25% {
-    transform: translateX(calc(var(--calm) * 53 + var(--gust) * 5.5 + var(--flurry) * 3.583));
-  }
-  67.5% {
-    transform: translateX(calc(var(--calm) * 54 + var(--gust) * 5.5 + var(--flurry) * 3.75));
-  }
-  100% {
-    transform: translateX(100vmax);
-  }
-}
-
-/* Fine powder blows through with each gust. Unequal tile sizes break up
-   the pattern. The haze peaks at 5% opacity across the whole viewport. */
-.nx-snow::before {
-  content: "";
-  position: absolute;
-  inset: -28vh 0 0 -75vmax;
-  opacity: 0;
-  background:
-    radial-gradient(circle at 18% 41%, #fff 0.5px, transparent 1.6px) 0 0 / 137px 163px,
-    radial-gradient(circle at 72% 14%, #fff 0.6px, transparent 2.2px) 0 0 / 211px 149px,
-    radial-gradient(circle at 43% 81%, #fff 0.4px, transparent 1.8px) 0 0 / 173px 197px,
-    radial-gradient(circle at 86% 62%, #fff 0.5px, transparent 2.5px) 0 0 / 239px 227px,
-    rgba(242, 248, 255, 0.25);
-  animation: nx-snow-powder 80s linear infinite;
-}
-
-@keyframes nx-snow-powder {
-  12.5%,
-  60% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0);
-  }
-  15%,
-  18% {
-    opacity: 0.2;
-  }
-  22.5% {
-    opacity: 0;
-    transform: translate3d(75vmax, 28vh, 0);
-  }
-  62%,
-  64% {
-    opacity: 0.1;
-  }
-  67.5% {
-    opacity: 0;
-    transform: translate3d(35vmax, 20vh, 0);
-  }
-}
-
-/* Keep the snow light on smaller screens. */
-@media (max-width: 640px) {
-  .nx-snow-far i:nth-child(n + 35),
-  .nx-snow-mid i:nth-child(n + 15),
-  .nx-snow-near i:nth-child(n + 6) {
-    display: none;
-  }
-}
-
-/* Keep all three depths and the wind. Only the closest flakes need their
-   own flutter, and the oversized powder layer can stay off mobile GPUs. */
-@media (max-width: 820px), (max-width: 1099px) and (pointer: coarse) {
-  .nx-home .nx-snow::before,
-  .nx-home .nx-snow-far i:nth-child(n + 25),
-  .nx-home .nx-snow-mid i:nth-child(n + 13),
-  .nx-home .nx-snow-near i:nth-child(n + 5) {
-    display: none;
-  }
-
-  .nx-home :is(.nx-snow-far, .nx-snow-mid) i::before,
-  .nx-home :is(.nx-snow-far, .nx-snow-mid) i::after {
-    animation: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nx-snow {
-    display: none;
   }
 }
