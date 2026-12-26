@@ -8,8 +8,7 @@ type ViewerPlan = {
   regular: boolean;
 };
 
-// Share the header and cards' simultaneous read without caching a subscriber's
-// status across navigations or accounts.
+// Share only in-flight reads for the same account.
 const pending = new Map<string, Promise<ViewerPlan>>();
 
 function fetchPlan(userId: string) {
@@ -30,9 +29,9 @@ function fetchPlan(userId: string) {
   return request;
 }
 
-export function usePricingPlan(enabled = true): ViewerPlan {
+export function usePricingPlan(): ViewerPlan {
   const { user } = useUser();
-  const userId = enabled ? user?.id : undefined;
+  const userId = user?.id;
   const [viewer, setViewer] = useState<{ userId: string; result: ViewerPlan }>();
 
   useEffect(() => {

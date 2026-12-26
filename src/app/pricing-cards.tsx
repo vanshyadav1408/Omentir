@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { pricingPlans as plans, type PricingPlan } from "@/app/pricing-plans";
 import { localePath } from "@/app/site-locale";
 import { useSiteLocale } from "@/app/site-locale-context";
-import { OfferCountdown, useProOfferLive } from "./pro-offer";
+import { OfferScene, useProOfferLive } from "./pro-offer";
 
 function CheckIcon() {
   return (
@@ -121,6 +121,7 @@ function PricingCard({
 
   return (
     <article id={planKey === "solo" ? "pro" : undefined} className={`cal-price${intro ? " cal-offer-card" : ""}${site ? "" : " cal-price-app"}`}>
+      {intro ? <OfferScene headline={t(intro.label)} ends={t(intro.ends)} /> : null}
       <div className="cal-price-top">
         <div className="cal-price-heading">
           <h2>{t(plan.name)}</h2>
@@ -138,13 +139,6 @@ function PricingCard({
           </p>
           {note ? <p className="cal-price-note">{note}</p> : null}
         </div>
-        {intro ? (
-          <div className="cal-price-offer">
-            <span className="cal-offer-saving">{t("1 month free")}</span>
-            <span className="cal-offer-ends">{t(intro.ends)}</span>
-            <OfferCountdown />
-          </div>
-        ) : null}
         {site ? button : null}
       </div>
       <div className="cal-price-body">
