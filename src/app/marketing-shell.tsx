@@ -6,6 +6,8 @@ import HeaderAuth from "./header-auth";
 import LanguageSwitch from "./language-switch";
 import LogoMark from "./logo-mark";
 import MarketingHeaderFrame from "./marketing-header-frame";
+import ProOfferHeader from "./pro-offer-header";
+import { isProOfferLive } from "@/lib/whop-plan-selection";
 import SiteSnow from "./site-snow";
 import MarketingFooter from "./marketing-footer";
 import { MarketingMobileMenuButton } from "./marketing-mobile-nav";
@@ -68,6 +70,7 @@ export function MarketingHeader({
               {/* Mobile: hamburger on the right → full-screen menu (icon becomes close) */}
               <MarketingMobileMenuButton />
             </div>
+            {isProOfferLive() ? <ProOfferHeader /> : null}
           </header>
         </MarketingHeaderFrame>
       </div>

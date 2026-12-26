@@ -8,6 +8,9 @@ mock.module("next/link", () => ({
   default: (props: Record<string, unknown>) => createElement("a", { ...props, "data-next-link": "" }),
 }));
 const { default: PricingCards } = await import("./pricing-cards");
+let viewer: { regular: boolean; plan?: "solo" | "lifetime" | "enterprise" } = { regular: false };
+mock.module("./use-pricing-plan", () => ({ usePricingPlan: () => viewer }));
+const { default: ProOfferHeader } = await import("./pro-offer-header");
 
 const GUARANTEE = "3 bookings a week";
 
@@ -72,14 +75,27 @@ describe("upgrade page plan cards", () => {
     }
   });
 
-  test("the shared banner names Pro so the free month cannot be mistaken for an Enterprise offer", () => {
+  test("the marketing header leads to the offer inside Pro without starting checkout", () => {
+    viewer = { regular: false };
+    const header = renderToStaticMarkup(createElement(ProOfferHeader));
+    expect(header).toContain("1 month free on Pro");
+    expect(header).toContain("Ends 6 January");
+    expect(header).toContain('href="/pricing#pro"');
+    expect(header).not.toContain("/checkout");
     for (const site of [true, false]) {
-      const offer = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
-      const banner = offer.split("<article")[0];
-      expect(banner).toContain("New Year offer");
-      expect(banner).toContain("1 month free on Pro");
-      expect(banner).toContain("Ends 6 January");
-      expect(offer.match(/1 month free on Pro/g)).toHaveLength(1);
+      const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
+      const [pro, enterprise] = html.split("<article").slice(1);
+      expect(pro).toContain('id="pro"');
+      expect(pro).toContain("1 month free");
+      expect(pro).toContain("Ends 6 January");
+      expect(enterprise).not.toContain("1 month free");
+    }
+  });
+
+  test("the header never sells a new-customer discount to a current or past customer", () => {
+    for (const customer of [{ regular: true }, { regular: false, plan: "solo" }, { regular: false, plan: "lifetime" }, { regular: false, plan: "enterprise" }] as const) {
+      viewer = customer;
+      expect(renderToStaticMarkup(createElement(ProOfferHeader))).toBe("");
     }
   });
 
