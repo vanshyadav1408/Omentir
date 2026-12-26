@@ -66,9 +66,12 @@ describe("chooseCheckoutOffer", () => {
     expect(chooseCheckoutOffer({ ...newBuyer, subscribed: true, promoLink: true })).toBe("already-subscribed");
   });
 
-  test("a missing plan id stops the link, which promised two months, but never a regular sale", () => {
-    expect(chooseCheckoutOffer({ ...newBuyer, promoConfigured: false, promoLink: true })).toBe("promo-unavailable");
-    expect(chooseCheckoutOffer({ ...newBuyer, promoConfigured: false })).toBe("regular");
+  test("a missing offer plan cannot turn the advertised two months into a one-month checkout", () => {
+    const missing = { ...newBuyer, promoConfigured: false };
+    expect(chooseCheckoutOffer(missing)).toBe("promo-unavailable");
+    expect(chooseCheckoutOffer({ ...missing, promoLink: true })).toBe("promo-unavailable");
+    expect(chooseCheckoutOffer({ ...missing, paidBefore: true })).toBe("regular");
+    expect(chooseCheckoutOffer({ ...missing, defaultLive: false })).toBe("regular");
   });
 
   test("after its end date a new customer pays the regular price, and the link keeps working until its own end date", () => {

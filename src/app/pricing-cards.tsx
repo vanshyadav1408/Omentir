@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { pricingPlans as plans, type PricingPlan } from "@/app/pricing-plans";
 import { localePath } from "@/app/site-locale";
 import { useSiteLocale } from "@/app/site-locale-context";
-import { OfferScene, useProOfferLive } from "./pro-offer";
+import { useProOfferLive } from "./pro-offer";
 
 function CheckIcon() {
   return (
@@ -107,9 +107,10 @@ function PricingCard({
         : null;
 
   // The signed-in upgrade page keeps its Material buttons below the features.
+  const primary = offer || plan.featured;
   const buttonClass = site
-    ? `cal-price-cta${current ? " is-current" : plan.featured ? " is-primary" : ""}`
-    : `m3-btn h-11 w-full text-sm ${current ? "m3-btn-outlined cursor-default" : plan.featured ? "m3-btn-filled" : "m3-btn-outlined"}`;
+    ? `cal-price-cta${current ? " is-current" : primary ? " is-primary" : ""}`
+    : `m3-btn h-11 w-full text-sm ${current ? "m3-btn-outlined cursor-default" : primary ? "m3-btn-filled" : "m3-btn-outlined"}`;
   const button = current ? (
     <span className={buttonClass}>{t("Your current plan")}</span>
   ) : (
@@ -120,8 +121,7 @@ function PricingCard({
   );
 
   return (
-    <article id={planKey === "solo" ? "pro" : undefined} className={`cal-price${intro ? " cal-offer-card" : ""}${site ? "" : " cal-price-app"}`}>
-      {intro ? <OfferScene headline={t(intro.label)} /> : null}
+    <article id={planKey === "solo" ? "pro" : undefined} className={`cal-price${offer ? " cal-offer-card" : ""}${site ? "" : " cal-price-app"}`}>
       <div className="cal-price-top">
         <div className="cal-price-heading">
           <h2>{t(plan.name)}</h2>

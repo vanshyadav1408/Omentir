@@ -11,7 +11,7 @@ export type PricingPlan = {
   price: string;
   // New customers see the whole introductory price first, then the monthly
   // price. The banner and offer end together at local midnight (proOfferEndsHere).
-  intro?: { price: string; label: string };
+  intro?: { price: string };
   cta: string;
   href: string;
   featured: boolean;
@@ -40,10 +40,7 @@ export const pricingPlans: PricingPlan[] = [
   {
     name: "Pro",
     price: "$49/month",
-    intro: {
-      price: "2 months for $49",
-      label: "1 month free",
-    },
+    intro: { price: "2 months for $49" },
     cta: "Get Pro",
     href: "/checkout?plan=solo",
     featured: true,

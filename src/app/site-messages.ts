@@ -199,15 +199,7 @@ export const ZH: Readonly<Record<string, string>> = {
   month: "月",
   "2 months for $49": "前 2 个月共 $49",
   "Then $49/month": "之后每月 $49",
-  "New Year offer": "新年特惠",
-  "1 month free": "送 1 个月",
-  Ends: "倒计时",
   "New Year Offer: Get 1 Month of Omentir for Free": "新年特惠：免费使用 Omentir 1 个月",
-  // The offer timer's units: days, hours, minutes, seconds.
-  d: "天",
-  h: "时",
-  m: "分",
-  s: "秒",
   "Custom pricing": "定制报价",
   "Your current plan": "你当前的方案",
   "Get Pro": "开通 Pro",
@@ -236,8 +228,6 @@ export const ZH: Readonly<Record<string, string>> = {
     "价格以美元计。Pro 每月自动续订，直到你取消。在续订日之前，随时可以到设置（Settings）的 Subscription 里取消，避免下一次扣款。取消不会退还已支付的款项。",
 
   // Pricing page
-  "LinkedIn provider, billing, and infrastructure limits may apply. Users control sending limits from Settings.":
-    "可能受 LinkedIn 服务方、账单和基础设施限制的约束。发送上限由用户在设置（Settings）里调整。",
   "Get started with Omentir": "开始使用 Omentir",
   "See how it works": "看看怎么运作",
   "Which Omentir plan should I start with?": "我该从哪个方案开始？",

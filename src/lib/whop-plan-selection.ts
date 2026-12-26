@@ -114,14 +114,9 @@ export function chooseCheckoutOffer(buyer: {
   if (buyer.promoLink) {
     // A second membership would bill a current subscriber twice.
     if (buyer.subscribed) return "already-subscribed";
-    // The link promised the offer: never sell the regular plan in its place.
-    return buyer.promoConfigured ? "promo" : "promo-unavailable";
+  } else if (!buyer.defaultLive || buyer.subscribed || buyer.paidBefore) {
+    return "regular";
   }
-  // Nobody was promised anything here, so a missing setting must not stop a
-  // regular sale. Past customers pay the regular price, or cancelling and
-  // buying again would renew the offer forever.
-  if (buyer.subscribed || buyer.paidBefore || !buyer.promoConfigured) return "regular";
-  // After the end date the cards show the regular price, so charge it.
-  if (!buyer.defaultLive) return "regular";
-  return "promo";
+  // Both the Pro card and the promo link promise two months for one payment.
+  return buyer.promoConfigured ? "promo" : "promo-unavailable";
 }

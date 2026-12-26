@@ -54,12 +54,12 @@ export async function GET(request: NextRequest) {
     if (offer === "already-subscribed") {
       return NextResponse.redirect(new URL("/overview", appUrl));
     }
-    if (offer === "promo-unavailable") {
+    const planId = offer === "regular" ? await getWhopCheckoutPlanId(plan) : promoPlanId;
+    if (!planId) {
       // The regular checkout would charge $49 for one month instead of two.
       throw new Error("WHOP_CHRISTMAS_PLAN_ID is not configured; cannot start the promotional checkout.");
     }
     const promo = offer === "promo" ? (christmasLink ? "christmas-2026" : "new-year-2027") : undefined;
-    const planId = promo && promoPlanId ? promoPlanId : await getWhopCheckoutPlanId(plan);
     const user = await currentUser();
     const email = user?.primaryEmailAddress?.emailAddress;
     const successUrl = new URL("/subscription-creation-successful", appUrl);
@@ -82,6 +82,23 @@ export async function GET(request: NextRequest) {
 
     if (!checkout.purchase_url) {
       throw new Error("Whop checkout configuration returned no purchase_url.");
+    }
+
+    // Whop collects the upfront fee today. The trial delays the first
+    // recurring charge, so a missing trial could make $98 due immediately.
+    const terms = checkout.plan;
+    if (promo && (
+      checkout.mode !== "payment" ||
+      terms?.id !== planId ||
+      terms.plan_type !== "renewal" ||
+      terms.currency !== "usd" ||
+      terms.initial_price !== 49 ||
+      terms.trial_period_days !== 60 ||
+      terms.renewal_price !== 49 ||
+      terms.billing_period !== 30 ||
+      terms.expiration_days !== null
+    )) {
+      throw new Error("Whop checkout does not match the $49 Pro offer for 60 days, then $49 monthly.");
     }
 
     await capturePostHogEvent({

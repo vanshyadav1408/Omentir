@@ -92,9 +92,6 @@ export default function PricingPage({ locale = "en" }: { locale?: SiteLocale }) 
               {t("Pricing")}
             </h1>
             <PlanAwarePricingCards site offerLive={isProOfferLive()} className="mx-auto mt-10 max-w-4xl md:mt-12" />
-            <p className="mx-auto mt-8 max-w-2xl text-center text-sm font-normal leading-6 text-[var(--md-sys-color-on-surface-variant)] md:mt-10">
-              {t("LinkedIn provider, billing, and infrastructure limits may apply. Users control sending limits from Settings.")}
-            </p>
           </section>
 
           <div className="relative z-10 pt-16 md:pt-24">

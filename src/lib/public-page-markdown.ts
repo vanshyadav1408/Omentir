@@ -420,7 +420,6 @@ function pricingMarkdown() {
         "/pricing"
       ),
       plans,
-      "LinkedIn provider, billing, and infrastructure limits may apply. Users control sending limits from Settings.",
       atTodaysPrice(faqItemsFromSource(source)),
     ].join("\n\n")
   );

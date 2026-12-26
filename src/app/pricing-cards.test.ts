@@ -72,19 +72,16 @@ describe("upgrade page plan cards", () => {
     }
   });
 
-  test("only Pro advertises the New Year offer and the server leaves the local countdown to the browser", () => {
+  test("the offer changes the Pro price without putting a promotion above the plan name", () => {
     for (const site of [true, false]) {
       const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
-      const [before, pro, enterprise] = html.split("<article");
-      const [offer] = pro.split("2 months for $49");
-      expect(before).not.toContain("New Year offer");
+      const [pro, enterprise] = html.split("</article>");
       expect(pro).toContain('id="pro"');
-      expect(offer).toContain("New Year offer");
-      expect(offer).toContain("1 month free");
-      expect(pro).not.toContain("Ends 6 January");
-      expect(pro).not.toContain('role="timer"');
-      expect(html.match(/1 month free/g)).toHaveLength(1);
-      expect(enterprise).not.toContain("1 month free");
+      expect(pro.replace(/<[^>]*>/g, "")).toStartWith("Pro");
+      expect(pro).toContain("2 months for $49");
+      expect(enterprise).not.toContain("2 months for $49");
+      expect(html).not.toContain("1 month free");
+      expect(html).not.toContain('role="timer"');
     }
   });
 
