@@ -8334,12 +8334,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
-  padding-inline: 22px;
+  gap: 16px;
   height: var(--banner-height);
-  background: linear-gradient(100deg, #ffda85, #fff0c1 50%, #ffda85);
-  color: #101933;
-  font: 500 13px / 1 var(--font-site-sans);
+  background: linear-gradient(90deg, #523284, #293467 24%, #1c2a4b 50%, #293467 76%, #523284);
+  box-shadow: inset 0 -1px rgb(255 255 255 / 0.14);
+  color: #fff;
+  font: 500 15px / 1 var(--font-site-sans);
   white-space: nowrap;
 }
 
@@ -8347,13 +8347,19 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 .cal-banner-details {
   display: flex;
   align-items: center;
+  gap: 20px;
+}
+
+.cal-banner-event {
+  justify-content: flex-end;
   gap: 14px;
 }
 
 .cal-banner-label {
+  color: #ffdc90;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -8361,41 +8367,72 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   display: flex;
   gap: 0.36em;
   padding-left: 14px;
-  border-left: 1px solid rgb(16 25 51 / 0.25);
-  font-size: 12px;
+  border-left: 1px solid rgb(255 255 255 / 0.33);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
 .cal-banner-copy {
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 700;
-  letter-spacing: -0.025em;
-}
-
-.cal-banner-details {
-  justify-content: flex-end;
+  letter-spacing: -0.03em;
 }
 
 .cal-banner-action {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 12px;
-  height: 24px;
+  padding: 0 16px;
+  height: 26px;
   border-radius: 9999px;
-  background: #101933;
-  color: #fff;
-  font-size: 12px;
+  background: #ffdb8e;
+  color: #101933;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .cal-offer-banner:hover .cal-banner-action {
-  background: #25345b;
+  background: #ffe7b2;
 }
 
 .cal-offer-banner:focus-visible {
-  outline: 2px solid #101933;
+  outline: 2px solid #ffdb8e;
   outline-offset: -2px;
+}
+
+@media (min-width: 640px) {
+  /* Only the artwork stretches into the space outside the offer. */
+  .cal-banner-event::before,
+  .cal-banner-details::after {
+    content: "";
+    flex: 1;
+    height: var(--banner-height);
+    background:
+      radial-gradient(circle at 35px 12px, #ffdf8e 1.5px, transparent 2px) 0 0 / 157px 36px,
+      radial-gradient(circle at 106px 26px, #fff 1px, transparent 1.5px) 0 0 / 123px 36px,
+      radial-gradient(circle at 5px 8px, #fff 0.7px, transparent 1px) 0 0 / 81px 36px,
+      repeating-radial-gradient(ellipse 100% 340% at -4% -155%, transparent 0 6%, #ebdbff38 6.4% 6.9%, transparent 7.1% 10%) 0 0 / max(145px, 100%) 100%;
+    mask-image: linear-gradient(to right, #000, #0008 72%, transparent);
+  }
+
+  .cal-banner-details::after {
+    transform: scaleX(-1);
+  }
+
+  .cal-banner-copy {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .cal-banner-copy::before,
+  .cal-banner-copy::after {
+    content: "";
+    width: 12px;
+    height: 14px;
+    background: #ffd266;
+    clip-path: polygon(50% 0, 63% 35%, 100% 50%, 63% 65%, 50% 100%, 37% 65%, 0 50%, 37% 35%);
+  }
 }
 
 .cal-header [data-at-top="true"] .cal-offer-banner + header {
@@ -8408,6 +8445,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 @media (max-width: 899px) {
+  .cal-banner-action {
+    height: 24px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
   .cal-banner-details > span:first-child,
   .cal-offer-banner + header :is(nav, .cal-header-auth) {
     display: none;
@@ -8432,22 +8475,26 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 @media (max-width: 767px) {
   .cal-offer-banner {
     --banner-height: 34px;
-    gap: 6px;
-    padding-inline: 12px;
+    gap: clamp(6px, 3vw - 3px, 15px);
   }
 
   .cal-banner-copy {
-    font-size: clamp(13px, 3.6vw, 15px);
+    font-size: clamp(13px, 3.6vw, 16px);
+  }
+
+  .cal-offer-banner .cal-offer-timer {
+    font-size: 12px;
   }
 
   .cal-banner-label {
     letter-spacing: normal;
     text-transform: none;
-    font-weight: 500;
+    font-weight: 600;
   }
 
   .cal-banner-action {
     padding: 0 9px;
+    font-size: 12px;
   }
 }
 
