@@ -19,6 +19,8 @@ test("the offer links to Pro above the navigation so visitors can still use the 
   const html = renderToStaticMarkup(createElement(MarketingHeader));
   const [banner, navigation] = html.split("<header");
   expect(banner).toContain('href="/pricing#pro"');
+  expect(banner).toContain("Get Started");
+  expect(banner).not.toContain("Get Pro");
   expect(banner).toContain("New Year offer");
   expect(banner).toContain("1 month free on Pro");
   expect(banner).toContain("2 months for $49");

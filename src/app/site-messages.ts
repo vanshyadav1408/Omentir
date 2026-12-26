@@ -44,6 +44,7 @@ export const ZH: Readonly<Record<string, string>> = {
   "Book a demo": "预约演示",
   "Sign in": "登录",
   "Get started": "开始使用",
+  "Get Started": "开始使用",
   Overview: "概览",
   Menu: "菜单",
   "Open menu": "打开菜单",

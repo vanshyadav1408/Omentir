@@ -113,7 +113,7 @@ export function ProOfferBanner({ price }: { price: string }) {
       </span>
       <OfferSkyline />
       <span className="cal-banner-action">
-        {t("Get Pro")} <span aria-hidden="true">&rarr;</span>
+        {t("Get Started")} <span aria-hidden="true">&rarr;</span>
       </span>
     </Link>
   );
