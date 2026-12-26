@@ -108,67 +108,29 @@ function OfferScene({ headline, ends }: { headline: string; ends: string }) {
       <div className="cal-offer-copy">
         <p className="cal-offer-label">{t("New Year offer")}</p>
         <p className="cal-offer-headline">{headline}</p>
-        <p className="cal-offer-ends">
-          {ends} <OfferCountdown />
-        </p>
       </div>
-    </div>
-  );
-}
-
-function OfferDetails({ plan, intro }: { plan: PricingPlan; intro: NonNullable<PricingPlan["intro"]> }) {
-  const { locale, t } = useSiteLocale();
-  return (
-    <>
-      <div className="cal-offer-heading">
-        <h2>{t(plan.name)}</h2>
-        <Link
-          href={localePath(locale, "/minimum-booking-guarantee")}
-          className="cal-offer-guarantee"
-          aria-label={`${t("3 bookings a week")} (${t("Minimum Booking Guarantee")})`}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 2 20 5.6V12c0 4.6-4.1 8-8 10-3.9-2-8-5.4-8-10V5.6Z" />
-            <path d="m8.5 11.5 2.5 2.6 4.8-5" />
-          </svg>
-          {t("3 bookings a week")}
-        </Link>
-      </div>
-      <p className="cal-offer-price">
-        {t(intro.price)}{" "}
-        <small>{t(`Then ${plan.price}`)}</small>
+      <p className="cal-offer-ends">
+        {ends} <OfferCountdown />
       </p>
-    </>
+    </div>
   );
 }
 
-function PlanPrice({ price, cadence }: { price: string; cadence: string }) {
-  const amountClass = "text-4xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] md:text-5xl";
-  const monthly = price.match(/^(\$\d+)(\/month)$/);
-  if (monthly) {
-    return (
-      <div className="mt-3 flex items-baseline gap-0.5">
-        <span className={amountClass}>
-          {monthly[1]}
-        </span>
-        <span className="text-base font-medium text-[var(--md-sys-color-on-surface-variant)] md:text-lg">
-          {monthly[2]}
-        </span>
-      </div>
-    );
-  }
-
+function BookingGuarantee({ enterprise }: { enterprise: boolean }) {
+  const { locale, t } = useSiteLocale();
+  const label = enterprise ? t("Booking guarantee") : t("3 bookings a week");
   return (
-    <div className="mt-3 flex items-baseline gap-1">
-      <span className={amountClass}>
-        {price}
-      </span>
-      {cadence ? (
-        <span className="text-base font-medium text-[var(--md-sys-color-on-surface-variant)]">
-          {cadence}
-        </span>
-      ) : null}
-    </div>
+    <Link
+      href={localePath(locale, "/minimum-booking-guarantee")}
+      className="cal-price-guarantee"
+      aria-label={enterprise ? label : `${label} (${t("Minimum Booking Guarantee")})`}
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 2 20 5.6V12c0 4.6-4.1 8-8 10-3.9-2-8-5.4-8-10V5.6Z" />
+        <path d="m8.5 11.5 2.5 2.6 4.8-5" />
+      </svg>
+      {label}
+    </Link>
   );
 }
 
@@ -191,6 +153,9 @@ function planKeyFromHref(href: string): PlanKey {
 // GET of /checkout creates a Whop checkout and logs checkout_started, so people
 // who only looked at the price were counted as buyers who gave up.
 function PlanLink({ href, className, children }: { href: string; className: string; children: ReactNode }) {
+  if (href.startsWith("http")) {
+    return <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{children}</a>;
+  }
   return href.startsWith("/checkout") ? (
     <a href={href} className={className}>
       {children}
@@ -199,85 +164,6 @@ function PlanLink({ href, className, children }: { href: string; className: stri
     <Link href={href} className={className}>
       {children}
     </Link>
-  );
-}
-
-/** Marketing card: a white top (name, note, price, arrow button) on a cream
- *  card that holds the feature list. The featured plan sits in a gradient
- *  frame with a label. Styled by `.cal-price-*`. */
-function SitePricingCard({
-  plan,
-  intro,
-  note,
-  cta,
-  current,
-}: {
-  plan: PricingPlan;
-  intro?: PricingPlan["intro"];
-  note: ReactNode;
-  cta: string;
-  current: boolean;
-}) {
-  const { t } = useSiteLocale();
-  const monthly = plan.price.match(/^(\$\d+)\/(month)$/);
-  const buttonClass = `cal-price-cta${plan.featured ? " is-primary" : ""}`;
-
-  const card = (
-    <article className={`cal-price${intro ? " cal-offer-card" : ""}`}>
-      {intro ? <OfferScene headline={t(intro.label)} ends={t(intro.ends)} /> : null}
-      <div className="cal-price-top">
-        {intro ? (
-          <OfferDetails plan={plan} intro={intro} />
-        ) : (
-          <>
-            <h2 className="cal-price-name">{t(plan.name)}</h2>
-            <p className="cal-price-note">{note}</p>
-            <p className="cal-price-amount">
-              {monthly ? (
-                <>
-                  {monthly[1]}
-                  <small>/{t(monthly[2])}</small>
-                </>
-              ) : (
-                t(plan.price)
-              )}
-            </p>
-          </>
-        )}
-        {current ? (
-          <span className="cal-price-cta is-current">{t("Your current plan")}</span>
-        ) : plan.href.startsWith("http") ? (
-          <a href={plan.href} target="_blank" rel="noopener noreferrer" className={buttonClass}>
-            {t(cta)}
-            <ArrowIcon />
-          </a>
-        ) : (
-          <PlanLink href={plan.href} className={buttonClass}>
-            {t(cta)}
-            <ArrowIcon />
-          </PlanLink>
-        )}
-      </div>
-      <div className="cal-price-body">
-        {plan.includes ? <p className="cal-price-includes">{t(plan.includes)}</p> : null}
-        <ul className="cal-price-features">
-          {plan.features.map((feature) => (
-            <li key={feature}>
-              <CheckIcon />
-              <span>{t(feature)}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </article>
-  );
-
-  if (!plan.featured) return card;
-  return (
-    <div className="cal-price-frame">
-      <p className="cal-price-flag">{t("Best for solo founders")}</p>
-      {card}
-    </div>
   );
 }
 
@@ -294,112 +180,67 @@ function PricingCard({
   subscribeCta?: string;
   site?: boolean;
 }) {
-  const { locale, t } = useSiteLocale();
+  const { t } = useSiteLocale();
   const intro = offer ? plan.intro : undefined;
   const planKey = planKeyFromHref(plan.href);
   const cta = planKey === "solo" && subscribeCta ? subscribeCta : plan.cta;
-  const isCurrent = currentPlan === planKey;
-  // Legacy lifetime members remain covered by the Pro feature set, so the
-  // card must never offer them a redundant monthly subscription.
-  const isCoveredByLegacyPlan = currentPlan === "lifetime" && planKey === "solo";
-  // Lifetime purchases have their own refund terms.
-  const note = planKey === "enterprise" ? (
-    t("Get managed campaigns with bookings guarantees.")
-  ) : isCoveredByLegacyPlan ? (
-    t("Your lifetime plan includes everything in Pro.")
-  ) : (
-    <Link href={localePath(locale, "/minimum-booking-guarantee")} className="underline underline-offset-4">
-      {t("3 bookings a week, guaranteed.")}
-    </Link>
-  );
-  // Marketing /pricing uses Cursor's 44px pills; the in-app upgrade screens
-  // keep the full-width Material buttons.
-  if (site) {
-    return <SitePricingCard plan={plan} intro={intro} note={note} cta={cta} current={isCurrent || isCoveredByLegacyPlan} />;
-  }
+  // Lifetime members already have Pro, with their own refund terms.
+  const covered = currentPlan === "lifetime" && planKey === "solo";
+  const current = currentPlan === planKey || covered;
+  const monthly = plan.price.match(/^(\$\d+)\/month$/);
+  const note = intro
+    ? t(`Then ${plan.price}`)
+    : covered
+      ? t("Your lifetime plan includes everything in Pro.")
+      : planKey === "enterprise"
+        ? t("For teams of any size")
+        : null;
 
-  const ctaClass = site
-    ? `site-btn ${plan.featured ? "site-btn-primary" : "site-btn-secondary"}`
-    : `m3-btn h-11 w-full cursor-pointer text-sm ${
-        plan.featured ? "m3-btn-filled" : "m3-btn-outlined"
-      }`;
+  // The signed-in upgrade page keeps its Material buttons below the features.
+  const buttonClass = site
+    ? `cal-price-cta${current ? " is-current" : plan.featured ? " is-primary" : ""}`
+    : `m3-btn h-11 w-full text-sm ${current ? "m3-btn-outlined cursor-default" : plan.featured ? "m3-btn-filled" : "m3-btn-outlined"}`;
+  const button = current ? (
+    <span className={buttonClass}>{t("Your current plan")}</span>
+  ) : (
+    <PlanLink href={plan.href} className={buttonClass}>
+      {t(cta)}
+      {site ? <ArrowIcon /> : null}
+    </PlanLink>
+  );
 
   return (
-    <article
-      className={
-        site
-          ? "site-price-card w-full text-left"
-          : // A plain string, then the offer's classes: Tailwind does not see
-            // a class that runs straight into a `${`.
-            "flex h-full w-full flex-col rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] p-5 text-left text-[var(--md-sys-color-on-surface)] md:p-7" +
-            (intro ? " cal-offer-card cal-offer-app" : "")
-      }
-    >
-      {intro ? (
-        <>
-          <OfferScene headline={intro.label} ends={intro.ends} />
-          <OfferDetails plan={plan} intro={intro} />
-        </>
-      ) : (
-        <>
-          <h2 className="text-lg font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] md:text-xl">
-            {plan.name}
-          </h2>
-          <PlanPrice price={plan.price} cadence={plan.cadence} />
-          <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
-            {note}
+    <article className={`cal-price${intro ? " cal-offer-card" : ""}${site ? "" : " cal-price-app"}`}>
+      <div className="cal-price-top">
+        <div className="cal-price-heading">
+          <h2>{t(plan.name)}</h2>
+          {currentPlan !== "lifetime" ? <BookingGuarantee enterprise={planKey === "enterprise"} /> : null}
+        </div>
+        <div>
+          <p className="cal-price-amount">
+            {intro ? (
+              t(intro.price)
+            ) : monthly ? (
+              <>{monthly[1]}<small>/{t("month")}</small></>
+            ) : (
+              t(plan.price)
+            )}
           </p>
-        </>
-      )}
-
-      {plan.includes ? (
-        <p
-          className={`mb-4 mt-8 text-sm ${
-            site
-              ? "text-[var(--md-sys-color-on-surface-variant)]"
-              : "font-medium text-[var(--md-sys-color-on-surface)]"
-          }`}
-        >
-          {plan.includes}
-        </p>
-      ) : (
-        <div className="mt-8" />
-      )}
-
-      <ul className="space-y-3">
-        {plan.features.map((feature) => (
-          <li
-            key={feature}
-            className={`flex items-start gap-3 text-sm leading-6 ${
-              site ? "text-[var(--md-sys-color-on-surface)]" : "text-[var(--md-sys-color-on-surface-variant)]"
-            }`}
-          >
-            <CheckIcon />
-            <span>{feature}</span>
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-auto pt-8">
-        {isCurrent || isCoveredByLegacyPlan ? (
-          <span
-            className={
-              site
-                ? "site-btn site-btn-outline cursor-default"
-                : "m3-btn m3-btn-outlined h-11 w-full cursor-default border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-high)] text-sm text-[var(--md-sys-color-on-surface-variant)]"
-            }
-          >
-            Your current plan
-          </span>
-        ) : plan.href.startsWith("http") ? (
-          <a href={plan.href} target="_blank" rel="noopener noreferrer" className={ctaClass}>
-            {cta}
-          </a>
-        ) : (
-          <PlanLink href={plan.href} className={ctaClass}>
-            {cta}
-          </PlanLink>
-        )}
+          {note ? <p className="cal-price-note">{note}</p> : null}
+        </div>
+        {site ? button : null}
+      </div>
+      <div className="cal-price-body">
+        <p className="cal-price-includes">{t(plan.includes)}</p>
+        <ul className="cal-price-features">
+          {plan.features.map((feature) => (
+            <li key={feature}>
+              <CheckIcon />
+              <span>{t(feature)}</span>
+            </li>
+          ))}
+        </ul>
+        {site ? null : <div className="mt-auto pt-8">{button}</div>}
       </div>
     </article>
   );
@@ -440,15 +281,11 @@ export default function PricingCards({
   );
   // Subscribers already pay the regular price, so they see it too.
   const offer = !regular && !currentPlan && offerLive;
+  const intro = offer ? plans.find((plan) => plan.intro)?.intro : undefined;
   return (
     <div className={className}>
-      <div
-        className={
-          site
-            ? `cal-price-grid${offer ? " has-offer" : ""}`
-            : "grid w-full grid-cols-1 items-stretch gap-4 md:grid-cols-2 md:gap-5"
-        }
-      >
+      <div className="cal-price-grid">
+        {intro ? <OfferScene headline={t(intro.label)} ends={t(intro.ends)} /> : null}
         {plans.map((plan) => (
           <PricingCard key={plan.name} plan={plan} offer={offer} currentPlan={currentPlan} subscribeCta={subscribeCta} site={site} />
         ))}

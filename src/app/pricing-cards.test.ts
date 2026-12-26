@@ -72,13 +72,26 @@ describe("upgrade page plan cards", () => {
     }
   });
 
-  test("the New Year offer states the saving and deadline even before the countdown starts", () => {
+  test("the shared banner names Pro so the free month cannot be mistaken for an Enterprise offer", () => {
     for (const site of [true, false]) {
       const offer = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
-      expect(offer).toContain("New Year offer");
-      expect(offer).toContain("1 month free");
-      expect(offer).toContain("Ends 6 January");
+      const banner = offer.split("<article")[0];
+      expect(banner).toContain("New Year offer");
+      expect(banner).toContain("1 month free on Pro");
+      expect(banner).toContain("Ends 6 January");
+      expect(offer.match(/1 month free on Pro/g)).toHaveLength(1);
     }
+  });
+
+  test("Enterprise shows what changes from Pro without repeating shared benefits", () => {
+    const [pro, enterprise] = pricingPlans;
+    expect(enterprise.includes).toContain("Everything in Pro");
+    expect(enterprise.features.filter((feature) => pro.features.includes(feature))).toEqual([]);
+    expect(pro.features).toContain("Unlimited leads");
+    expect(pro.features).toContain("API access");
+    expect(enterprise.features).toContain("Unlimited AI agents");
+    expect(enterprise.features).toContain("Unlimited campaigns");
+    expect(enterprise.features).toContain("Managed campaigns");
   });
 
   test("buyers who pay the regular price never see the banner or the two-month saving, including after expiry", () => {

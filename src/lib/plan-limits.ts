@@ -132,8 +132,8 @@ export function limitFeatureLines(plan: PlanId): string[] {
   return [
     countLabel(limits.linkedInAccounts, "LinkedIn account", "LinkedIn accounts"),
     countLabel(limits.agents, "AI agent", "AI agents"),
-    leadLabel(limits.dailyDiscoveredLeads),
     countLabel(limits.campaigns, "campaign", "campaigns"),
+    leadLabel(limits.dailyDiscoveredLeads),
   ];
 }
 

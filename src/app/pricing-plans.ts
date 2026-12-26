@@ -4,47 +4,33 @@
 //
 // Limit rows (accounts, agents, leads, campaigns) are derived from
 // commercialPlanLimits in plan-limits.ts so marketing and enforcement stay aligned.
-import { limitFeatureLines } from "@/lib/plan-limits";
+import { limitFeatureLines, limitUpgradeFeatureLines } from "@/lib/plan-limits";
 
 export type PricingPlan = {
   name: string;
   price: string;
-  cadence: string;
   // New customers see the whole introductory price first, then the monthly
   // price. The banner and offer end together at local midnight (proOfferEndsHere).
   intro?: { price: string; label: string; ends: string };
   cta: string;
   href: string;
   featured: boolean;
-  includes?: string;
+  includes: string;
   features: string[];
 };
 
-// The public Pro plan renders its enforceable product limits from
-// commercialPlanLimits("solo"). User allowances are part of the public plan
-// packaging and are listed explicitly below.
-const proLimitFeatures = limitFeatureLines("solo").filter(
-  (feature) => feature !== "1 LinkedIn account",
-);
-
 const planFeatures = [
   "1 user",
-  "1 LinkedIn account",
-  ...proLimitFeatures,
-  "AI automated campaigns",
+  ...limitFeatureLines("solo"),
+  "AI campaign automation",
   "API access",
-  "Email customer support",
+  "Email support",
 ];
 
 const enterpriseFeatures = [
   "Unlimited users",
-  "Unlimited LinkedIn accounts",
-  ...limitFeatureLines("enterprise").filter(
-    (feature) => feature !== "Unlimited LinkedIn accounts",
-  ),
-  "AI automated campaigns",
-  "API access",
-  "Email customer support",
+  ...limitUpgradeFeatureLines("enterprise", "solo"),
+  "Managed campaigns",
   "Single sign-on (SSO)",
   "Dedicated onboarding",
   "Priority support",
@@ -57,24 +43,22 @@ export const pricingPlans: PricingPlan[] = [
     // Keep the displayed deadline in sync with src/lib/whop-plan-selection.ts.
     intro: {
       price: "2 months for $49",
-      label: "1 month free",
+      label: "1 month free on Pro",
       ends: "Ends 6 January",
     },
-    cadence: "",
     cta: "Get Pro",
     href: "/checkout?plan=solo",
     featured: true,
-    includes: "What's included",
+    includes: "For solo founders",
     features: planFeatures,
   },
   {
     name: "Enterprise",
-    price: "Custom",
-    cadence: "",
+    price: "Custom pricing",
     cta: "Book a call",
     href: "/demo",
     featured: false,
-    includes: "Everything in Pro, for your whole team",
+    includes: "Everything in Pro, plus",
     features: enterpriseFeatures,
   },
 ];
