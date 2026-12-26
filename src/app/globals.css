@@ -8346,10 +8346,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   white-space: nowrap;
 }
 
-.cal-offer-banner[data-pending="plan"] {
-  visibility: hidden;
-}
-
 .cal-offer-banner > a {
   display: flex;
   align-items: center;
@@ -11740,6 +11736,12 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   gap: 16px;
   text-align: left;
   font-family: var(--font-site-sans);
+}
+
+/* Set before paint for a known customer (prepareOffer in pro-offer.tsx): the
+   cached page holds the offer cards, so they wait for the regular price. */
+[data-regular-price] :is(.cal-price-grid, .cal-price-grid + p) {
+  visibility: hidden;
 }
 
 @media (min-width: 768px) {

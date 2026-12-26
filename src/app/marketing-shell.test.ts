@@ -8,11 +8,12 @@ let user: { id: string } | null | undefined = null;
 mock.module("@clerk/nextjs", () => ({
   useUser: () => ({ user, isLoaded: user !== undefined, isSignedIn: !!user }),
 }));
-const { usePricingPlan: useRealPricingPlan } = await import("./use-pricing-plan");
-let viewer: ReturnType<typeof useRealPricingPlan> | undefined;
+const real = { ...(await import("./use-pricing-plan")) };
+let viewer: ReturnType<typeof real.usePricingPlan> | undefined;
 mock.module("./use-pricing-plan", () => ({
+  ...real,
   usePricingPlan() {
-    const plan = useRealPricingPlan();
+    const plan = real.usePricingPlan();
     return viewer ?? plan;
   },
 }));
@@ -49,35 +50,45 @@ test("the header never advertises a price unavailable to past customers, subscri
   expect(renderToStaticMarkup(createElement(MarketingHeader))).not.toContain("New Year Offer: Get 1 Month of Omentir for Free");
 });
 
-test("the first paint reserves the same space as a pending plan check, without hiding the offer for guests", () => {
+// The gold used to appear a second after the page, once Clerk and the plan
+// lookup had answered, and again on every page.
+test("the offer is on the page from the first paint for everyone who can still get it, signed in or not", () => {
   setSystemTime(new Date("2027-01-01T00:00:00Z"));
-  user = undefined;
-  const html = renderToStaticMarkup(createElement(MarketingHeader));
-  const script = html.match(/data-pending="auth"><script[^>]*>([\s\S]*?)<\/script>/)?.[1];
-  if (!script) throw new Error("Missing pre-paint banner check");
+  for (user of [undefined, null, { id: "plan-not-looked-up-yet" }]) {
+    expect(renderToStaticMarkup(createElement(MarketingHeader))).toContain("New Year Offer: Get 1 Month of Omentir for Free");
+  }
+});
 
-  const firstPaint = (cookie: string, closed = false) => {
-    const banner = { className: "cal-offer-banner", dataset: { pending: "auth" } };
+test("a cached page drops the offer before paint for a known customer, a closed bar or a passed deadline", () => {
+  setSystemTime(new Date("2027-01-01T00:00:00Z"));
+  const html = renderToStaticMarkup(createElement(MarketingHeader));
+  const script = html.match(/class="cal-offer-banner"><script[^>]*>([\s\S]*?)<\/script>/)?.[1];
+  if (!script) throw new Error("Missing pre-paint offer check");
+
+  const firstPaint = (cookie: string, stored: Record<string, string> = {}) => {
+    const banner = { className: "cal-offer-banner" };
+    const page = { dataset: {} as Record<string, string> };
     runInNewContext(script, {
       Date,
-      document: { cookie, currentScript: { parentElement: banner } },
-      localStorage: { getItem: (key: string) => closed && key === "omentir:offer-banner-closed" ? "1" : null },
+      document: { cookie, currentScript: { parentElement: banner }, documentElement: page },
+      localStorage: { getItem: (key: string) => stored[key] ?? null },
     });
-    return banner;
+    return { bar: banner.className !== "hidden", cards: !("regularPrice" in page.dataset) };
   };
+  const customer = { [real.SAVED_VIEWER_KEY]: "user_1 solo" };
 
-  expect(firstPaint("__client_uat=0")).toEqual({ className: "cal-offer-banner", dataset: { pending: "auth" } });
-  expect(firstPaint("__session=example", true).className).toBe("hidden");
-  for (const cookie of ["__session=example", "a=b; __session_dev=example", "__client_uat=123"]) {
-    expect(firstPaint(cookie).dataset.pending).toBe("plan");
+  for (const cookie of ["", "__client_uat=0", "__session=example", "a=b; __session_dev=example", "__client_uat=123"]) {
+    expect(firstPaint(cookie)).toEqual({ bar: true, cards: true });
   }
-
-  user = { id: "checking-plan" };
-  const pending = renderToStaticMarkup(createElement(MarketingHeader));
-  expect(pending).toContain('class="cal-offer-banner" data-pending="plan"');
-  expect(pending).not.toContain('href="/pricing#pro"');
+  for (const cookie of ["__session=example", "a=b; __session_dev=example", "__client_uat=123"]) {
+    expect(firstPaint(cookie, customer)).toEqual({ bar: false, cards: false });
+  }
+  // Signed out, a former customer cannot be told from a new visitor.
+  expect(firstPaint("__client_uat=0", customer)).toEqual({ bar: true, cards: true });
+  // Closing the bar says nothing about the price, so the cards stay.
+  expect(firstPaint("__session=example", { "omentir:offer-banner-closed": "1" })).toEqual({ bar: false, cards: true });
 
   // A cached page can outlive the visitor's local deadline.
   setSystemTime(proOfferEndsHere());
-  expect(firstPaint("").className).toBe("hidden");
+  expect(firstPaint("").bar).toBe(false);
 });

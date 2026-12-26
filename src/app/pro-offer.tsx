@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { localePath } from "./site-locale";
 import { useSiteLocale } from "./site-locale-context";
-import { usePricingPlan } from "./use-pricing-plan";
+import { SAVED_VIEWER_KEY, SIGNED_IN_COOKIE, usePricingPlan } from "./use-pricing-plan";
 import { PRO_OFFER_ENDS_AT, isProOfferLive, proOfferEndsHere } from "@/lib/whop-plan-selection";
 
 // Wakes the cards at the moment the offer ends, so an open page drops it then.
@@ -53,18 +53,17 @@ function closeBanner() {
   for (const notify of closeListeners) notify();
 }
 
-// Cached HTML can outlive local midnight or a dismissal. A Clerk cookie only
-// reserves space before paint. The plan lookup still decides eligibility.
-const prepareBanner = String.raw`(function(bar){
+// Cached HTML always holds the offer. Before paint, this drops it for a visitor
+// who closed the bar, is past local midnight, or is known to pay the regular
+// price. Their cards wait for React to fill in the regular price.
+const prepareOffer = String.raw`(function(bar){
   try {
+    if (${SIGNED_IN_COOKIE}.test(document.cookie) && localStorage.getItem("${SAVED_VIEWER_KEY}")) {
+      document.documentElement.dataset.regularPrice = "";
+      bar.className = "hidden";
+    }
     if (Date.now() >= Date.parse("${PRO_OFFER_ENDS_AT.slice(0, 10)}T00:00:00") || localStorage.getItem("${CLOSED_KEY}") === "1") {
       bar.className = "hidden";
-      return;
-    }
-  } catch {}
-  try {
-    if (/(?:^|;\s*)(?:__session|__client_uat)(?:_[^=;]+)?=(?!0(?:;|$))[^;]+/.test(document.cookie)) {
-      bar.dataset.pending = "plan";
     }
   } catch {}
 })(document.currentScript.parentElement)`;
@@ -73,21 +72,17 @@ const prepareBanner = String.raw`(function(bar){
 export function ProOfferBanner() {
   const { locale, t } = useSiteLocale();
   const live = useProOfferLive(true);
-  const { plan, regular, pending } = usePricingPlan();
+  const { plan, regular } = usePricingPlan();
   const closed = useSyncExternalStore(subscribeToClose, bannerClosed, () => false);
-  if (!live || closed || plan) return null;
-  if (pending === "plan") return <div className="cal-offer-banner" data-pending="plan" />;
-  if (regular) return null;
+  if (!live || closed || plan || regular) return null;
 
   return (
-    <div className="cal-offer-banner" data-pending={pending} suppressHydrationWarning>
-      {pending === "auth" ? (
-        <script
-          type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
-          suppressHydrationWarning
-          dangerouslySetInnerHTML={{ __html: prepareBanner }}
-        />
-      ) : null}
+    <div className="cal-offer-banner" suppressHydrationWarning>
+      <script
+        type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: prepareOffer }}
+      />
       <Link href={localePath(locale, "/pricing#pro")}>
         <strong>{t("New Year Offer: Get 1 Month of Omentir for Free")}</strong>
         <span className="cal-banner-action">

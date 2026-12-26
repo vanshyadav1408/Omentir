@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import PricingCards from "./pricing-cards";
 import { usePricingPlan } from "./use-pricing-plan";
 
@@ -18,5 +19,9 @@ export default function PlanAwarePricingCards({
   offerLive?: boolean;
 }) {
   const { plan, regular } = usePricingPlan();
+  // The cards hold the right price now, so show them (prepareOffer hid them).
+  useEffect(() => {
+    delete document.documentElement.dataset.regularPrice;
+  }, []);
   return <PricingCards className={className} currentPlan={plan} regular={regular} site={site} offerLiveAtBuild={offerLive} />;
 }

@@ -183,8 +183,9 @@ export default function PricingCards({
   return (
     <div className={className}>
       <div className="cal-price-grid">
+        {/* A new key per price, so the button never fades out of the offer's gold. */}
         {plans.map((plan) => (
-          <PricingCard key={plan.name} plan={plan} offer={offer} currentPlan={currentPlan} subscribeCta={subscribeCta} site={site} />
+          <PricingCard key={`${plan.name}${offer}`} plan={plan} offer={offer} currentPlan={currentPlan} subscribeCta={subscribeCta} site={site} />
         ))}
       </div>
       {/* Billing terms people should see before they subscribe. Keep it true to
