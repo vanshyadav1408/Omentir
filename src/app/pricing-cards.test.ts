@@ -9,15 +9,18 @@ mock.module("next/link", () => ({
 }));
 const { default: PricingCards } = await import("./pricing-cards");
 
-const GUARANTEE = "Get 3 bookings weekly or receive a full refund.";
+const GUARANTEE = "3 bookings a week";
 
 describe("upgrade page plan cards", () => {
   test("a lifetime holder is not promised the monthly plan's refund guarantee, because a lifetime purchase is refunded on its own terms", () => {
-    const html = renderToStaticMarkup(createElement(PricingCards, { currentPlan: "lifetime" }));
-    expect(html).not.toContain(GUARANTEE);
-    expect(html).toContain("Your lifetime plan includes everything in Pro.");
-    // Still marked as covered, so the card never sells them a monthly plan.
-    expect(html).toContain("Your current plan");
+    for (const site of [true, false]) {
+      const html = renderToStaticMarkup(createElement(PricingCards, { site, currentPlan: "lifetime" }));
+      expect(html).not.toContain("/minimum-booking-guarantee");
+      expect(html.replace(/<[^>]*>/g, "")).not.toContain(GUARANTEE);
+      expect(html).toContain("Your lifetime plan includes everything in Pro.");
+      expect(html).toContain("Your current plan");
+      expect(html).not.toContain("/checkout");
+    }
   });
 
   test("every place that sells Pro tells the buyer it auto-renews and where to cancel, before they subscribe", () => {
@@ -43,17 +46,28 @@ describe("upgrade page plan cards", () => {
     }
   });
 
-  test("a monthly subscriber and a visitor still see the guarantee that the Pro plan is sold on", () => {
-    expect(renderToStaticMarkup(createElement(PricingCards, { currentPlan: "solo" }))).toContain(GUARANTEE);
-    expect(renderToStaticMarkup(createElement(PricingCards, {}))).toContain(GUARANTEE);
+  test("visitors and monthly subscribers can read the conditions behind the booking guarantee", () => {
+    for (const site of [true, false]) {
+      for (const currentPlan of [undefined, "solo"] as const) {
+        const html = renderToStaticMarkup(createElement(PricingCards, { site, currentPlan }));
+        expect(html.replace(/<[^>]*>/g, "")).toContain(GUARANTEE);
+        expect(html).toContain('href="/minimum-booking-guarantee"');
+        expect(html).not.toContain("full refund");
+      }
+    }
   });
 
   // New customers are charged $49 for 2 months at checkout, then $49 a month.
   // The card is where they read that before they pay.
-  test("a visitor sees what a new customer is charged, and what the plan costs after the first 2 months", () => {
+  test("the two-month total and renewal price are clear before checkout, without a third price", () => {
     for (const site of [true, false]) {
       const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
-      expect(html).toContain("for 2 months, then $49/month");
+      const card = html.split("</article>")[0];
+      const beforeCheckout = card.split('href="/checkout')[0];
+      expect(beforeCheckout.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")).toContain("2 months for $49 Then $49/month");
+      expect(card).not.toContain("$98");
+      expect(card).toContain('href="/minimum-booking-guarantee"');
+      expect(card).toContain("Get Pro");
       expect(html).toContain("New customers pay $49 for the first 2 months, then $49 a month.");
     }
   });
@@ -64,7 +78,6 @@ describe("upgrade page plan cards", () => {
       expect(offer).toContain("New Year offer");
       expect(offer).toContain("1 month free");
       expect(offer).toContain("Ends 6 January");
-      expect(offer).toMatch(/<s[^>]*>\$98<\/s>/);
     }
   });
 
@@ -83,22 +96,17 @@ describe("upgrade page plan cards", () => {
         expect(html).not.toContain("1 month free");
         expect(html).not.toContain("Ends 6 January");
         expect(html).not.toContain("$98");
+        expect(html).not.toContain("2 months for");
         expect(html).not.toContain("for 2 months");
+        expect(html).not.toContain("Then $49/month");
         expect(html).not.toContain("New customers pay");
         expect(html).toContain("/month");
       }
     }
   });
 
-  // The struck-through price tells the buyer what those months cost without
-  // the offer. If the monthly price or the length of the offer changes and
-  // this figure is left behind, the card shows a saving that is not real.
-  test("the struck-through price is what the offer's months cost at the regular monthly price", () => {
-    for (const plan of pricingPlans) {
-      if (!plan.intro?.was) continue;
-      const monthly = Number(plan.price.match(/^\$(\d+)\/month$/)?.[1]);
-      const months = Number(plan.intro.term.match(/^for (\d+) months/)?.[1]);
-      expect(plan.intro.was).toBe("$" + monthly * months);
-    }
+  test("one month free means two months cost exactly one regular month", () => {
+    const pro = pricingPlans.find((plan) => plan.name === "Pro")!;
+    expect(pro.intro?.price).toBe(`2 months for ${pro.price.replace("/month", "")}`);
   });
 });

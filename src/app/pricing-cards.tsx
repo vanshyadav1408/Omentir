@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useSyncExternalStore, type ReactNode } from "react";
 import { pricingPlans as plans, type PricingPlan } from "@/app/pricing-plans";
+import { localePath } from "@/app/site-locale";
 import { useSiteLocale } from "@/app/site-locale-context";
 import { isProOfferLive, proOfferEndsHere } from "@/lib/whop-plan-selection";
 
@@ -47,19 +48,16 @@ const subscribeEachSecond = (onTick: () => void) => {
   return () => clearInterval(timer);
 };
 
-/** The time left until the offer ends on the visitor's own clock, in days,
- *  hours, minutes and seconds. The server cannot know that clock, so it and
- *  the first paint show the end date in words (`text`), and the timer takes
- *  over once the page is live in the browser. Screen readers keep the words:
- *  a figure that changes every second is no use read aloud. */
-function OfferCountdown({ text }: { text: string }) {
+// The date stays visible. Only the browser knows the visitor's local time,
+// and screen readers don't need to announce the countdown every second.
+function OfferCountdown() {
   const { t } = useSiteLocale();
   const now = useSyncExternalStore(
     subscribeEachSecond,
     () => Math.floor(Date.now() / 1000),
     () => null,
   );
-  if (now === null) return <p className="cal-offer-ends">{text}</p>;
+  if (now === null) return null;
   const left = Math.max(0, Math.floor(proOfferEndsHere().getTime() / 1000) - now);
   const parts: [number, string][] = [
     [Math.floor(left / 86400), "d"],
@@ -68,21 +66,18 @@ function OfferCountdown({ text }: { text: string }) {
     [left % 60, "s"],
   ];
   return (
-    <p className="cal-offer-ends">
-      <span className="sr-only">{text}</span>
-      <span className="cal-offer-timer" aria-hidden="true">
-        {parts.map(([value, unit]) => (
-          <span key={unit}>
-            <b>{String(value).padStart(2, "0")}</b>
-            {t(unit)}
-          </span>
-        ))}
-      </span>
-    </p>
+    <span className="cal-offer-timer" aria-hidden="true">
+      {parts.map(([value, unit]) => (
+        <span key={unit}>
+          <b>{String(value).padStart(2, "0")}</b>
+          {t(unit)}
+        </span>
+      ))}
+    </span>
   );
 }
 
-function OfferScene({ headline, ends }: { headline: string; ends?: string }) {
+function OfferScene({ headline, ends }: { headline: string; ends: string }) {
   const { t } = useSiteLocale();
   const firework = useId();
   return (
@@ -93,11 +88,11 @@ function OfferScene({ headline, ends }: { headline: string; ends?: string }) {
         </defs>
         <path d="M218 33h.1M280 13h.1M390 72h.1M234 103h.1M305 85h.1M420 83h.1M368 17h.1M407 10h.1M266 38h.1M355 89h.1" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
         <path d="M237 10q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6M284 81q0 5 5 5-5 0-5 5 0-5-5-5 5 0 5-5M424 63q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6" fill="#ffe4a0" />
-        <path d="M296 115Q300 82 324 52M265 114Q264 87 251 65M387 107Q383 68 402 36" fill="none" stroke="#ffde99" strokeDasharray="1 3" strokeLinecap="round" />
+        <path d="M296 115Q300 82 324 52M265 114Q264 87 251 54M387 107Q383 68 402 36" fill="none" stroke="#ffde99" strokeDasharray="1 3" strokeLinecap="round" />
         <g transform="translate(324 52) rotate(9)">
           <use href={`#${firework}`} color="#ffd071" />
         </g>
-        <g transform="translate(251 65) scale(.54)">
+        <g transform="translate(251 54) scale(.54)">
           <use href={`#${firework}`} color="#e1bcff" style={{ animationDelay: "-1.8s" }} />
         </g>
         <g transform="translate(402 36) rotate(-8) scale(.64)">
@@ -113,37 +108,42 @@ function OfferScene({ headline, ends }: { headline: string; ends?: string }) {
       <div className="cal-offer-copy">
         <p className="cal-offer-label">{t("New Year offer")}</p>
         <p className="cal-offer-headline">{headline}</p>
-        {ends ? <OfferCountdown text={ends} /> : null}
+        <p className="cal-offer-ends">
+          {ends} <OfferCountdown />
+        </p>
       </div>
     </div>
   );
 }
 
-function PlanPrice({
-  price,
-  cadence,
-  intro,
-  site,
-}: {
-  price: string;
-  cadence: string;
-  intro?: PricingPlan["intro"];
-  site?: boolean;
-}) {
-  const amountClass = site
-    ? "text-[1.75rem] font-normal tracking-tight text-[var(--md-sys-color-on-surface)] md:text-[2rem]"
-    : "text-4xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] md:text-5xl";
-  if (intro) {
-    return (
-      <div className="mt-3 flex flex-wrap items-baseline gap-x-1.5">
-        <span className={amountClass}>{intro.price}</span>
-        {intro.was ? <s className="cal-price-was">{intro.was}</s> : null}
-        <span className="text-base font-medium text-[var(--md-sys-color-on-surface-variant)]">
-          {intro.term}
-        </span>
+function OfferDetails({ plan, intro }: { plan: PricingPlan; intro: NonNullable<PricingPlan["intro"]> }) {
+  const { locale, t } = useSiteLocale();
+  return (
+    <>
+      <div className="cal-offer-heading">
+        <h2>{t(plan.name)}</h2>
+        <Link
+          href={localePath(locale, "/minimum-booking-guarantee")}
+          className="cal-offer-guarantee"
+          aria-label={`${t("3 bookings a week")} (${t("Minimum Booking Guarantee")})`}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 2 20 5.6V12c0 4.6-4.1 8-8 10-3.9-2-8-5.4-8-10V5.6Z" />
+            <path d="m8.5 11.5 2.5 2.6 4.8-5" />
+          </svg>
+          {t("3 bookings a week")}
+        </Link>
       </div>
-    );
-  }
+      <p className="cal-offer-price">
+        {t(intro.price)}{" "}
+        <small>{t(`Then ${plan.price}`)}</small>
+      </p>
+    </>
+  );
+}
+
+function PlanPrice({ price, cadence }: { price: string; cadence: string }) {
+  const amountClass = "text-4xl font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] md:text-5xl";
   const monthly = price.match(/^(\$\d+)(\/month)$/);
   if (monthly) {
     return (
@@ -208,11 +208,13 @@ function PlanLink({ href, className, children }: { href: string; className: stri
 function SitePricingCard({
   plan,
   intro,
+  note,
   cta,
   current,
 }: {
   plan: PricingPlan;
   intro?: PricingPlan["intro"];
+  note: ReactNode;
   cta: string;
   current: boolean;
 }) {
@@ -221,33 +223,27 @@ function SitePricingCard({
   const buttonClass = `cal-price-cta${plan.featured ? " is-primary" : ""}`;
 
   const card = (
-    <article className={`cal-price${intro?.label ? " cal-offer-card" : ""}`}>
-      {intro?.label ? <OfferScene headline={t(intro.label)} ends={intro.ends ? t(intro.ends) : undefined} /> : null}
+    <article className={`cal-price${intro ? " cal-offer-card" : ""}`}>
+      {intro ? <OfferScene headline={t(intro.label)} ends={t(intro.ends)} /> : null}
       <div className="cal-price-top">
-        <h2 className="cal-price-name">{t(plan.name)}</h2>
-        <p className="cal-price-note">
-          {planKeyFromHref(plan.href) === "solo"
-            ? t("Get 3 bookings weekly or receive a full refund.")
-            : t("Get managed campaigns with bookings guarantees.")}
-        </p>
-        <p className="cal-price-amount">
-          {intro ? (
-            <>
-              {intro.price}
-              <small>
-                {intro.was ? <s className="cal-price-was">{intro.was}</s> : null}
-                {t(intro.term)}
-              </small>
-            </>
-          ) : monthly ? (
-            <>
-              {monthly[1]}
-              <small>/{t(monthly[2])}</small>
-            </>
-          ) : (
-            t(plan.price)
-          )}
-        </p>
+        {intro ? (
+          <OfferDetails plan={plan} intro={intro} />
+        ) : (
+          <>
+            <h2 className="cal-price-name">{t(plan.name)}</h2>
+            <p className="cal-price-note">{note}</p>
+            <p className="cal-price-amount">
+              {monthly ? (
+                <>
+                  {monthly[1]}
+                  <small>/{t(monthly[2])}</small>
+                </>
+              ) : (
+                t(plan.price)
+              )}
+            </p>
+          </>
+        )}
         {current ? (
           <span className="cal-price-cta is-current">{t("Your current plan")}</span>
         ) : plan.href.startsWith("http") ? (
@@ -298,6 +294,7 @@ function PricingCard({
   subscribeCta?: string;
   site?: boolean;
 }) {
+  const { locale, t } = useSiteLocale();
   const intro = offer ? plan.intro : undefined;
   const planKey = planKeyFromHref(plan.href);
   const cta = planKey === "solo" && subscribeCta ? subscribeCta : plan.cta;
@@ -305,10 +302,20 @@ function PricingCard({
   // Legacy lifetime members remain covered by the Pro feature set, so the
   // card must never offer them a redundant monthly subscription.
   const isCoveredByLegacyPlan = currentPlan === "lifetime" && planKey === "solo";
+  // Lifetime purchases have their own refund terms.
+  const note = planKey === "enterprise" ? (
+    t("Get managed campaigns with bookings guarantees.")
+  ) : isCoveredByLegacyPlan ? (
+    t("Your lifetime plan includes everything in Pro.")
+  ) : (
+    <Link href={localePath(locale, "/minimum-booking-guarantee")} className="underline underline-offset-4">
+      {t("3 bookings a week, guaranteed.")}
+    </Link>
+  );
   // Marketing /pricing uses Cursor's 44px pills; the in-app upgrade screens
   // keep the full-width Material buttons.
   if (site) {
-    return <SitePricingCard plan={plan} intro={intro} cta={cta} current={isCurrent || isCoveredByLegacyPlan} />;
+    return <SitePricingCard plan={plan} intro={intro} note={note} cta={cta} current={isCurrent || isCoveredByLegacyPlan} />;
   }
 
   const ctaClass = site
@@ -325,35 +332,24 @@ function PricingCard({
           : // A plain string, then the offer's classes: Tailwind does not see
             // a class that runs straight into a `${`.
             "flex h-full w-full flex-col rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] p-5 text-left text-[var(--md-sys-color-on-surface)] md:p-7" +
-            (intro?.label ? " cal-offer-card cal-offer-app" : "")
+            (intro ? " cal-offer-card cal-offer-app" : "")
       }
     >
-      {intro?.label ? <OfferScene headline={intro.label} ends={intro.ends} /> : null}
-      <h2
-        className={
-          site
-            ? "text-lg font-normal text-[var(--md-sys-color-on-surface)]"
-            : "text-lg font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] md:text-xl"
-        }
-      >
-        {plan.name}
-      </h2>
-
-      <PlanPrice price={plan.price} cadence={plan.cadence} intro={intro} site={site} />
-
-      {planKey === "solo" ? (
-        <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
-          {/* The bookings guarantee belongs to the monthly plan. A lifetime
-              purchase is refunded on its own terms (AppSumo's, for a license),
-              so this card must not promise it to a lifetime holder. */}
-          {isCoveredByLegacyPlan
-            ? "Your lifetime plan includes everything in Pro."
-            : "Get 3 bookings weekly or receive a full refund."}
-        </p>
+      {intro ? (
+        <>
+          <OfferScene headline={intro.label} ends={intro.ends} />
+          <OfferDetails plan={plan} intro={intro} />
+        </>
       ) : (
-        <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
-          Get managed campaigns with bookings guarantees.
-        </p>
+        <>
+          <h2 className="text-lg font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] md:text-xl">
+            {plan.name}
+          </h2>
+          <PlanPrice price={plan.price} cadence={plan.cadence} />
+          <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--md-sys-color-on-surface-variant)]">
+            {note}
+          </p>
+        </>
       )}
 
       {plan.includes ? (

@@ -406,7 +406,7 @@ function pricingMarkdown() {
   const plans = pricingPlans
     .map((plan) => {
       const features = plan.features.map((feature) => `- ${feature}`).join("\n");
-      const price = plan.intro && offerLive ? `${plan.intro.price} ${plan.intro.term}` : plan.price;
+      const price = plan.intro && offerLive ? `${plan.intro.price}, then ${plan.price}` : plan.price;
       return `## ${plan.name}\n\n${price}${plan.includes ? `\n\n${plan.includes}` : ""}\n\n${features}\n\n[${plan.cta}](${internalMarkdownHref(plan.href)})`;
     })
     .join("\n\n");

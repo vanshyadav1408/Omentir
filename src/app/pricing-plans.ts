@@ -10,13 +10,9 @@ export type PricingPlan = {
   name: string;
   price: string;
   cadence: string;
-  // What a first-time buyer pays in place of `price`, shown as the amount
-  // with `term` beside it. Past customers and subscribers see `price`.
-  // `label` is the offer's headline over the card, `ends` the line under it
-  // that says when the offer is over, and `was` the regular price of the same
-  // months, shown struck through. The cards drop it at local midnight
-  // (proOfferEndsHere).
-  intro?: { price: string; term: string; was?: string; label?: string; ends?: string };
+  // New customers see the whole introductory price first, then the monthly
+  // price. The banner and offer end together at local midnight (proOfferEndsHere).
+  intro?: { price: string; label: string; ends: string };
   cta: string;
   href: string;
   featured: boolean;
@@ -60,17 +56,15 @@ export const pricingPlans: PricingPlan[] = [
     price: "$49/month",
     // Keep the displayed deadline in sync with src/lib/whop-plan-selection.ts.
     intro: {
-      price: "$49",
-      was: "$98",
-      term: "for 2 months, then $49/month",
+      price: "2 months for $49",
       label: "1 month free",
       ends: "Ends 6 January",
     },
     cadence: "",
-    cta: "Start Now",
+    cta: "Get Pro",
     href: "/checkout?plan=solo",
     featured: true,
-    includes: "Everything you need, guaranteed",
+    includes: "What's included",
     features: planFeatures,
   },
   {
