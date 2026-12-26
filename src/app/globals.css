@@ -12217,14 +12217,21 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .nx-pin {
   position: sticky;
-  top: 0;
-  height: 100svh;
+  top: var(--nx-bar, 0px);
+  height: calc(100svh - var(--nx-bar, 0px));
   overflow: hidden;
 }
 
 .nx-home {
   --nx-gold: #ffda72;
   --nx-ice: #a0bff0;
+}
+
+/* While the offer bar is open the menu sits lower: the bar's height, less
+   the 14px the menu moves up to meet it. Pinned acts drop by the same
+   amount, so their headings keep clear of the menu. */
+.nx-home:has(.cal-offer-banner) {
+  --nx-bar: calc(var(--banner-height) - 14px);
 }
 
 /* Act 1: full-screen winter hero. The headline blurs away, a
@@ -12234,6 +12241,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 .nx-hero .nx-pin {
+  top: 0;
   height: 100dvh;
 }
 
@@ -13168,7 +13176,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
   :root:root .nx-home .nx-faq .cal-faq-heading {
     position: sticky;
-    top: 114px;
+    top: calc(114px + var(--nx-bar, 0px));
     text-align: left;
   }
 
@@ -15379,6 +15387,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
   .nx-pin {
     position: relative;
+    top: auto;
     /* Hidden would make this box the scroller for the sky and note timelines. */
     overflow: clip;
   }

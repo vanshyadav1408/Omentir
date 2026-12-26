@@ -23,6 +23,8 @@ test("the offer links to Pro above the navigation so visitors can still use the 
   expect(banner).not.toContain("Get Pro");
   expect(banner).toContain("New Year Offer: Get 1 Month of Omentir for Free");
   expect(banner).not.toContain("/checkout");
+  // A visitor must be able to dismiss the bar: it stays on screen while they scroll.
+  expect(banner).toContain('<button type="button" aria-label="Close"');
   expect(navigation).not.toContain("New Year Offer: Get 1 Month of Omentir for Free");
   expect(navigation).toContain('href="/pricing"');
 });
