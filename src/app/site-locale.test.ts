@@ -159,7 +159,7 @@ describe("Chinese copy", () => {
     plan.name,
     plan.price,
     plan.cta,
-    ...(plan.intro ? [plan.intro.price, `Then ${plan.price}`, plan.intro.label, plan.intro.ends] : []),
+    ...(plan.intro ? [plan.intro.price, `Then ${plan.price}`, plan.intro.label] : []),
     ...(plan.includes ? [plan.includes] : []),
     ...plan.features,
   ]);

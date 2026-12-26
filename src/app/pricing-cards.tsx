@@ -121,7 +121,7 @@ function PricingCard({
 
   return (
     <article id={planKey === "solo" ? "pro" : undefined} className={`cal-price${intro ? " cal-offer-card" : ""}${site ? "" : " cal-price-app"}`}>
-      {intro ? <OfferScene headline={t(intro.label)} ends={t(intro.ends)} /> : null}
+      {intro ? <OfferScene headline={t(intro.label)} /> : null}
       <div className="cal-price-top">
         <div className="cal-price-heading">
           <h2>{t(plan.name)}</h2>

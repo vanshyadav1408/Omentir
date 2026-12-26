@@ -72,7 +72,7 @@ describe("upgrade page plan cards", () => {
     }
   });
 
-  test("the New Year offer and its deadline belong to Pro alone, before the price", () => {
+  test("only Pro advertises the New Year offer and the server leaves the local countdown to the browser", () => {
     for (const site of [true, false]) {
       const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
       const [before, pro, enterprise] = html.split("<article");
@@ -81,7 +81,8 @@ describe("upgrade page plan cards", () => {
       expect(pro).toContain('id="pro"');
       expect(offer).toContain("New Year offer");
       expect(offer).toContain("1 month free");
-      expect(offer).toContain("Ends 6 January");
+      expect(pro).not.toContain("Ends 6 January");
+      expect(pro).not.toContain('role="timer"');
       expect(html.match(/1 month free/g)).toHaveLength(1);
       expect(enterprise).not.toContain("1 month free");
     }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { isProOfferLive } from "@/lib/whop-plan-selection";
 import { AskAiMenu } from "./ask-ai-menu";
 import FeatureMenu from "./feature-menu";
 import HeaderAuth from "./header-auth";
@@ -9,6 +10,8 @@ import MarketingHeaderFrame from "./marketing-header-frame";
 import SiteSnow from "./site-snow";
 import MarketingFooter from "./marketing-footer";
 import { MarketingMobileMenuButton } from "./marketing-mobile-nav";
+import { pricingPlans } from "./pricing-plans";
+import { ProOfferBanner } from "./pro-offer";
 import { localePath, type SiteLocale } from "./site-locale";
 import { siteT } from "./site-messages";
 
@@ -24,11 +27,13 @@ export function MarketingHeader({
   locale?: SiteLocale;
 }) {
   const t = siteT(locale);
+  const intro = pricingPlans.find((plan) => plan.name === "Pro")?.intro;
   return (
     <>
       <SiteSnow />
       <div className="cal-site cal-header">
         <MarketingHeaderFrame transparentAtTop={transparentAtTop}>
+          {intro && isProOfferLive() ? <ProOfferBanner price={intro.price} /> : null}
           {/* Width + gutters from .omentir-primary-width.
               Desktop: logo | nav centered in full header | actions */}
           <header className="omentir-primary-width relative flex h-[52px] min-w-0 items-center gap-2 md:gap-4">

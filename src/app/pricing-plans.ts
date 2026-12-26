@@ -11,7 +11,7 @@ export type PricingPlan = {
   price: string;
   // New customers see the whole introductory price first, then the monthly
   // price. The banner and offer end together at local midnight (proOfferEndsHere).
-  intro?: { price: string; label: string; ends: string };
+  intro?: { price: string; label: string };
   cta: string;
   href: string;
   featured: boolean;
@@ -40,11 +40,9 @@ export const pricingPlans: PricingPlan[] = [
   {
     name: "Pro",
     price: "$49/month",
-    // Keep the displayed deadline in sync with src/lib/whop-plan-selection.ts.
     intro: {
       price: "2 months for $49",
       label: "1 month free",
-      ends: "Ends 6 January",
     },
     cta: "Get Pro",
     href: "/checkout?plan=solo",

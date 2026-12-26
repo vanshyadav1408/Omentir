@@ -71,6 +71,7 @@ export default function MarketingHeaderFrame({
     <div
       ref={frameRef}
       data-marketing-header=""
+      data-at-top={atTop}
       className={`${FRAME_BASE} ${transparent ? FRAME_CLEAR : FRAME_SOLID}`}
     >
       {children}

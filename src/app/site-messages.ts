@@ -199,7 +199,8 @@ export const ZH: Readonly<Record<string, string>> = {
   "Then $49/month": "之后每月 $49",
   "New Year offer": "新年特惠",
   "1 month free": "送 1 个月",
-  "Ends 6 January": "1 月 6 日截止",
+  Ends: "倒计时",
+  "1 month free on Pro": "专业版送 1 个月",
   // The offer timer's units: days, hours, minutes, seconds.
   d: "天",
   h: "时",
