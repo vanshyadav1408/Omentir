@@ -103,17 +103,16 @@ export function ProOfferBanner({ price }: { price: string }) {
 
   return (
     <Link href={localePath(locale, "/pricing#pro")} className="cal-offer-banner">
-      <span className="cal-banner-copy">
-        <span>{t("New Year offer")}</span>
-        <strong>{t("1 month free on Pro")}</strong>
-      </span>
-      <span className="cal-banner-details">
-        <span>{t(price)}</span>
+      <span className="cal-banner-event">
+        <span className="cal-banner-label">{t("New Year offer")}</span>
         <OfferCountdown />
       </span>
-      <OfferSkyline />
-      <span className="cal-banner-action">
-        {t("Get Started")} <span aria-hidden="true">&rarr;</span>
+      <strong className="cal-banner-copy">{t("1 month free on Pro")}</strong>
+      <span className="cal-banner-details">
+        <span>{t(price)}</span>
+        <span className="cal-banner-action">
+          {t("Get Started")} <span aria-hidden="true">&rarr;</span>
+        </span>
       </span>
     </Link>
   );

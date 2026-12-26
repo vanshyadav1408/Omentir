@@ -8331,67 +8331,49 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 .cal-offer-banner {
   --banner-height: 36px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 22px;
+  gap: 12px;
   padding-inline: 22px;
   height: var(--banner-height);
-  background: #101933;
-  box-shadow: inset 0 -1px rgb(255 219 142 / 0.2);
-  color: white;
+  background: linear-gradient(100deg, #ffda85, #fff0c1 50%, #ffda85);
+  color: #101933;
   font: 500 13px / 1 var(--font-site-sans);
   white-space: nowrap;
 }
 
-.cal-banner-copy {
+.cal-banner-event,
+.cal-banner-details {
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 14px;
 }
 
-.cal-banner-copy > span {
-  font-size: 10px;
-  font-weight: 650;
+.cal-banner-label {
+  font-size: 11px;
+  font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #ffdb8e;
-}
-
-.cal-banner-copy strong {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.018em;
-}
-
-.cal-banner-details {
-  display: grid;
-  grid-template-columns: max-content minmax(148px, max-content);
-  align-items: center;
-  gap: 15px;
-  height: 18px;
-  margin-inline: auto;
-}
-
-.cal-banner-details > span:first-child {
-  padding-right: 15px;
-  border-right: 1px solid rgb(255 255 255 / 0.22);
 }
 
 .cal-offer-banner .cal-offer-timer {
   display: flex;
   gap: 0.36em;
+  padding-left: 14px;
+  border-left: 1px solid rgb(16 25 51 / 0.25);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: #c6cfe4;
 }
 
-.cal-offer-banner > svg {
-  height: 100%;
-  margin-left: -46px;
-  background: radial-gradient(ellipse 64% 120% at 77% 110%, #ec9179, #614a96 41%, transparent 85%);
-  mask-image: linear-gradient(90deg, transparent 34%, #000 55% 94%, transparent);
-  pointer-events: none;
+.cal-banner-copy {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.cal-banner-details {
+  justify-content: flex-end;
 }
 
 .cal-banner-action {
@@ -8401,18 +8383,18 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 0 12px;
   height: 24px;
   border-radius: 9999px;
-  background: #ffdb8e;
-  color: #101933;
+  background: #101933;
+  color: #fff;
   font-size: 12px;
   font-weight: 600;
 }
 
 .cal-offer-banner:hover .cal-banner-action {
-  background: #ffe7b2;
+  background: #25345b;
 }
 
 .cal-offer-banner:focus-visible {
-  outline: 2px solid #ffdb8e;
+  outline: 2px solid #101933;
   outline-offset: -2px;
 }
 
@@ -8426,10 +8408,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 @media (max-width: 899px) {
-  .cal-banner-details {
-    grid-template-columns: minmax(148px, max-content);
-  }
-
   .cal-banner-details > span:first-child,
   .cal-offer-banner + header :is(nav, .cal-header-auth) {
     display: none;
@@ -8440,23 +8418,32 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   }
 }
 
-@media (max-width: 767px) {
-  .cal-offer-banner {
-    --banner-height: 34px;
-    gap: clamp(6px, 5vw - 10px, 12px);
-    padding-inline: 12px;
-  }
-
-  .cal-banner-copy > span {
+@media (min-width: 540px) and (max-width: 899px) {
+  .cal-banner-event:has(.cal-offer-timer) .cal-banner-label {
     display: none;
   }
 
-  .cal-banner-copy strong {
-    font-size: 14px;
+  .cal-offer-banner .cal-offer-timer {
+    padding: 0;
+    border: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .cal-offer-banner {
+    --banner-height: 34px;
+    gap: 6px;
+    padding-inline: 12px;
   }
 
-  .cal-offer-banner > svg {
-    margin-left: -39px;
+  .cal-banner-copy {
+    font-size: clamp(13px, 3.6vw, 15px);
+  }
+
+  .cal-banner-label {
+    letter-spacing: normal;
+    text-transform: none;
+    font-weight: 500;
   }
 
   .cal-banner-action {
@@ -8465,7 +8452,18 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 @media (max-width: 539px) {
-  .cal-banner-details {
+  .cal-offer-banner .cal-offer-timer {
+    display: none;
+  }
+}
+
+@media (max-width: 389px) {
+  .cal-banner-action {
+    font-size: 11px;
+    padding: 0 8px;
+  }
+
+  .cal-banner-action > span {
     display: none;
   }
 }
@@ -11838,7 +11836,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   gap: 0;
 }
 
-.cal-offer-timer b {
+.cal-offer-scene .cal-offer-timer b {
   font-weight: 650;
   color: #fff;
 }
@@ -11851,8 +11849,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .cal-offer-scene use,
-  .cal-offer-banner use {
+  .cal-offer-scene use {
     transform-box: fill-box;
     transform-origin: center;
     animation: cal-offer-burst 5.4s ease-out infinite;
