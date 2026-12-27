@@ -665,6 +665,8 @@ type PostReading = {
   keepCollecting: () => boolean;
   // Something could not be read now and may be readable later today.
   missedSome: boolean;
+  // Watched links LinkedIn has no page for, so the user can replace them.
+  deadLinks: Set<string>;
   // LinkedIn holds people search back on every account for now.
   searchPaused: () => boolean;
 };
@@ -793,8 +795,10 @@ async function collectFromLinkedInSource(
         isCompany: parsed.isCompany,
         limit: stealMode ? STEAL_POST_FETCH_LIMIT : Math.max(SOURCE_POST_LIMIT, 12),
       });
+      reading.deadLinks.delete(input.sourceUrl);
     } catch (error) {
       if (isAccountRefused(error)) throw error;
+      if (error instanceof LinkedInResponseError && error.status === 404) reading.deadLinks.add(input.sourceUrl);
       reading.missedSome ||= isTemporaryFailure(error);
       await logSourceError(reading.agent, labelOf(label), error);
     }
@@ -1149,6 +1153,8 @@ async function collectFromIntentSignals(input: {
   roleVocabulary: string[];
   daySlot: number;
   deadline: number;
+  // A search or lookup that failed may work later today.
+  onFailure: () => void;
 }) {
   let added = 0;
   const fits = (title = "") => Boolean(title) && matchesTargetTitle(title, input.matchTitles, input.roleVocabulary);
@@ -1190,6 +1196,7 @@ async function collectFromIntentSignals(input: {
         // By round, like the companies: a slot a day would always pair the same
         // titles with the same industry.
         const people = await findSignalCompanyPeople(event, input.titles, search.round).catch(async (error) => {
+          input.onFailure();
           await logSourceError(input.agent, `Signal "${INTENT_SIGNAL_LABELS[search.trigger]}" (${event.company?.name})`, error);
           return [];
         });
@@ -1208,6 +1215,7 @@ async function collectFromIntentSignals(input: {
         for (const person of buyers) add(event, person, conflicts.has(person.linkedInUrl));
       }
     } catch (error) {
+      input.onFailure();
       await logSourceError(
         input.agent,
         `Signal "${INTENT_SIGNAL_LABELS[search.trigger]}" (${search.subject})`,
@@ -1517,6 +1525,7 @@ const NOTHING_FOUND = {
   searchPausedUntil: 0,
   // The agent card says so.
   searchProblem: undefined as Agent["searchProblem"],
+  deadLinks: [] as string[],
   // Everything was read and everyone found was judged.
   finished: false,
 };
@@ -1851,6 +1860,8 @@ export async function runPeopleEngineForAgent(input: {
     skipPeople: new Set(ownProfile ? profileSearchKeys(ownProfile) : []),
     keepCollecting: shouldKeepCollecting,
     missedSome: false,
+    // A run can end before it reaches every link, so what is known stays.
+    deadLinks: new Set(agent.deadLinks?.filter((url) => asked.comments.includes(url))),
     searchPaused: () => Boolean(peopleSearchPausedUntil()),
   };
   const searching: PeopleSearching = {
@@ -1927,6 +1938,9 @@ export async function runPeopleEngineForAgent(input: {
       roleVocabulary,
       daySlot,
       deadline,
+      onFailure: () => {
+        reading.missedSome = true;
+      },
     });
   }
 
@@ -2272,9 +2286,14 @@ export async function runPeopleEngineForAgent(input: {
     // an article counts for two weeks. Once a profile view has turned them down,
     // do not spend another unless the agent asks for something else or, for
     // Intent Signals, there is a new event.
+    // Until 2026-12-27 a comment had to state a need. The mark gives those turned
+    // down for that one more look.
+    const ruleMark = signalAgent && candidate.signals.some(({ signalType }) => signalType === "post_comment")
+      ? ["comment is reason enough"]
+      : [];
     const viewKey = JSON.stringify([
       agent.id, candidate.personKey, product, agent.prompt, agent.filters, matchTitles, targetLocations, blockedNames,
-      signalAgent ? candidate.signals.map(eventKey).sort() : [],
+      signalAgent ? candidate.signals.map(eventKey).sort() : [], ...ruleMark,
     ]);
     // Where someone lives and works is the same for every agent and wording. An
     // announced job is not on the profile yet, so there only the event counts.
@@ -2461,7 +2480,7 @@ export async function runPeopleEngineForAgent(input: {
     // A weak signal can recur across runs. Reconsider it only when the
     // product, the role or the evidence changes. Storage hashes this key.
     const signalKey = signalAgent ? JSON.stringify([
-      agent.id, candidate.personKey, product, enrichedLead.title, enrichedLead.company, roleSeen, evidence,
+      agent.id, candidate.personKey, product, enrichedLead.title, enrichedLead.company, roleSeen, evidence, ...ruleMark,
     ]) : "";
     if (signalKey && wasRejected(signalKey)) {
       knownRejected += 1;
@@ -2728,6 +2747,7 @@ export async function runPeopleEngineForAgent(input: {
       : !showedNobody || searching.failed ? undefined
       : linkedInPeopleSearchPausedUntil(input.account.accountId) ? "paused" as const
       : "empty" as const,
+    deadLinks: [...reading.deadLinks],
     finished: readEverything && !leftover.length,
   };
 }

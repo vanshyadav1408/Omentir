@@ -14,7 +14,7 @@ mock.module("./firebase", () => ({
 let agent: Agent;
 let attempts: number;
 let counted = 0;
-let result: { leadsAdded: number; signalsObserved?: number; finished?: boolean; filterCapReached?: boolean; searchPausedUntil?: number; searchProblem?: string };
+let result: { leadsAdded: number; signalsObserved?: number; finished?: boolean; filterCapReached?: boolean; searchPausedUntil?: number; searchProblem?: string; deadLinks?: string[] };
 let ended: (run: { ok: boolean; nextRunAt?: string }) => void;
 const data = await import("./data");
 mock.module("./data", () => ({
@@ -59,7 +59,7 @@ afterAll(() => {
 const now = Date.parse("2026-12-24T09:00:00.000Z");
 const HALF_AN_HOUR = "2026-12-24T09:30:00.000Z";
 const search = () =>
-  new Promise<{ ok: boolean; nextRunAt?: string; searchProblem?: string }>((resolve) => {
+  new Promise<{ ok: boolean; nextRunAt?: string; searchProblem?: string; deadLinks?: string[] }>((resolve) => {
     ended = resolve;
     void runAutomationTick({ scheduled: true, dryRun: false });
   });
@@ -99,16 +99,29 @@ test("LinkedIn's monthly search limit is kept on the agent, so its card can say 
   expect(await search()).toEqual({ ok: true, searchProblem: "limited", nextRunAt: HALF_AN_HOUR });
 });
 
-test("a Steal agent that found nobody new does not read the same posts again today", async () => {
-  agent = { ...agent, mode: "steal_customers", signalSources: { competitorUrls: ["https://www.linkedin.com/company/rival"], founderUrls: [], keywords: [] } };
-  result = { leadsAdded: 0, finished: true };
-  expect(await search()).toEqual({ ok: true });
-  // It found people, or could not finish (no time, LinkedIn refused, scoring
-  // was down): there may be more.
-  result = { leadsAdded: 2, finished: true };
-  expect(await search()).toEqual({ ok: true, nextRunAt: HALF_AN_HOUR });
-  result = { leadsAdded: 0, finished: false };
-  expect(await search()).toEqual({ ok: true, nextRunAt: HALF_AN_HOUR });
+test("a Steal or Intent Signals agent that found nobody new does not read the same posts again today", async () => {
+  const signalSources = { competitorUrls: ["https://www.linkedin.com/company/rival"], founderUrls: [], keywords: [] };
+  for (const change of [
+    { mode: "steal_customers" as const, signalSources },
+    // Read the same 135 people five times in one night on 2026-12-26.
+    { mode: "signals" as const, signalSources: { ...signalSources, triggers: ["competitor_engagement" as const] } },
+  ]) {
+    agent = { ...agent, ...change };
+    result = { leadsAdded: 0, finished: true };
+    expect(await search()).toEqual({ ok: true });
+    // It found people, or could not finish (no time, LinkedIn refused, scoring
+    // was down): there may be more.
+    result = { leadsAdded: 2, finished: true };
+    expect(await search()).toEqual({ ok: true, nextRunAt: HALF_AN_HOUR });
+    result = { leadsAdded: 0, finished: false };
+    expect(await search()).toEqual({ ok: true, nextRunAt: HALF_AN_HOUR });
+  }
+});
+
+test("competitor links LinkedIn has no page for are kept on the agent, so its card can name them", async () => {
+  const deadLinks = ["https://www.linkedin.com/company/gone"];
+  result = { leadsAdded: 1, deadLinks };
+  expect(await search()).toEqual({ ok: true, deadLinks, nextRunAt: HALF_AN_HOUR });
 });
 
 test("a regular agent short of its target still gets four searches a day", async () => {

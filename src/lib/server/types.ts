@@ -260,6 +260,8 @@ export type Agent = {
   // limit (about three people per search), a pause, or an empty answer.
   // Rewritten by every run.
   searchProblem?: "limited" | "paused" | "empty";
+  // Watched competitor links LinkedIn has no page for. Rewritten by every run.
+  deadLinks?: string[];
   targetGroupId: string;
   targetGroupName: string;
   status: "active" | "paused" | "running" | "error";

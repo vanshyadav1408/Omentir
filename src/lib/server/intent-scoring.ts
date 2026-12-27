@@ -5,11 +5,12 @@ import type { Lead, ProductProfile } from "./types";
 
 const MIN_INTENT_SCORE = 50;
 
-// The event itself is the reason to write. News of a raise or a new role almost
-// never spells out a need for one product, so need ranks these leads and does
-// not decide them. Fit, authority and freshness do.
+// The event itself is the reason to write. News of a raise or a new role, or a
+// comment under a competitor's post, almost never spells out a need for one
+// product, so need ranks these leads and does not decide them. Fit, authority
+// and freshness do.
 function isEventSignal(type: IntentEvidence["type"]) {
-  return type === "funding" || type === "new_job";
+  return type === "funding" || type === "new_job" || type === "post_comment";
 }
 
 // The people index sometimes shows a predecessor and successor as current.

@@ -21,6 +21,7 @@ export type AgentStatusFacts = {
   nextRunAt?: string;
   // Why LinkedIn showed few or no people in the last lead search.
   searchProblem?: Agent["searchProblem"];
+  deadLinks?: string[];
   // The agent's lead group has at least one lead.
   hasLeads?: boolean;
   // The LinkedIn account the agent's outreach would send from is connected.
@@ -79,7 +80,10 @@ export function describeAgentStatus(
   const nextSearch =
     facts.findsLeads && facts.nextRunAt
       ? ` Next lead search ${due ? "is about to start" : formatAt(facts.nextRunAt)}.` +
-        (facts.searchProblem ? ` ${SEARCH_PROBLEM[facts.searchProblem]}` : "")
+        (facts.searchProblem ? ` ${SEARCH_PROBLEM[facts.searchProblem]}` : "") +
+        (facts.deadLinks?.length
+          ? ` LinkedIn has no page at ${facts.deadLinks.map((url) => url.replace(/^https?:\/\/(www\.)?/, "")).join(", ")}. Replace ${facts.deadLinks.length > 1 ? "these links" : "this link"} in Setup.`
+          : "")
       : "";
   // Sends do not depend on the search, and a failed one runs again by itself,
   // so it is only a note behind the line the agent would get without it.

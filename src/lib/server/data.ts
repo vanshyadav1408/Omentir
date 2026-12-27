@@ -1615,8 +1615,8 @@ export async function updateAgent(
     // agent active made it due again, so the next tick started a second search.
     const saved = { ...patch, ...(current.status === "error" ? { status: "active" as const } : {}) };
     // The problem was the search as it was. The next run says it again if it holds.
-    transaction.update(ref, { ...saved, searchProblem: FieldValue.delete() });
-    return { ...current, ...saved, searchProblem: undefined };
+    transaction.update(ref, { ...saved, searchProblem: FieldValue.delete(), deadLinks: FieldValue.delete() });
+    return { ...current, ...saved, searchProblem: undefined, deadLinks: undefined };
   });
 }
 
@@ -1746,7 +1746,7 @@ async function updateAgentDoc(agentId: string, patch: Record<string, unknown>): 
 export async function markAgentRun(
   agent: Agent,
   ok: boolean,
-  options?: { nextRunAt?: string; searchProblem?: Agent["searchProblem"] },
+  options?: { nextRunAt?: string; searchProblem?: Agent["searchProblem"]; deadLinks?: string[] },
 ) {
   const nextRunAt = options?.nextRunAt || (await nextAgentSlot(agent));
   const ref = collection<Agent>("agents").doc(agent.id);
@@ -1759,6 +1759,8 @@ export async function markAgentRun(
       lastRunAt: nowIso(),
       runStartedAt: FieldValue.delete(),
       searchProblem: options?.searchProblem || FieldValue.delete(),
+      // Only a search that ran says something about the links.
+      ...(options?.deadLinks ? { deadLinks: options.deadLinks.length ? options.deadLinks : FieldValue.delete() } : {}),
       nextRunAt,
       updatedAt: nowIso(),
     });

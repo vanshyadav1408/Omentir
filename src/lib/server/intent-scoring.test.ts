@@ -18,9 +18,9 @@ test("neither authority nor need alone can qualify a lead", () => {
   }
 });
 
-test("a raise or a new role is reason enough for a decision maker, but still ranks below proven need", () => {
+test("a raise, a new role or a comment on a competitor is reason enough for a decision maker, but still ranks below proven need", () => {
   const generic = { ...answers, need: rating(1) };
-  for (const type of ["funding", "new_job"] as const) {
+  for (const type of ["funding", "new_job", "post_comment"] as const) {
     const event = scoreIntent(generic, [{ ...item, type }], true, now);
     expect(event.qualified).toBe(true);
     expect(event.intent.score).toBeLessThan(scoreIntent(answers, [item], true, now).intent.score);
@@ -28,7 +28,7 @@ test("a raise or a new role is reason enough for a decision maker, but still ran
     expect(scoreIntent({ ...generic, authority: rating(1) }, [{ ...item, type }], true, now).qualified).toBe(false);
     expect(scoreIntent(generic, [{ ...item, type, observedAt: daysAgo(15) }], true, now).qualified).toBe(false);
   }
-  for (const type of ["hiring", "topic_post", "post_comment"] as const) {
+  for (const type of ["hiring", "topic_post"] as const) {
     expect(scoreIntent(generic, [{ ...item, type }], true, now).qualified).toBe(false);
   }
 });

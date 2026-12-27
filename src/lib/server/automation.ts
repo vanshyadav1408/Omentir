@@ -192,6 +192,7 @@ import { sendPlatformStatsSnapshot } from "./platform-stats";
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { getBlockedCountryKeys, newExclusionCheck, type ExclusionCheck } from "./blacklist";
 import { isLocationBlocked } from "@/lib/exclusions";
+import { agentSignalTriggers } from "@/lib/intent-signals";
 import { campaignSenderIds, enrollmentSenderId } from "@/lib/sender-rotation";
 import {
   emailWasSkipped,
@@ -849,9 +850,10 @@ async function runAgents(mode: AutomationSafetyMode) {
           usage.day,
           result.leadsAdded,
         );
-        // A Steal agent that read everything and saved nobody would only read
-        // the same posts again today.
-        const readInVain = isStealCustomersAgent(agent) && !result.leadsAdded && result.finished;
+        // A Steal or Intent Signals agent that read everything and saved nobody
+        // would only read the same posts and news again today.
+        const readInVain = (isStealCustomersAgent(agent) || agentSignalTriggers(agent).length > 0) &&
+          !result.leadsAdded && result.finished;
         const shouldRefill =
           !readInVain &&
           updatedUsage.discoveredLeads < dailyTarget &&
@@ -859,6 +861,7 @@ async function runAgents(mode: AutomationSafetyMode) {
         const next = shouldRefill ? await leadChecks() : null;
         await markAgentRun(agent, true, {
           searchProblem: result.searchProblem,
+          deadLinks: result.deadLinks,
           nextRunAt: result.filterCapReached
             ? // After midnight it would use up the day its own next search is for.
               (next?.day === usage.day && next.lookAgainAt) || (await nextDayAgentSlot(agent))

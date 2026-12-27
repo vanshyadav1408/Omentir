@@ -18,6 +18,9 @@ let known: Partial<Lead>[];
 // People the database refuses to save.
 let unsaved: string[];
 // Live profiles that differ from what the web said.
+// Company pages and searches that fail.
+let broken: Record<string, Error>;
+let need: number | undefined;
 let live: Record<string, { profile: Partial<SignalPerson>; currentJobs: { title: string; company: string }[] } | Error>;
 const rejected = new Set<string>();
 const claims: boolean[] = [];
@@ -35,7 +38,7 @@ globalThis.fetch = (async (_url, init) => {
   const relevant = state.sender_product.useCases.includes("Automate outreach");
   return Response.json({ answers: {
     fit: { type: "score", score: 4 },
-    need: { type: "score", score: relevant ? 3 : 0 },
+    need: { type: "score", score: need ?? (relevant ? 3 : 0) },
     authority: { type: "score", score: 3 },
     ...(questions.proof ? { proof: { type: "choice", choice: "s1" } } : {}),
   } });
@@ -93,7 +96,10 @@ mock.module("./workspace-lead-history", () => ({
   claimWorkspaceLead: async () => async (done: boolean) => claims.push(done),
 }));
 mock.module("./intent-signals", () => ({
-  findSignalEvents: async ({ trigger }: { trigger: string }) => events.filter((event) => event.trigger === trigger),
+  findSignalEvents: async ({ trigger }: { trigger: string }) => {
+    if (broken[trigger]) throw broken[trigger];
+    return events.filter((event) => event.trigger === trigger);
+  },
   findSignalCompanyPeople: companyLookups,
 }));
 mock.module("./linkedin", () => ({
@@ -108,9 +114,12 @@ mock.module("./linkedin", () => ({
   searchLinkedInProfiles: async () => [],
   searchLinkedInProfilesAtCompanies: async () => [],
   retrieveOwnLinkedInProfile: async () => ({ publicIdentifier: "sender", location: "Boston" }),
-  listLinkedInPostsForProfile: async ({ identifier }: { identifier: string }) => [
-    { id: identifier, text: "Product update", url: `https://linkedin.com/posts/${identifier}`, created_at: postDate },
-  ],
+  listLinkedInPostsForProfile: async ({ identifier }: { identifier: string }) => {
+    if (broken[identifier]) throw broken[identifier];
+    return [
+      { id: identifier, text: "Product update", url: `https://linkedin.com/posts/${identifier}`, created_at: postDate },
+    ];
+  },
   listLinkedInPostComments: async () => [
     { profile: person("commenter"), text: "How do you automate outbound follow-ups for a new sales team?" },
   ],
@@ -133,6 +142,7 @@ const { runPeopleEngineForAgent } = await import("./people-engine");
 let running: Agent;
 
 let change: Partial<NonNullable<Agent["signalSources"]>>;
+let deadLinks: string[] | undefined;
 async function discover(...triggers: IntentSignalTrigger[]) {
   const agent: Agent = {
     id: "agent", workspaceId: "ws", mode: "signals", targetGroupId: "group",
@@ -146,9 +156,9 @@ async function discover(...triggers: IntentSignalTrigger[]) {
       ...change,
     },
   };
-  running = agent;
-  await runPeopleEngineForAgent({
-    agent, account: { id: "account" } as LinkedInAccount, profile: product, timezone: "UTC",
+  running = { ...agent, deadLinks };
+  return runPeopleEngineForAgent({
+    agent: running, account: { id: "account" } as LinkedInAccount, profile: product, timezone: "UTC",
   });
 }
 
@@ -169,6 +179,9 @@ beforeEach(() => {
   known = [];
   unsaved = [];
   live = {};
+  broken = {};
+  need = undefined;
+  deadLinks = undefined;
   saved.length = 0;
   promoted.length = 0;
   postDate = ago(1);
@@ -236,6 +249,33 @@ test("only a dated substantive comment qualifies, never the bare like on the sam
   expect(viewed).not.toContain("rival");
   // A failure reading likes must not cost us comments we already have.
   expect(reactions).not.toHaveBeenCalled();
+});
+
+test("a comment on a competitor's post is a signal without spelling out a need", async () => {
+  // Buyers under a rival's post write "So cool!" far more often than what they
+  // want to buy. Asking for that left an agent with 0 leads from 73 commenters.
+  need = 0;
+  await discover("competitor_engagement");
+  expect(saved.map((lead) => lead.name)).toEqual(["commenter"]);
+});
+
+test("a competitor link without a page is reported until it opens or is taken off", async () => {
+  const [gone, slow, fine] = ["gone", "slow", "fine"].map((name) => `https://linkedin.com/company/${name}`);
+  change = { competitorUrls: [gone, slow, fine] };
+  // Only LinkedIn saying there is no page is about the link.
+  broken = { gone: new LinkedInResponseError(404, "No page"), slow: new Error("Timed out") };
+  const first = await discover("competitor_engagement");
+  expect(first.deadLinks).toEqual([gone]);
+  expect(saved.map((lead) => lead.name)).toEqual(["commenter"]);
+  deadLinks = [gone, "https://linkedin.com/company/taken-off"];
+  broken = {};
+  expect((await discover("competitor_engagement")).deadLinks).toEqual([]);
+});
+
+test("a day with a failed web search is not over yet", async () => {
+  expect((await discover("funding")).finished).toBe(true);
+  broken = { funding: new Error("Search is down") };
+  expect((await discover("funding")).finished).toBe(false);
 });
 
 test("a company headline without source evidence spends no profile views", async () => {

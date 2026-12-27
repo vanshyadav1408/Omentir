@@ -180,6 +180,19 @@ describe("describeAgentStatus", () => {
     expect(describeAgentStatus(quiet, options).text).not.toContain("LinkedIn");
   });
 
+  test("a competitor link LinkedIn has no page for is named, so the user can replace it", () => {
+    // An agent watched three dead links for days and only said it found 0 leads.
+    const line = (...deadLinks: string[]) =>
+      describeAgentStatus({ ...sending, leadsOnly: true, nextSend: undefined, deadLinks }, options).text;
+    expect(line("https://www.linkedin.com/company/gone")).toContain(
+      "LinkedIn has no page at linkedin.com/company/gone. Replace this link in Setup.",
+    );
+    expect(line("https://www.linkedin.com/company/a", "https://linkedin.com/in/b")).toContain(
+      "linkedin.com/company/a, linkedin.com/in/b. Replace these links in Setup.",
+    );
+    expect(line()).not.toContain("no page");
+  });
+
   test("a leads-only agent never claims it will contact anyone", () => {
     const line = describeAgentStatus(
       { ...sending, leadsOnly: true, nextSend: { kind: "invite", at: sending.nextSend!.at } },

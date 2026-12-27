@@ -172,6 +172,7 @@ export async function loadAgentStatusFacts(
         findsLeads: agent.mode !== "outreach",
         nextRunAt: agent.nextRunAt,
         searchProblem: agent.searchProblem,
+        deadLinks: agent.deadLinks,
         hasLeads: facts?.hasLeads,
         accountConnected: facts?.accountConnected ?? agentAccountConnected.get(agent.id) ?? false,
         automationPaused,

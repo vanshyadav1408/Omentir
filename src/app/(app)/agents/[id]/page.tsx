@@ -209,7 +209,7 @@ async function AgentSchedule({ agent, workspace, tab, live }: AgentProps & {
   };
   const formatAt = (iso: string) => formatStatusTime(iso, timezone, now);
   const status = describeAgentStatus(ownFacts, { subscriptionActive: subscribed, nowMs: now, formatAt });
-  const showStatus = status.tone !== "active" || agent.status === "error" || Boolean(agent.searchProblem) || limited;
+  const showStatus = status.tone !== "active" || agent.status === "error" || Boolean(agent.searchProblem) || Boolean(agent.deadLinks?.length) || limited;
   const notice = (
     <>
       {showStatus && <p className={styles.notice} data-tone={status.tone}>{status.text}</p>}
