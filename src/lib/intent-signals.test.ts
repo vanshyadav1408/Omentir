@@ -14,7 +14,9 @@ import {
   leadHasSignal,
   leadSignalLabel,
   linkedInPostAuthor,
+  linkedInPostText,
   linkedInProfileUrl,
+  readLinkedInPost,
   signalAge,
   signalDay,
   type SignalSearchResult,
@@ -152,6 +154,48 @@ describe("who wrote a LinkedIn post", () => {
     expect(linkedInPostAuthor({ ...result, url: "https://www.linkedin.com/in/someone" })).toBeNull();
     expect(linkedInPostAuthor({ ...result, url: "https://example.com/posts/someone_x" })).toBeNull();
     expect(linkedInPostAuthor({ ...result, url: "not a url" })).toBeNull();
+  });
+});
+
+describe("the layouts a LinkedIn post comes back in", () => {
+  const COMMENT = "We desperately need a new sales tool";
+  // Until 2026-12-27 only the first layout was read. Most posts by people come
+  // in the others, so agents that look for posts found nobody.
+  test("a post shown as LinkedIn's own page, in any language, is its author's first block only", () => {
+    for (const [heading, age] of [
+      ["# Sam Rivera\u2019s Post", "5d Edited"],
+      ["# Beitrag von Sam Rivera", "1 Tag"],
+      ["# Sam Rivera\ub2d8\uc758 \uc5c5\ub370\uc774\ud2b8", "1\uc77c"],
+      ["## Feed post", "1d \u2022"],
+    ]) {
+      const text = `A teaser | Sam Rivera | 9 comments\n\n${heading}\n\n \n\n Sam Rivera \n\n ${age} \n\nOur replies fell by half.\n\n Kim Lee 4d \n\n${COMMENT}\n\n Sam Rivera 3d \n\nThanks`;
+      expect(readLinkedInPost({ author: "Sam Rivera", text })).toEqual({
+        name: "Sam Rivera", headline: "", body: "Our replies fell by half.",
+      });
+    }
+  });
+
+  test("a page that shows the author's headline keeps it", () => {
+    const text = "# Post\n\nSam Rivera\n\nHead of Sales at Acme\n\n2d\n\nOur replies fell by half.\n\nKim Lee 1d";
+    expect(readLinkedInPost({ author: "Sam Rivera", text })).toMatchObject({ headline: "Head of Sales at Acme", body: "Our replies fell by half." });
+  });
+
+  test("a post with a title and no author is read without its reaction counts", () => {
+    const text = "# A title \u00b7 2026-12-21T00:00:00+00:00\n\nOur replies\n\nfell by half.\n\n## Engagement\n\n- Reactions: 8";
+    expect(readLinkedInPost({ author: "", text })).toEqual({ name: "", headline: "", body: "Our replies fell by half." });
+  });
+
+  test("a page nothing marks as the author's words gives none, so a commenter is never quoted", () => {
+    expect(readLinkedInPost({ author: "Sam Rivera", text: `# Something\n\nKim Lee 4d\n\n${COMMENT}` }).body).toBe("");
+    expect(readLinkedInPost({ author: "Sam Rivera", text: `Sam Rivera\n\nNo age here at all, just a line\n\nAnother one\n\n${COMMENT}` }).body).toBe("");
+    // A divider inside the page does not make it the first layout.
+    expect(readLinkedInPost({ author: "Sam Rivera", text: `Sam Rivera\n\n4d\n\nMine.\n\nKim Lee 4d\n\n--- ${COMMENT}` }).body).toBe("Mine.");
+  });
+
+  test("written back in one layout, the author and the words stay the same", () => {
+    const text = linkedInPostText({ name: "Sam *Rivera*", headline: "Head of Sales\nat Acme", body: "Our replies fell." });
+    expect(linkedInPostAuthor({ url: "https://www.linkedin.com/posts/sam_x", author: "", text })).toMatchObject({ name: "Sam Rivera", headline: "Head of Sales at Acme" });
+    expect(readLinkedInPost({ author: "", text }).body).toBe("Our replies fell.");
   });
 });
 

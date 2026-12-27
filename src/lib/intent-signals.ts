@@ -129,7 +129,15 @@ export type SignalSearch = {
   round: number;
   category?: "news";
   includeDomains?: string[];
+  /** Results to ask for. 10 when not set. */
+  results?: number;
 };
+
+// Without the path, half the results are profile pages, which are no signal.
+const LINKEDIN_POSTS = ["linkedin.com/posts"];
+// Most people who write about a topic are company pages, live elsewhere or
+// sell the same service. Ten posts leave nobody.
+const POSTS_PER_TOPIC = 25;
 
 // Job boards whose posts are public pages written by the hiring company.
 export const JOB_BOARD_DOMAINS = [
@@ -245,7 +253,7 @@ export function buildSignalSearches(input: {
           days: SIGNAL_WINDOW_DAYS.new_job,
           subject: title,
           round: 0,
-          includeDomains: ["linkedin.com"],
+          includeDomains: LINKEDIN_POSTS,
         });
       }
     }
@@ -257,7 +265,8 @@ export function buildSignalSearches(input: {
           days: SIGNAL_WINDOW_DAYS.topic_post,
           subject: keyword,
           round: 0,
-          includeDomains: ["linkedin.com"],
+          includeDomains: LINKEDIN_POSTS,
+          results: POSTS_PER_TOPIC,
         });
       }
     }
@@ -273,6 +282,63 @@ export type SignalSearchResult = {
   text: string;
 };
 
+const POST_BYLINE = /\*\*([^*\n]+)\*\*(?::[ \t]*([^\n]+))?/;
+// "5d Edited", "1 Tag", "3 dni", "1일", "1d •": how LinkedIn dates a post.
+const POST_AGE = /^\d{1,2}\s?\p{L}{1,12}\.?(?:\s.{0,20})?$/u;
+
+/** The name part of a LinkedIn post's address, or "" when it is no post. */
+export function linkedInPostSlug(value: string) {
+  try {
+    const url = new URL(value);
+    if (!/(?:^|\.)linkedin\.com$/i.test(url.hostname)) return "";
+    return decodeURIComponent(url.pathname.match(/^\/posts\/([^/_]+)_/)?.[1] || "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The author and the post from any of the layouts the search provider returns:
+ * its own (`**Name**: headline.`, `---`, the post), the page as LinkedIn shows
+ * it (name, age, the post, then the comments), or a title and the post with no
+ * author at all. A name is "" and a headline is "" when the layout has none.
+ */
+export function readLinkedInPost(result: Pick<SignalSearchResult, "author" | "text">) {
+  const text = withoutPostComments(result.text);
+  const [header = "", ...rest] = text.split(/\n?---\s/);
+  const byline = rest.length ? header.match(POST_BYLINE) : null;
+  if (byline) {
+    return {
+      name: byline[1].trim(),
+      headline: (byline[2] || "").trim().replace(/\.$/, ""),
+      body: linkedInPostBody(text),
+    };
+  }
+  const blocks = text.split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean);
+  const name = result.author.trim();
+  // Comments follow in the same shape, so only the first block after the
+  // author's own name and the age is certain to be theirs.
+  const from = name ? blocks.indexOf(name) : -1;
+  if (from >= 0) {
+    const age = [from + 1, from + 2].find((index) => POST_AGE.test(blocks[index] || ""));
+    if (age === undefined) return { name, headline: "", body: "" };
+    return {
+      name,
+      headline: age === from + 2 ? blocks[from + 1] : "",
+      body: (blocks[age + 1] || "").replace(/\s+/g, " "),
+    };
+  }
+  // "# Title · 2026-12-21T00:00:00+00:00", then nothing but the post.
+  const bare = /^# .* · \d{4}-\d{2}-\d{2}T\S+$/.test(blocks[0] || "");
+  return { name, headline: "", body: bare ? blocks.slice(1).join(" ").replace(/\s+/g, " ") : "" };
+}
+
+/** A post in the one layout the rest of the code reads. */
+export function linkedInPostText(post: { name: string; headline: string; body: string }) {
+  const line = (value: string) => value.replace(/[*\s]+/g, " ").trim();
+  return `**${line(post.name)}**${post.headline ? `: ${line(post.headline)}` : ""}.\n\n---\n\n${post.body}`;
+}
+
 /**
  * The person who wrote a LinkedIn post result. Null for a company page's post
  * and for anything that is not a post, because a message to "the author" of
@@ -282,14 +348,7 @@ export type SignalSearchResult = {
  * page's post has the bold name with no headline after it.
  */
 export function linkedInPostAuthor(result: Pick<SignalSearchResult, "url" | "author" | "text">) {
-  let slug = "";
-  try {
-    const url = new URL(result.url);
-    if (!/(?:^|\.)linkedin\.com$/i.test(url.hostname)) return null;
-    slug = decodeURIComponent(url.pathname.match(/^\/posts\/([^/_]+)_/)?.[1] || "");
-  } catch {
-    return null;
-  }
+  const slug = linkedInPostSlug(result.url);
   if (!slug) return null;
   const header = result.text.split(/\n?---\s/)[0] || "";
   const byline = header.match(/\*\*([^*\n]+)\*\*:\s*([^\n]+)/);

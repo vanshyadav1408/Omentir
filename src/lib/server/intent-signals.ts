@@ -3,12 +3,15 @@ import "server-only";
 import {
   buildSignalEvents,
   companyNameKey,
+  linkedInPostSlug,
+  linkedInPostText,
   linkedInProfileUrl,
+  readLinkedInPost,
   titlesForDay,
-  withoutPostComments,
   type IntentSignalEvent,
   type SignalPerson,
   type SignalSearch,
+  type SignalSearchResult,
 } from "@/lib/intent-signals";
 import { websiteHost } from "@/lib/competitor-pages";
 import { isRecentEnough } from "@/lib/competitor-engagement";
@@ -24,7 +27,7 @@ import { readSignalCache, writeSignalCache } from "./data";
  * paid for once, however many agents and repeat runs ask it.
  */
 
-const EXA_SEARCH_URL = "https://api.exa.ai/search";
+const EXA_URL = "https://api.exa.ai";
 const DAY_MS = 86_400_000;
 // One answer per question per day. Kept a little longer than the day it
 // belongs to, so a run just after midnight never reads a half-written day.
@@ -59,11 +62,11 @@ type ExaResult = {
   }> | null;
 };
 
-async function exaSearch(body: Record<string, unknown>) {
+async function askExa(path: "/search" | "/contents", body: Record<string, unknown>) {
   const apiKey = process.env.EXA_API_KEY?.trim();
   if (!apiKey) throw new Error("EXA_API_KEY is not set, so intent signals cannot be searched.");
   const send = () =>
-    fetch(EXA_SEARCH_URL, {
+    fetch(`${EXA_URL}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": apiKey },
       body: JSON.stringify(body),
@@ -81,7 +84,71 @@ async function exaSearch(body: Record<string, unknown>) {
   return payload.results;
 }
 
+const exaSearch = (body: Record<string, unknown>) => askExa("/search", body);
+
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+type PostAuthor = { headline: string; title: string; company: string; location: string };
+
+/**
+ * What the web index knows about the people behind these posts, by the name in
+ * the post's address. A post says neither where its author lives nor, in most
+ * layouts, what they do, and asking LinkedIn costs a profile view. Company
+ * pages have no such profile, which is how they are told apart.
+ */
+async function readPostAuthors(slugs: string[]) {
+  const authors = new Map<string, PostAuthor>();
+  if (!slugs.length) return authors;
+  const results = await askExa("/contents", {
+    urls: slugs.map((slug) => `https://www.linkedin.com/in/${encodeURIComponent(slug)}/`),
+    text: { maxCharacters: 400 },
+  });
+  for (const result of results) {
+    const person = (result.entities || []).find((item) => item?.type === "person")?.properties;
+    const slug = profileSlug(text(result.url));
+    if (!person || !slug) continue;
+    const role = (person.workHistory || []).find((item) => item?.dates?.to == null && text(item?.title));
+    const location = text(person.location);
+    // "# Name", the headline, the place. Without a headline the place is next.
+    const second = text(result.text).split(/\n\s*\n/)[1]?.trim() || "";
+    authors.set(slug, {
+      headline: location && second.startsWith(location) ? "" : second,
+      title: text(role?.title),
+      company: text(role?.company?.name),
+      location,
+    });
+  }
+  return authors;
+}
+
+function profileSlug(url: string) {
+  const slug = linkedInProfileUrl(url).match(/\/in\/([^/]+)\/$/)?.[1] || "";
+  try {
+    return decodeURIComponent(slug).toLowerCase();
+  } catch {
+    return slug.toLowerCase();
+  }
+}
+
+/** Posts by people only, each in the one layout buildSignalEvents reads. */
+async function readPosts(results: SignalSearchResult[]) {
+  const posts = results.flatMap((result) => {
+    const slug = linkedInPostSlug(result.url).toLowerCase();
+    const post = readLinkedInPost(result);
+    return slug && post.body ? [{ result, slug, post }] : [];
+  });
+  const authors = await readPostAuthors([...new Set(posts.map(({ slug }) => slug))]);
+  return {
+    authors,
+    posts: posts.flatMap(({ result, slug, post }) => {
+      const author = authors.get(slug);
+      const headline = post.headline || author?.headline || author?.title || "";
+      // No headline anywhere: a company page, or nobody we can judge.
+      if (!post.name || !headline) return [];
+      return [{ ...result, text: linkedInPostText({ ...post, headline }) }];
+    }),
+  };
+}
 
 /** The day's events for one search: funding rounds, job posts or LinkedIn posts. */
 export async function findSignalEvents(
@@ -89,16 +156,16 @@ export async function findSignalEvents(
   industries: string[],
   daySlot: number,
 ): Promise<IntentSignalEvent[]> {
-  // v3 could keep an unverified headline instead of a newer, supported event.
-  const key = `search:v4:${JSON.stringify([daySlot, search.trigger, search.query, search.days, industries])}`;
+  // v4 dropped every post that came as a LinkedIn page and knew no locations.
+  const key = `search:v5:${JSON.stringify([daySlot, search.trigger, search.query, search.days, industries])}`;
   const cached = await readSignalCache<IntentSignalEvent[]>(key, SEARCH_TTL_MS);
   if (cached) return cached;
 
   const isPost = search.trigger === "new_job" || search.trigger === "topic_post";
-  const results = (
+  const found = (
     await exaSearch({
       query: search.query,
-      numResults: 10,
+      numResults: search.results ?? 10,
       startPublishedDate: new Date(Date.now() - search.days * DAY_MS).toISOString(),
       ...(search.category ? { category: search.category } : {}),
       ...(search.includeDomains ? { includeDomains: search.includeDomains } : {}),
@@ -111,15 +178,33 @@ export async function findSignalEvents(
       title: text(result.title),
       author: text(result.author),
       publishedDate: text(result.publishedDate),
-      text: isPost ? withoutPostComments(text(result.text)) : text(result.text),
+      text: text(result.text),
     }));
+  const { posts: results, authors } = isPost
+    ? await readPosts(found)
+    : { posts: found, authors: new Map<string, PostAuthor>() };
   const extracted = await readIntentSignals({
     trigger: search.trigger,
     subject: search.subject,
     industries,
     results,
   });
-  const events = buildSignalEvents(search, results, extracted);
+  const events = buildSignalEvents(search, results, extracted).map((event) => {
+    const author = event.person && authors.get(profileSlug(event.person.linkedInUrl));
+    if (!event.person || !author) return event;
+    return {
+      ...event,
+      person: {
+        ...event.person,
+        ...(author.location ? { location: author.location } : {}),
+        // The headline is often a slogan. Not for a new job: the index still
+        // lists the old one, and the post names the new one.
+        ...(search.trigger === "topic_post" && author.title
+          ? { title: author.title, headline: event.person.title, ...(author.company ? { company: author.company } : {}) }
+          : {}),
+      },
+    };
+  });
   await writeSignalCache(key, events, SEARCH_TTL_MS);
   return events;
 }

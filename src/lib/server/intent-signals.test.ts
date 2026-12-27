@@ -250,6 +250,60 @@ describe("findSignalEvents", () => {
     expect(found[0].evidence).toEqual(["I joined Acme to build outbound."]);
   });
 
+  describe("who wrote a post", () => {
+    const pagePost = (slug: string, author: string) => ({
+      url: `https://www.linkedin.com/posts/${slug}_outreach-activity-1`,
+      author,
+      publishedDate: new Date().toISOString(),
+      text: `# ${author}\u2019s Post\n\n${author}\n\n1d\n\nOur cold email replies fell by half this year.\n\nKim Lee 4h\n\nSame here`,
+    });
+    const profile = (slug: string, headline: string, title: string, location: string) => ({
+      url: `https://www.linkedin.com/in/${slug}/`,
+      text: `# Name\n\n${headline}\n\n${location} (US)`,
+      entities: [{ type: "person", properties: { location, workHistory: [
+        { title: "Old job", dates: { to: "2024-01-01" }, company: { name: "Before" } },
+        { title, dates: { to: null }, company: { name: "Acme" } },
+      ] } }],
+    });
+    const topic = { ...search, trigger: "topic_post" as const, category: undefined, results: 25 };
+
+    test("a page without a headline still gives a person, with the job and place that decide whether they fit", async () => {
+      // Without a place each of them would cost a LinkedIn profile view, and
+      // about half live outside the places an agent asks for.
+      answers = [
+        [pagePost("sam-rivera", "Sam Rivera"), pagePost("acme-page", "Acme Page")],
+        // A company page has no profile, so the index does not answer for it.
+        [profile("sam-rivera", "I fill calendars", "Head of Sales", "Boston, Massachusetts, United States")],
+      ];
+      kept = [{ index: 0, evidence: ["Our cold email replies fell by half this year."] }];
+      const found = await findSignalEvents(topic, [], 20_000);
+      expect(found.map((item) => item.person)).toEqual([{
+        name: "Sam Rivera", title: "Head of Sales", headline: "I fill calendars", company: "Acme",
+        location: "Boston, Massachusetts, United States", linkedInUrl: "https://www.linkedin.com/in/sam-rivera/",
+      }]);
+      expect(requests[0]).toMatchObject({ numResults: 25 });
+      // The model is neither shown nor paid for the company page.
+      expect(prompts[0]).not.toContain("Acme Page");
+      expect(prompts[0]).not.toContain("Same here");
+    });
+
+    test("an announced job is not replaced by the old one the index still lists", async () => {
+      answers = [[pagePost("sam-rivera", "Sam Rivera")], [profile("sam-rivera", "Rep at Before", "Sales Rep", "Boston")]];
+      kept = [{ index: 0, role: "Head of Sales", company: "Newco", evidence: [] }];
+      const [found] = await findSignalEvents({ ...topic, trigger: "new_job" }, [], 20_000);
+      expect(found.person).toMatchObject({ title: "Head of Sales", company: "Newco", location: "Boston" });
+    });
+
+    test("when the authors cannot be looked up the day is asked again, not stored as empty", async () => {
+      let calls = 0;
+      globalThis.fetch = (async () => ++calls === 1
+        ? Response.json({ results: [pagePost("sam-rivera", "Sam Rivera")] })
+        : new Response("no", { status: 500 })) as unknown as typeof fetch;
+      await expect(findSignalEvents(topic, [], 20_000)).rejects.toThrow("status 500");
+      expect(stored.size).toBe(0);
+    });
+  });
+
   test("a failed search is an error, not an empty day", async () => {
     globalThis.fetch = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
     await expect(findSignalEvents(search, [], 20_000)).rejects.toThrow("status 500");
