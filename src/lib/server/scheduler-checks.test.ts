@@ -652,6 +652,7 @@ const lastChecked = (ago: number) =>
 
 test("a partial chat preserves the read position without holding back other people's replies", async () => {
   office();
+  inUse();
   messaged("ada");
   messaged("grace");
   lastChecked(HOUR);
