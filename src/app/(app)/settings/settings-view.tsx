@@ -2,7 +2,6 @@
 
 import { unwrapAction, type ActionFailure } from "@/lib/action-result";
 import { userFacingError, useToast } from "@/app/toast";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { LinkedInAccount, Workspace } from "@/lib/server/types";
@@ -538,6 +537,8 @@ export default function SettingsView({
   const linkedInIsUnlimited = !Number.isFinite(linkedInAccountCap);
   const subscriptionActive =
     ownBilling?.status === "active" || ownBilling?.status === "bypassed";
+  // Seats belong to the owner's plan, so a teammate cannot buy them here.
+  const canBuySeats = !localMode && !linkedInIsUnlimited && !teammate && subscriptionActive;
   // Outreach, and so account health, needs a plan on the workspace itself.
   const workspaceActive =
     localMode || workspace.billing?.status === "active" || workspace.billing?.status === "bypassed";
@@ -989,11 +990,8 @@ export default function SettingsView({
                 ) : (
                   <p className="mt-3 text-[13px] font-medium text-zinc-700">
                     You are using all {linkedInLimit} connected account
-                    {linkedInAccountCap === 1 ? "" : "s"}. Add more in{" "}
-                    <Link href="/settings/subscription" className="font-semibold text-zinc-950 underline">
-                      Subscription
-                    </Link>
-                    .
+                    {linkedInAccountCap === 1 ? "" : "s"}.
+                    {canBuySeats ? " Add extra LinkedIn accounts below to connect more." : null}
                   </p>
                 )}
 
@@ -1035,6 +1033,16 @@ export default function SettingsView({
                       </p>
                     </div>
                   </>
+                ) : null}
+
+                {canBuySeats ? (
+                  <div className="mt-8">
+                    <LinkedInSeatsCard
+                      includedAccounts={includedLinkedInAccounts}
+                      currentSeats={extraLinkedInSeats}
+                      monthlyUsd={seatBilling?.monthlyUsd ?? ownBilling?.extraSeatMonthlyUsd}
+                    />
+                  </div>
                 ) : null}
               </>
             )}
@@ -1102,13 +1110,6 @@ export default function SettingsView({
                       onCancel: () => setCancelSeatsOpen(true),
                     } : undefined}
                   />
-                  {localMode || linkedInIsUnlimited || teammate || !subscriptionActive ? null : (
-                    <LinkedInSeatsCard
-                      includedAccounts={includedLinkedInAccounts}
-                      currentSeats={extraLinkedInSeats}
-                      monthlyUsd={seatBilling?.monthlyUsd ?? ownBilling?.extraSeatMonthlyUsd}
-                    />
-                  )}
                 </div>
 
                 <div className="my-8 h-px bg-zinc-200" />
