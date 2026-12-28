@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { agentTargetLocations, matchesTargetLocation, searchableLocationNames } from "./geo";
+import { agentTargetLocations, matchesTargetLocation, searchableLocationNames, unreadablePlaces } from "./geo";
 import type { Agent, ProductProfile } from "./types";
 
 const agent = (...locations: string[]) => ({ filters: { locations } }) as unknown as Agent;
@@ -228,4 +228,31 @@ test("two letters that mean a country at home, and names two countries share, re
     ["Atlanta, Georgia, United States", "Georgia"], ["Tbilisi, Georgia", "Georgia"],
     ["Cambridge", "United Kingdom"], ["Greater London", "Europe"], ["Boulder, Colorado, United States", "Boulder"],
   ]) expect(`${place} in ${target}: ${matchesTargetLocation(place, [target])}`).toBe(`${place} in ${target}: true`);
+});
+
+// LinkedIn's locations are in English. These agents searched every day and
+// dropped each person they found, without a word to the owner.
+test("a place typed in another language is the same place", () => {
+  for (const [typed, location, places] of [
+    ["日本", "Tokyo, Japan", ["japan"]],
+    ["東京", "Greater Tokyo Area", ["tokyo"]],
+    ["Германия", "Berlin, Germany", ["germany"]],
+    ["США, Канада", "Austin, Texas, United States", ["united states", "canada"]],
+    ["الإمارات", "Dubai, United Arab Emirates", ["united arab emirates"]],
+    ["Allemagne", "Munich, Bavaria, Germany", ["germany"]],
+    ["日本、韓国", "Seoul, South Korea", ["japan", "south korea"]],
+    ["ヨーロッパ", "Lyon, France", ["europe"]],
+    ["香港", "Hong Kong SAR", ["hong kong"]],
+  ] as const) {
+    const targets = agentTargetLocations(agent(typed), null);
+    expect([typed, ...targets]).toEqual([typed, ...places]);
+    expect([typed, matchesTargetLocation(location, targets)]).toEqual([typed, true]);
+    expect([typed, matchesTargetLocation("Sao Paulo, Brazil", targets)]).toEqual([typed, false]);
+  }
+  expect(agentTargetLocations(agent("全世界"), null)).toEqual([]);
+});
+
+test("a place nobody could be matched to is reported, and one we can read never is", () => {
+  expect(unreadablePlaces(["札幌, 日本", "Germany"])).toEqual(["札幌"]);
+  expect(unreadablePlaces(["Île-de-France", "München", "日本", "Remote", "Victoria, Australia"])).toEqual([]);
 });

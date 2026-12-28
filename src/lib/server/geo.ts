@@ -1,3 +1,4 @@
+import { englishPlaceName } from "./place-names";
 import type { Agent, ProductProfile } from "./types";
 
 // Location enforcement for lead discovery. LinkedIn returns whatever the
@@ -516,7 +517,24 @@ const EVERYWHERE = new Set(["worldwide", "global", "remote", "anywhere", "intern
 export function agentTargetLocations(agent: Agent, profile: ProductProfile | null): string[] {
   const own = agent.filters?.locations?.filter((value) => value.trim()) ?? [];
   const targets = own.length ? own : profile?.preferredLocations?.filter((value) => value.trim()) ?? [];
-  return targets.flatMap(placesIn);
+  return targets.map(inEnglish).flatMap(placesIn);
+}
+
+const SEPARATORS = /([,;|/&+])/;
+function inEnglish(target: string) {
+  return target.replace(/[、，،]/g, ",").replace(/[；؛]/g, ";").split(SEPARATORS)
+    .map((part) => (!part.trim() || isKnown(part) || isState(part) ? part : englishPlaceName(part) ?? part))
+    .join("");
+}
+
+/**
+ * The places typed in letters that LinkedIn's English locations never have and
+ * whose English name we do not know. An agent with one of these finds nobody.
+ */
+export function unreadablePlaces(targets: string[]): string[] {
+  return targets.flatMap((target) => inEnglish(target).split(SEPARATORS))
+    .map((part) => part.trim())
+    .filter((part) => /\p{L}/u.test(part) && !canonical(part));
 }
 
 // True if this lead should be kept for the given target locations. No targets
