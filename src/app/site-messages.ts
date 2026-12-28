@@ -199,6 +199,7 @@ export const ZH: Readonly<Record<string, string>> = {
   month: "月",
   "2 months for $49": "前 2 个月共 $49",
   "Then $49/month": "之后每月 $49",
+  "Offer ends": "优惠截至",
   "New Year Offer: Get 1 Month of Omentir for Free": "新年特惠：免费使用 Omentir 1 个月",
   "Custom pricing": "定制报价",
   "Your current plan": "你当前的方案",

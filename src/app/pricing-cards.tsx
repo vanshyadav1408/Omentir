@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { pricingPlans as plans, type PricingPlan } from "@/app/pricing-plans";
 import { localePath } from "@/app/site-locale";
 import { useSiteLocale } from "@/app/site-locale-context";
+import { proOfferEndsHere } from "@/lib/whop-plan-selection";
 import { useProOfferLive } from "./pro-offer";
 
 function CheckIcon() {
@@ -90,7 +91,7 @@ function PricingCard({
   subscribeCta?: string;
   site?: boolean;
 }) {
-  const { t } = useSiteLocale();
+  const { locale, t } = useSiteLocale();
   const intro = offer ? plan.intro : undefined;
   const planKey = planKeyFromHref(plan.href);
   const cta = planKey === "solo" && subscribeCta ? subscribeCta : plan.cta;
@@ -98,13 +99,20 @@ function PricingCard({
   const covered = currentPlan === "lifetime" && planKey === "solo";
   const current = currentPlan === planKey || covered;
   const monthly = plan.price.match(/^(\$\d+)\/month$/);
-  const note = intro
-    ? t(`Then ${plan.price}`)
-    : covered
-      ? t("Your lifetime plan includes everything in Pro.")
-      : planKey === "enterprise"
-        ? t("For teams of any size")
-        : null;
+  // The cutoff is midnight on the first day back at the regular price.
+  const lastOfferDay = intro ? new Date(proOfferEndsHere().getTime() - 1) : null;
+  const note = lastOfferDay ? (
+    <span className="@max-xs:tracking-tight">
+      {t(`Then ${plan.price}`)} ·{" "}
+      <span className="whitespace-nowrap">
+        {t("Offer ends")} {lastOfferDay.toLocaleDateString(locale, { dateStyle: "medium" })}
+      </span>
+    </span>
+  ) : covered
+    ? t("Your lifetime plan includes everything in Pro.")
+    : planKey === "enterprise"
+      ? t("For teams of any size")
+      : null;
 
   // The signed-in upgrade page keeps its Material buttons below the features.
   const primary = offer || plan.featured;

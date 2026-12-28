@@ -65,6 +65,7 @@ describe("upgrade page plan cards", () => {
       const card = html.split("</article>")[0];
       const beforeCheckout = card.split('href="/checkout')[0];
       expect(beforeCheckout.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ")).toContain("2 months for $49 Then $49/month");
+      expect(beforeCheckout).toContain("Offer ends Jan 6, 2027");
       expect(card).not.toContain("$98");
       expect(card).toContain('href="/minimum-booking-guarantee"');
       expect(card).toContain("Get Pro");
@@ -80,6 +81,7 @@ describe("upgrade page plan cards", () => {
       expect(pro.replace(/<[^>]*>/g, "")).toStartWith("Pro");
       expect(pro).toContain("2 months for $49");
       expect(enterprise).not.toContain("2 months for $49");
+      expect(enterprise).not.toContain("Offer ends");
       expect(html).not.toContain("1 month free");
       expect(html).not.toContain('role="timer"');
     }
@@ -109,7 +111,7 @@ describe("upgrade page plan cards", () => {
         const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true, ...props }));
         expect(html).not.toContain("New Year offer");
         expect(html).not.toContain("1 month free");
-        expect(html).not.toContain("Ends 6 January");
+        expect(html).not.toContain("Offer ends");
         expect(html).not.toContain("$98");
         expect(html).not.toContain("2 months for");
         expect(html).not.toContain("for 2 months");
