@@ -877,12 +877,16 @@ export async function updateWorkspaceSettings(
     return next;
   });
   if (placesChanged) await replanQueuedInvites(workspaceId);
-  if (moreMessages) {
-    await bringQueuedMessagesForward(workspaceId).catch((error) => {
-      console.error(`[data] waiting messages of ${workspaceId} keep their times:`, error);
-    });
-  }
+  if (moreMessages) await moveMessagesUp(workspaceId);
   return saved;
+}
+
+// For when the owner makes room for messages: a higher daily limit or wider
+// send hours. Never fails the change itself.
+async function moveMessagesUp(workspaceId: string) {
+  await bringQueuedMessagesForward(workspaceId).catch((error) => {
+    console.error(`[data] waiting messages of ${workspaceId} keep their times:`, error);
+  });
 }
 
 // Workspaces whose outreach is switched off in Settings.
@@ -3073,9 +3077,9 @@ export async function updateCampaign(
     patch.linkedInAccountId || patch.senderAccountIds
       ? await handOverWaitingLeads(workspaceId, updated)
       : 0;
-  if (handedOver || (patch.sendWindow && patch.sendWindow !== (campaign.sendWindow || "always"))) {
-    await replanQueuedInvites(workspaceId);
-  }
+  const newWindow = patch.sendWindow && patch.sendWindow !== (campaign.sendWindow || "always");
+  if (handedOver || newWindow) await replanQueuedInvites(workspaceId);
+  if (newWindow) await moveMessagesUp(workspaceId);
   return updated;
 }
 
@@ -3207,10 +3211,8 @@ export async function setSendWindowForGroup(
   const campaigns = (await listCampaigns(workspaceId)).filter(
     (campaign) => campaign.groupId === groupId && (campaign.sendWindow || "always") !== sendWindow,
   );
-
-  await Promise.all(
-    campaigns.map((campaign) => updateCampaign(workspaceId, campaign.id, { sendWindow })),
-  );
+  // One after the other: each plans its waiting messages around the ones before.
+  for (const campaign of campaigns) await updateCampaign(workspaceId, campaign.id, { sendWindow });
   return campaigns.length;
 }
 
@@ -3350,8 +3352,10 @@ export async function wakePausedCampaignEnrollments(workspaceId: string, campaig
 // stood, and the invites behind them make room. Due all at once, hundreds of
 // them crowded the tick, which takes 50 at a time and turned most away. In the
 // first free places they would wait behind everything the other agents have
-// queued, which moved up as soon as the pause began. Whatever needs no place in
-// the line (a reply, a wait step, the last look at an old invite) is due now.
+// queued, which moved up as soon as the pause began. Messages were due when they
+// were parked, so they go first, and queued ones a full day has no room for move
+// on. Whatever needs no place in the line (a reply, a wait step, the last look
+// at an old invite) is due now.
 async function wakeParkedEnrollments(workspaceId: string, docs: EnrollmentDoc[]) {
   if (!docs.length) return 0;
   let waking = docs;
@@ -3378,7 +3382,13 @@ async function wakeParkedEnrollments(workspaceId: string, docs: EnrollmentDoc[])
       const back = parked.filter((send) => send.sender === sender);
       const line = queue.filter((send) => send.sender === sender);
       const from = Math.min(...back.filter(({ kind }) => kind === "invite").map(({ at }) => at));
-      const behind = line.filter((send) => send.at >= from && waitsOnLine(send, workspaceId));
+      const hasMessages = back.some(({ kind }) => kind === "message");
+      const behind = line.filter((send) =>
+        send.kind === "message"
+          ? hasMessages && send.at > Date.now() && send.doc.data().workspaceId === workspaceId &&
+            !send.doc.data().lastError && !send.doc.data().pendingAction
+          : send.at >= from && waitsOnLine(send, workspaceId),
+      );
       writes.push(...(await planLine(workspace, sender, line, [...back, ...behind])));
     }
   } catch (error) {
@@ -4000,16 +4010,17 @@ async function planLine(
     },
     actions: [...sends]
       .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
-      .map(({ id, kind, campaign, doc }, index) => {
+      .map(({ id, at, kind, campaign, doc }, index) => {
         const from = kind === "invite" && pausedUntil ? Date.parse(pausedUntil) : nowMs;
         return {
           id,
           kind,
           window: campaign.sendWindow || "always",
           timezone: zones.get(doc.data().leadId),
-          // A millisecond apart, so that the planner takes them in this order.
+          // A millisecond apart, so that the planner takes them in this order. A
+          // message that only makes room never goes ahead of its wait step.
           ...(parked
-            ? { earliestAt: from + index }
+            ? { earliestAt: kind === "message" && !doc.data().pausedDeferredAt ? at : from + index }
             : { earliestAt: from, heldAt: Date.parse(doc.data().nextActionAt) }),
         };
       }),
