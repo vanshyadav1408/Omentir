@@ -1000,7 +1000,11 @@ export async function updateWorkspaceBilling(
             }) as WorkspaceBilling);
       return collection<Workspace>("workspaces").doc(id).set(
         {
-          billing: billingForDoc,
+          // A renewal can omit its end date. A nested merge would keep
+          // the previous plan's expiry and the next purge would end access.
+          billing: next.provider === "whop" && next.status === "active" && !next.currentPeriodEnd
+            ? { ...billingForDoc, currentPeriodEnd: FieldValue.delete() }
+            : billingForDoc,
           updatedAt: next.updatedAt,
         },
         { merge: true },

@@ -100,6 +100,9 @@ export async function syncWorkspaceLinkedInSeatsFromWhop(
       workspaceId: ownerId,
       workspaceIds: ownerBillingWorkspaceIds(ownerId, workspace.id),
     });
+    // The webhook stores the new purchase and ends the plan it replaces. Until
+    // it has, both are active here, and tidying up now could cancel the new one.
+    if (seats?.changeUnderWay) return overlayOwnerExtraLinkedInSeats(workspace, owner);
     const extraSeats = Math.max(
       seats?.extraSeats || 0,
       extraLinkedInSeatsCount(owner.billing?.extraLinkedInSeats),

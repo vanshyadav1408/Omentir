@@ -428,8 +428,11 @@ export async function extraLinkedInSeatsFromWhopSource(source: {
 
 export type WhopMatchedLinkedInSeatMembership = WhopActiveLinkedInSeatMembership & {
   duplicateMembershipIds: string[];
+  /** Seats were bought again within the hour, and the plan they replace has not ended yet. */
+  changeUnderWay: boolean;
 };
 
+const SEAT_CHANGE_WINDOW_MS = 60 * 60 * 1000;
 const EXTRA_SEAT_MEMBERSHIP_CACHE_MS = 45_000;
 const extraSeatMembershipCache = new Map<
   string,
@@ -541,6 +544,7 @@ async function lookupActiveLinkedInSeatMembership(input: {
 
   const matches: WhopActiveLinkedInSeatMembership[] = [];
   const membershipBilling = new Map<string, { planId?: string; promo?: unknown }>();
+  let boughtJustNow = false;
   const memberships = await getWhopClient().memberships.list({
     company_id: companyId,
     product_ids: [productId],
@@ -564,6 +568,7 @@ async function lookupActiveLinkedInSeatMembership(input: {
     }
     const extraSeats = await extraLinkedInSeatsFromWhopSource(membership);
     if (!extraSeats) continue;
+    if (Date.now() - Date.parse(membership.created_at) < SEAT_CHANGE_WINDOW_MS) boughtJustNow = true;
     membershipBilling.set(membership.id, {
       planId: membership.plan?.id,
       promo: membership.promo_code,
@@ -590,7 +595,13 @@ async function lookupActiveLinkedInSeatMembership(input: {
     ...selected.winner,
     monthlyUsd: monthlyUsd ?? undefined,
     duplicateMembershipIds: selected.duplicates.map((item) => item.membershipId),
+    changeUnderWay: boughtJustNow && matches.length > 1,
   };
+}
+
+/** Call when a seat purchase was stored: a list read before it would undo it. */
+export function forgetSeatMembershipLookups() {
+  extraSeatMembershipCache.clear();
 }
 
 export async function findActiveLinkedInSeatMembership(input: {

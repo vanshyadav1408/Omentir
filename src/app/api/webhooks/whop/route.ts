@@ -1,17 +1,19 @@
 import { clerkClient } from "@clerk/nextjs/server";
 import { isLocalMode } from "@/lib/runtime-mode";
 import { NextResponse, type NextRequest } from "next/server";
-import { getWorkspace, listWorkspacesForOwner, logAutomationRun, ownerWorkspaceForBilling, updateWorkspaceBilling, updateWorkspaceLinkedInSeats } from "@/lib/server/data";
-import { enforceLinkedInAccountCap, purgeWorkspaceLinkedInAccounts } from "@/lib/server/linkedin-accounts";
+import { getWorkspace, logAutomationRun, ownerWorkspaceForBilling, updateWorkspaceBilling, updateWorkspaceLinkedInSeats } from "@/lib/server/data";
+import { enforceLinkedInAccountCap } from "@/lib/server/linkedin-accounts";
 import { syncMailingListPlan } from "@/lib/server/mailing-list";
 import { readTextBody, RequestBodyTooLargeError } from "@/lib/server/request-body";
 import {
   cancelWhopSeatMembership,
   extraLinkedInSeatsFromWhopSource,
   extraSeatMonthlyUsdForMembership,
+  forgetSeatMembershipLookups,
   getConfiguredWhopPlanIds,
   getWhopClient,
   isLifetimePlan,
+  listActiveWhopMembershipsByEmail,
   planFromWhopPayload,
   type BillingPlan,
 } from "@/lib/server/whop";
@@ -23,6 +25,7 @@ import {
 } from "@/lib/linkedin-seat-pricing";
 import { capturePostHogEvent, revenueFromWhopPayment } from "@/lib/posthog-server";
 import { CHANNEL_LABELS, type ReferralChannel } from "@/lib/referral-channel";
+import { shouldMarkBillingExpired } from "@/lib/linkedin-billing-purge";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 
 export const dynamic = "force-dynamic";
@@ -270,6 +273,7 @@ async function applyLinkedInSeatPurchase(
   if (previousSeatMembershipId && previousSeatMembershipId !== membershipId) {
     await cancelWhopSeatMembership(previousSeatMembershipId);
   }
+  forgetSeatMembershipLookups();
   const trimmed = await enforceLinkedInAccountCap(ownerId);
   await logAutomationRun({
     workspaceId,
@@ -285,10 +289,15 @@ async function applyLinkedInSeatPurchase(
 }
 
 async function clearLinkedInSeats(workspaceId: string, sourceId: string) {
-  const workspace = await getWorkspace(workspaceId).catch(() => null);
+  const workspace = await getWorkspace(workspaceId);
   const ownerId = workspace?.ownerId || workspaceId;
   await updateWorkspaceLinkedInSeats(workspace?.id || workspaceId, { extraLinkedInSeats: 0 }, { ownerId });
-  const trimmed = await enforceLinkedInAccountCap(ownerId);
+  // Seats that end with the plan get the plan's 7 days too. If the owner pays
+  // again without them, membership.activated trims to the new cap.
+  const trimmed =
+    !hasActiveSubscription(workspace) || shouldMarkBillingExpired(workspace.billing)
+      ? { removed: 0 }
+      : await enforceLinkedInAccountCap(ownerId);
   await logAutomationRun({
     workspaceId,
     kind: "webhook",
@@ -302,7 +311,26 @@ async function clearLinkedInSeats(workspaceId: string, sourceId: string) {
   return { ok: true as const };
 }
 
-async function deactivateWorkspace(workspaceId: string, sourceId: string) {
+// Another plan the same buyer still holds for this workspace: they bought a new
+// one before the old one ran out. "canceling" and "past_due" still have access.
+async function otherActivePlan(workspaceId: string, endedMembershipId: string, email?: string | null) {
+  if (!email) return undefined;
+  // Let Whop retry on a failed lookup before cancelling seats or access.
+  const held = await listActiveWhopMembershipsByEmail(email, ["canceling", "past_due"]);
+  return held.find((membership) => {
+    const boughtFor =
+      metadataString(membership.metadata, "workspaceId") ||
+      metadataString(membership.metadata, "clerkUserId");
+    return membership.membershipId !== endedMembershipId && (!boughtFor || boughtFor === workspaceId);
+  });
+}
+
+async function deactivateWorkspace(
+  workspaceId: string,
+  membershipId: string,
+  buyerEmail?: string | null,
+) {
+  const sourceId = `membership ${membershipId}`;
   // Keep the provider/plan on record but drop access. The cron and server
   // actions gate on status === "active", so this stops all paid background work.
   //
@@ -310,7 +338,7 @@ async function deactivateWorkspace(workspaceId: string, sourceId: string) {
   // silently promoted a cancelled Basic buyer to Startup limits (unlimited
   // agents/leads), which a later manual bypass or reactivation would honour.
   // Fail closed to "solo" when nothing is on record.
-  const existing = await getWorkspace(workspaceId).catch(() => null);
+  const existing = await getWorkspace(workspaceId);
   const existingPlan = existing?.billing?.plan;
 
   // A lifetime buyer paid once and can never be re-charged, so a deactivation
@@ -328,7 +356,20 @@ async function deactivateWorkspace(workspaceId: string, sourceId: string) {
     return { ok: true, ignored: "lifetime_plan" };
   }
 
-  await cancelWhopSeatMembership(existing?.billing?.seatMembershipId);
+  const other = await otherActivePlan(
+    workspaceId,
+    membershipId,
+    buyerEmail || existing?.billing?.payerEmail,
+  );
+  if (other) {
+    return activateWorkspace(
+      workspaceId,
+      `membership ${other.membershipId}, still active after ${sourceId} ended`,
+      other.plan,
+      other.payerEmail,
+      other.currentPeriodEnd,
+    );
+  }
 
   await updateWorkspaceBilling(workspaceId, {
     provider: "whop",
@@ -339,34 +380,18 @@ async function deactivateWorkspace(workspaceId: string, sourceId: string) {
     extraLinkedInSeats: 0,
   });
 
+  await cancelWhopSeatMembership(existing?.billing?.seatMembershipId);
+
   await syncMailingListPlan(workspaceId, "none");
 
-  let purgeNote = "";
-  try {
-    const ownerWorkspace = await getWorkspace(workspaceId);
-    const owned = await listWorkspacesForOwner(ownerWorkspace.ownerId || workspaceId);
-    const purges = await Promise.all(owned.map((item) => purgeWorkspaceLinkedInAccounts(item.id)));
-    const considered = purges.reduce((sum, item) => sum + item.considered, 0);
-    const deleted = purges.reduce((sum, item) => sum + item.deleted, 0);
-    const failed = purges.reduce((sum, item) => sum + item.failed, 0);
-    purgeNote =
-      considered > 0
-        ? ` Disconnected ${deleted} LinkedIn account${deleted === 1 ? "" : "s"}.`
-        : "";
-    if (failed) {
-      purgeNote += ` ${failed} LinkedIn disconnect${failed === 1 ? "" : "s"} failed and will retry on the next tick.`;
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "LinkedIn disconnect failed.";
-    console.error("[whop webhook] LinkedIn disconnect after deactivation failed:", message);
-    purgeNote = " LinkedIn disconnect failed and will retry on the next tick.";
-  }
-
+  // LinkedIn stays connected here. The billing purge disconnects it 7 days
+  // after the plan ended, so a customer who pays again inside that week does
+  // not have to sign in to LinkedIn again.
   await logAutomationRun({
     workspaceId,
     kind: "webhook",
     status: "completed",
-    message: `Deactivated workspace from Whop ${sourceId}.${purgeNote}`,
+    message: `Deactivated workspace from Whop ${sourceId}.`,
   });
 
   await capturePostHogEvent({
@@ -465,7 +490,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, ignored: "no_workspace" });
     }
 
-    const workspace = await getWorkspace(workspaceId).catch(() => null);
+    const workspace = await getWorkspace(workspaceId);
     const currentSeatMembershipId = workspace?.billing?.seatMembershipId;
     const isSeatMembership =
       isLinkedInSeatWhopObject(membership) ||
@@ -488,7 +513,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, ignored: "wrong_plan" });
     }
 
-    const result = await deactivateWorkspace(workspaceId, `membership ${membership.id}`);
+    const result = await deactivateWorkspace(workspaceId, membership.id, membership.user?.email);
     return NextResponse.json(result);
   }
 
@@ -527,28 +552,35 @@ export async function POST(request: NextRequest) {
     if (!plan) {
       return NextResponse.json({ ok: true, ignored: "wrong_plan" });
     }
+    // A plan bought again after an earlier one ended, without the extra seats
+    // that one had: its LinkedIn accounts were kept, so trim them to what is
+    // paid for now.
+    const trimToPlan = async (result: { ok: true; workspaceId?: string; ignored?: string }) => {
+      if (result.workspaceId && !result.ignored) await enforceLinkedInAccountCap(result.workspaceId);
+      return result;
+    };
     const metadataWorkspaceId =
       metadataString(membership.metadata, "workspaceId") ||
       metadataString(membership.metadata, "clerkUserId");
     if (metadataWorkspaceId) {
-      const result = await activateWorkspace(
+      const result = await trimToPlan(await activateWorkspace(
         metadataWorkspaceId,
         `membership ${membership.id}`,
         plan,
         membership.user?.email,
         unixToIso(membership.renewal_period_end),
-      );
+      ));
       return NextResponse.json(result);
     }
 
     const email = membership.user?.email?.trim().toLowerCase();
     if (email) {
-      const result = await activateWorkspaceFromEmail(
+      const result = await trimToPlan(await activateWorkspaceFromEmail(
         email,
         `membership ${membership.id}`,
         plan,
         unixToIso(membership.renewal_period_end),
-      );
+      ));
       return NextResponse.json(result);
     }
 
@@ -573,12 +605,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, ignored: "no_email" });
     }
 
-    const result = await activateWorkspaceFromEmail(
+    const result = await trimToPlan(await activateWorkspaceFromEmail(
       memberEmail,
       `membership ${membership.id}`,
       plan,
       unixToIso(membership.renewal_period_end),
-    );
+    ));
     return NextResponse.json(result);
   }
 
