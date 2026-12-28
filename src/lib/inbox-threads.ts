@@ -167,12 +167,12 @@ export function storedConversationIsLiveMirror(
   });
 }
 
-type OpenableThread = { id: string; kind?: string; lead?: { id: string } };
+type OpenableThread = { id: string; accountId?: string; chatId?: string; lead?: { id: string } };
 
-// One draft per person. A chat's row id changes when it enters or leaves the
-// live inbox list, so a lead's draft follows the lead and not the row.
+// Two senders can know the same lead. Only the same sender and chat can
+// inherit a live draft, including when a stored row loads its live history.
 export function draftKey(thread: OpenableThread) {
-  return thread.lead ? `lead:${thread.lead.id}` : thread.id;
+  return thread.accountId ? JSON.stringify([thread.accountId, thread.chatId || thread.id]) : thread.id;
 }
 
 /**
@@ -185,15 +185,11 @@ export function threadToShow<T extends OpenableThread>(input: {
   filtered: T[];
   open?: T;
   hasDraft: boolean;
-  hasFiles: boolean;
 }) {
-  const { threads, filtered, open, hasDraft, hasFiles } = input;
+  const { threads, filtered, open, hasDraft } = input;
   if (!open) return filtered[0];
-  const find = (list: T[]) =>
-    list.find((thread) => thread.id === open.id) ??
-    list.find((thread) => draftKey(thread) === draftKey(open));
-  if (!hasDraft) return find(filtered) ?? filtered[0];
-  const listed = find(threads);
-  // Only a live chat can carry files, so a stored copy must not take over.
-  return !listed || (hasFiles && listed.kind === "stored") ? open : listed;
+  const key = draftKey(open);
+  if (hasDraft) return threads.find((thread) => draftKey(thread) === key) ?? open;
+  return filtered.find((thread) => thread.id === open.id || draftKey(thread) === key) ??
+    filtered.find((thread) => open.lead && thread.lead?.id === open.lead.id) ?? filtered[0];
 }

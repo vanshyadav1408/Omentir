@@ -565,7 +565,6 @@ export default function MessagesView({
     filtered,
     open: openThread,
     hasDraft: Boolean(openDraft.body.trim() || openDraft.files.length || openDraft.isSending),
-    hasFiles: openDraft.files.length > 0,
   });
   const selectedCategory = conversationCategory(selected?.conversation);
   const senderAccount =

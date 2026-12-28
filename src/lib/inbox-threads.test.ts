@@ -125,7 +125,7 @@ describe("threadToShow", () => {
   const ada = row("linkedin:ada");
   const bob = row("linkedin:bob");
   const show = (input: Partial<Parameters<typeof threadToShow<ReturnType<typeof row>>>[0]>) =>
-    threadToShow({ threads: [bob], filtered: [bob], hasDraft: false, hasFiles: false, ...input });
+    threadToShow({ threads: [bob], filtered: [bob], hasDraft: false, ...input });
 
   test("a half-typed reply to Ada never ends up in Bob's chat when hers leaves the list", () => {
     expect(show({ open: ada, hasDraft: true })).toBe(ada);
@@ -139,18 +139,25 @@ describe("threadToShow", () => {
     expect(show({ threads: [bob, ada], open: ada })).toBe(bob);
   });
 
-  test("a lead whose chat turns from live to stored is still the same open chat", () => {
+  test("the stored row can show the same person but cannot take a draft without its sender", () => {
     const live = row("linkedin:1", "lead-ada");
     const stored = row("stored:1", "lead-ada", "stored");
-    expect(draftKey(live)).toBe(draftKey(stored));
+    expect(draftKey(live)).not.toBe(draftKey(stored));
     expect(show({ threads: [bob, stored], filtered: [bob, stored], open: live })).toBe(stored);
-    expect(show({ threads: [bob, stored], filtered: [bob], open: live, hasDraft: true })).toBe(stored);
+    expect(show({ threads: [bob, stored], filtered: [bob], open: live, hasDraft: true })).toBe(live);
   });
 
   test("attached files keep the live chat, because a stored copy would send without them", () => {
     const live = row("linkedin:1", "lead-ada");
     const stored = row("stored:1", "lead-ada", "stored");
-    expect(show({ threads: [stored], filtered: [stored], open: live, hasDraft: true, hasFiles: true })).toBe(live);
+    expect(show({ threads: [stored], filtered: [stored], open: live, hasDraft: true })).toBe(live);
+  });
+
+  test("a refreshed row with the same sender and chat can still show its draft", () => {
+    const live = { ...ada, accountId: "sender", chatId: "chat" };
+    const refreshed = { ...live, id: "stored:ada" };
+    const another = { ...live, chatId: "another" };
+    expect(show({ threads: [another, refreshed], open: live, hasDraft: true })).toBe(refreshed);
   });
 
   test("two people never share a draft", () => {
