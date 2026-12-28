@@ -33,7 +33,7 @@ import OutreachSwitch from "@/app/outreach-switch";
 import BackfeedSwitch from "@/app/backfeed-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
 import { planRenewsOnWhop } from "@/lib/account-deletion";
-import type { MembershipBilling } from "@/lib/server/plan-cancellation";
+import type { CancelOffer, MembershipBilling, SeatBilling } from "@/lib/server/plan-cancellation";
 import MonthlySubscription from "./monthly-subscription";
 import CancelPlanDialog from "./cancel-plan-dialog";
 import CancelSeatsDialog from "./cancel-seats-dialog";
@@ -58,7 +58,7 @@ type SettingsViewProps = {
   // plan, which the Subscription tab shows instead of the workspace's.
   accountBilling?: Workspace["billing"];
   planBilling: MembershipBilling | null;
-  seatBilling: MembershipBilling | null;
+  seatBilling: SeatBilling | null;
   /** An AppSumo buyer whose earlier monthly plan still charges them. */
   oldPlanStillRenews: boolean;
   teammate?: boolean;
@@ -545,6 +545,7 @@ export default function SettingsView({
   const [cancelSeatsOpen, setCancelSeatsOpen] = useState(false);
   const [justCancelledSeats, setJustCancelledSeats] = useState<{ endsAt: string | null } | null>(null);
   const [acceptedOffer, setAcceptedOffer] = useState<{ price: string; renewsAt: string } | null>(null);
+  const [acceptedSeatOffer, setAcceptedSeatOffer] = useState<CancelOffer | null>(null);
   const savedOffer = acceptedOffer ?? ownBilling?.cancelOffer;
   // It covers one payment, so it stops counting once that payment is due.
   const discount = savedOffer && new Date(savedOffer.renewsAt) > new Date() ? savedOffer : null;
@@ -1055,9 +1056,9 @@ export default function SettingsView({
                 {localMode || linkedInIsUnlimited || teammate ? null : (
                   <div className="mt-8">
                     <LinkedInSeatsCard
-                      totalAccounts={
-                        Number.isFinite(linkedInAccountCap) ? linkedInAccountCap : 1
-                      }
+                      includedAccounts={includedLinkedInAccounts}
+                      currentSeats={extraLinkedInSeats}
+                      monthlyUsd={seatBilling?.monthlyUsd ?? ownBilling?.extraSeatMonthlyUsd}
                       subscribed={subscriptionActive}
                     />
                   </div>
@@ -1127,6 +1128,7 @@ export default function SettingsView({
                       email={user.email}
                       timeZone={timeZone}
                       extraSeats={extraLinkedInSeats}
+                      discount={acceptedSeatOffer ?? seatBilling?.discount}
                       justCancelled={justCancelledSeats}
                       onCancel={() => setCancelSeatsOpen(true)}
                     />
@@ -1152,6 +1154,12 @@ export default function SettingsView({
 
                 {cancelSeatsOpen ? (
                   <CancelSeatsDialog
+                    timeZone={timeZone}
+                    offer={acceptedSeatOffer ? null : seatBilling?.offer ?? null}
+                    onOfferAccepted={(offer) => {
+                      setAcceptedSeatOffer(offer);
+                      setCancelSeatsOpen(false);
+                    }}
                     onClose={() => setCancelSeatsOpen(false)}
                     onCancelled={(endsAt) => {
                       setJustCancelledSeats({ endsAt });

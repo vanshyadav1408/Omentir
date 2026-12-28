@@ -295,8 +295,12 @@ export async function cancelWhopMembershipAtPeriodEnd(membershipId: string) {
 // SDK 0.0.42 predates promo_code_id, renewal_price and apply_promo_code.
 const WHOP_PROMO_API_VERSION = { "Api-Version-Date": "2026-12-23" };
 
-type WhopRenewal = {
+export type WhopRenewal = {
   status?: string;
+  product_id?: string;
+  product?: { title?: string | null } | null;
+  variant_id?: string;
+  scheduled_variant_id?: string | null;
   manage_url?: string | null;
   metadata?: Record<string, unknown> | null;
   cancel_at_period_end?: boolean;
@@ -312,7 +316,7 @@ export async function getWhopRenewal(membershipId: string) {
 }
 
 /** Discount the next payment of a running membership. Whop refuses a second code. */
-export async function applyWhopPromoCode(membershipId: string, code: string) {
+export async function applyWhopPromoCode(membershipId: string, code: string, expectedId?: string) {
   const membership = await getWhopClient().post<WhopRenewal>(
     `/memberships/${encodeURIComponent(membershipId)}/apply_promo_code`,
     {
@@ -322,9 +326,40 @@ export async function applyWhopPromoCode(membershipId: string, code: string) {
       headers: { ...WHOP_PROMO_API_VERSION, "Idempotency-Key": crypto.randomUUID() },
     },
   );
-  if (!membership.promo_code_id) {
+  if (!membership.promo_code_id || (expectedId && membership.promo_code_id !== expectedId)) {
     throw new Error(`Whop did not apply the promo code to ${membershipId}.`);
   }
+}
+
+// Whop reserves existing_memberships_only codes for its own cancellation UI.
+// Create one private redemption for this seat plan only after the buyer accepts.
+export async function discountNextSeatPayment(membershipId: string, productId: string, variantId: string) {
+  const companyId = process.env.WHOP_COMPANY_ID?.trim();
+  if (!companyId) throw new Error("Whop company is not configured.");
+  const code = crypto.randomUUID().replaceAll("-", "").slice(0, 20);
+  const promo = await getWhopClient().promoCodes.create({
+    company_id: companyId,
+    product_id: productId,
+    plan_ids: [variantId],
+    code,
+    promo_type: "percentage",
+    amount_off: 50,
+    base_currency: "usd",
+    promo_duration_months: 1,
+    new_users_only: false,
+    one_per_customer: true,
+    stock: 1,
+    unlimited_stock: false,
+  }, { headers: { "Idempotency-Key": crypto.randomUUID() } });
+  // Whop accepts a percentage and returns a fraction.
+  if (
+    !promo.id || !promo.code || promo.status !== "active" || promo.product?.id !== productId ||
+    promo.promo_type !== "percentage" || promo.amount_off !== 0.5 || promo.duration !== "once" ||
+    promo.unlimited_stock || promo.stock !== 1
+  ) {
+    throw new Error("Whop did not confirm the one-payment seat discount.");
+  }
+  await applyWhopPromoCode(membershipId, promo.code, promo.id);
 }
 
 export async function cancelWhopSeatMembership(membershipId: string | undefined | null) {

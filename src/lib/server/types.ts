@@ -26,6 +26,8 @@ export type WorkspaceSettings = {
   backfeedEnabled?: boolean;
 };
 
+type SavedCancelOffer = { price: string; renewsAt: string; usedAt: string };
+
 export type WorkspaceBilling = {
   provider: "manual" | "whop" | "appsumo";
   // "startup" is retired but still held by existing workspaces. Enterprise is
@@ -54,7 +56,10 @@ export type WorkspaceBilling = {
   appsumoTier?: number;
   // The one discount this account took instead of cancelling. Its presence
   // means the offer is used up. Billing writes merge, so it survives them.
-  cancelOffer?: { price: string; renewsAt: string; usedAt: string };
+  cancelOffer?: SavedCancelOffer;
+  // Seats renew separately. Replacing them must not carry a discounted
+  // invoice over to a different seat membership.
+  seatCancelOffer?: SavedCancelOffer & { membershipId: string; monthlyUsd: number };
   updatedAt: string;
 };
 

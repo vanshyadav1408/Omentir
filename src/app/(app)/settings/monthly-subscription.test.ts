@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { billingRenewsOnWhop, planRenewsOnWhop } from "@/lib/account-deletion";
+import LinkedInSeatsCard from "./linkedin-seats-card";
 import MonthlySubscription from "./monthly-subscription";
 
 type Props = ComponentProps<typeof MonthlySubscription>;
@@ -76,4 +77,32 @@ test("extra seats use their own charge and cancellation even on a lifetime accou
   const ended = render({ billing: seats, extraSeats: 2, membership: { cancellation: { endsAt: null } } });
   expect(ended).toContain("the end of your billing period");
   expect(ended).not.toMatch(/Cancel seats|Jan 2/);
+});
+
+test("a one-time seat discount never becomes the regular monthly price", () => {
+  const html = render({
+    billing: { ...billing, seatMembershipId: "seats", extraSeatMonthlyUsd: 40 },
+    extraSeats: 2,
+    membership: { cancellation: null, monthlyUsd: 80 },
+    discount: { price: "$40", renewsAt: "2027-01-12T02:00:00Z" },
+  });
+  expect(html).toContain("$80/month");
+  expect(html).toContain("Renews on Jan 11, 2027 for $40");
+  expect(html).not.toContain("$40/month");
+  expect(html).toContain("Cancel seats");
+});
+
+test("seat checkout uses the regular price and never invites a duplicate purchase", () => {
+  const props = { includedAccounts: 1, currentSeats: 0, subscribed: true };
+  const html = renderToStaticMarkup(createElement(LinkedInSeatsCard, props));
+  expect(html).toContain("New subscription");
+  expect(html).toContain("2 accounts in total");
+  expect(html).toContain("$40/month");
+  expect(html).toContain('href="/checkout/seats?count=1"');
+  expect(html).not.toMatch(/50%|Cancel seats/);
+  const existing = renderToStaticMarkup(createElement(LinkedInSeatsCard, { ...props, currentSeats: 2, monthlyUsd: 65 }));
+  expect(existing).toContain("$65/month");
+  expect(existing).not.toMatch(/checkout\/seats|\$80/);
+  const inactive = renderToStaticMarkup(createElement(LinkedInSeatsCard, { ...props, subscribed: false }));
+  expect(inactive).not.toContain("checkout/seats");
 });

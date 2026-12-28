@@ -1,14 +1,17 @@
 import "server-only";
 
+import { isLinkedInSeatWhopObject } from "@/lib/linkedin-seat-pricing";
 import { currentUser } from "./auth";
 import { verifiedUserEmails } from "./billing-sync";
 import { getWorkspace, logAutomationRun, saveCancelOffer } from "./data";
 import {
   applyWhopPromoCode,
   cancelWhopMembershipAtPeriodEnd,
+  discountNextSeatPayment,
   getWhopRenewal,
   listActiveWhopMembershipsByEmail,
   type WhopActiveMembership,
+  type WhopRenewal,
 } from "./whop";
 
 /**
@@ -69,7 +72,13 @@ export type MembershipBilling = {
   manageUrl?: string;
   payerEmail?: string;
   currentPeriodEnd?: string;
+  monthlyUsd?: number;
   cancellation: { endsAt: string | null } | null;
+};
+
+export type SeatBilling = MembershipBilling & {
+  offer: CancelOffer | null;
+  discount?: { price: string; renewsAt: string };
 };
 
 function whopBillingLink(url?: string | null) {
@@ -131,16 +140,42 @@ export async function cancelOwnExtraSeats(userId: string) {
   return { endsAt: endsAt ?? null };
 }
 
+async function ownSeatRenewal(userId: string) {
+  const { billing } = await getWorkspace(userId);
+  const id = billing?.seatMembershipId;
+  if (!id) return null;
+  const renewal = await getWhopRenewal(id);
+  const buyer = renewal.metadata?.workspaceId || renewal.metadata?.clerkUserId;
+  if (buyer && buyer !== userId) return null;
+  const saved = billing.seatCancelOffer;
+  const offer = !saved && isLinkedInSeatWhopObject(renewal) &&
+    renewal.product_id && renewal.variant_id && !renewal.scheduled_variant_id &&
+    Date.parse(renewal.current_period_end ?? "") > Date.now()
+    ? renewalOffer(renewal)
+    : null;
+  return { id, renewal, offer, saved: saved?.membershipId === id ? saved : undefined };
+}
+
 /** Extra seats have a separate membership, even when the plan is a lifetime purchase. */
-export async function getExtraSeatBilling(userId: string): Promise<MembershipBilling | null> {
+export async function getExtraSeatBilling(userId: string): Promise<SeatBilling | null> {
   try {
-    const id = (await getWorkspace(userId)).billing?.seatMembershipId;
-    if (!id) return null;
-    const renewal = await getWhopRenewal(id);
+    const seat = await ownSeatRenewal(userId);
+    if (!seat) return null;
+    const { renewal, offer, saved } = seat;
+    const discount = saved && Date.parse(saved.renewsAt) > Date.now() ? saved : undefined;
+    // Whop includes the promo in renewal_price while it applies. The receipt
+    // can still show half price after it expires, so then use the new renewal.
+    let monthlyUsd = saved?.monthlyUsd;
+    if (saved && !discount && !renewal.promo_code_id && renewal.renewal_price?.currency === "usd") {
+      monthlyUsd = Number(renewal.renewal_price.amount);
+    }
     return {
       manageUrl: whopBillingLink(renewal.manage_url),
       payerEmail: typeof renewal.metadata?.email === "string" ? renewal.metadata.email.trim() : undefined,
       cancellation: renewal.cancel_at_period_end ? { endsAt: renewal.current_period_end ?? null } : null,
+      offer,
+      discount,
+      monthlyUsd,
     };
   } catch (error) {
     console.error("[plan cancellation] Whop seat check failed:", error instanceof Error ? error.message : error);
@@ -154,10 +189,25 @@ function usd(amount: number) {
   return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
 }
 
-/**
- * The code must take 50% off one payment and be limited to existing
- * memberships in Whop. No code set means no offer, which is the off switch.
- */
+function renewalOffer(renewal: WhopRenewal): CancelOffer | null {
+  const fullPrice = Number(renewal.renewal_price?.amount);
+  if (
+    (renewal.status !== "active" && renewal.status !== "trialing") ||
+    renewal.cancel_at_period_end ||
+    renewal.promo_code_id ||
+    !renewal.current_period_end ||
+    renewal.renewal_price?.currency !== "usd" ||
+    !Number.isFinite(fullPrice) || fullPrice <= 0
+  ) {
+    return null;
+  }
+  return {
+    price: usd(fullPrice / 2),
+    fullPrice: usd(fullPrice),
+    renewsAt: renewal.current_period_end,
+  };
+}
+
 async function findCancelOffer(userId: string) {
   const code = process.env.WHOP_CANCEL_OFFER_CODE?.trim();
   if (!code) return null;
@@ -168,24 +218,8 @@ async function findCancelOffer(userId: string) {
   if (workspace.billing?.provider === "appsumo") return null;
 
   const [membershipId] = membershipIds;
-  const renewal = await getWhopRenewal(membershipId);
-  const fullPrice = Number(renewal.renewal_price?.amount);
-  if (
-    (renewal.status !== "active" && renewal.status !== "trialing") ||
-    renewal.cancel_at_period_end ||
-    renewal.promo_code_id ||
-    !renewal.current_period_end ||
-    renewal.renewal_price?.currency !== "usd" ||
-    !(fullPrice > 0)
-  ) {
-    return null;
-  }
-  const offer: CancelOffer = {
-    price: usd(fullPrice / 2),
-    fullPrice: usd(fullPrice),
-    renewsAt: renewal.current_period_end,
-  };
-  return { code, membershipId, offer };
+  const offer = renewalOffer(await getWhopRenewal(membershipId));
+  return offer ? { code, membershipId, offer } : null;
 }
 
 /** The discount to show before cancelling, or null when this login cannot take one. */
@@ -198,12 +232,29 @@ export async function acceptCancelOffer(userId: string): Promise<CancelOffer> {
   if (!found) throw new Error("This discount is no longer available.");
   const { code, membershipId, offer } = found;
   await applyWhopPromoCode(membershipId, code);
+  return recordCancelOffer(userId, membershipId, offer);
+}
+
+export async function acceptSeatCancelOffer(userId: string, shown: CancelOffer): Promise<CancelOffer> {
+  const seat = await ownSeatRenewal(userId);
+  if (
+    !seat?.offer || !seat.renewal.product_id || !seat.renewal.variant_id ||
+    seat.offer.price !== shown?.price || seat.offer.fullPrice !== shown.fullPrice ||
+    seat.offer.renewsAt !== shown.renewsAt
+  ) {
+    throw new Error("This discount is no longer available.");
+  }
+  await discountNextSeatPayment(seat.id, seat.renewal.product_id, seat.renewal.variant_id);
+  return recordCancelOffer(userId, seat.id, seat.offer, Number(seat.renewal.renewal_price?.amount));
+}
+
+async function recordCancelOffer(userId: string, membershipId: string, offer: CancelOffer, seatMonthlyUsd?: number) {
   try {
     await saveCancelOffer(userId, {
       price: offer.price,
       renewsAt: offer.renewsAt,
       usedAt: new Date().toISOString(),
-    });
+    }, seatMonthlyUsd === undefined ? undefined : { membershipId, monthlyUsd: seatMonthlyUsd });
     await logAutomationRun({
       workspaceId: userId,
       kind: "webhook",

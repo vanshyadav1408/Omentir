@@ -93,6 +93,8 @@ import { deleteOwnerLinkedInData, forgetLinkedInSession } from "@/lib/server/lin
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
 import {
   acceptCancelOffer,
+  acceptSeatCancelOffer,
+  type CancelOffer,
   cancelOwnExtraSeats,
   cancelOwnPlan,
   getCancelOffer,
@@ -1199,6 +1201,15 @@ export async function acceptCancelOfferAction() {
     if (!userId) throw new Error("Unauthorized");
     if (isLocalMode()) throw new Error("A self-hosted Omentir has no plan to discount.");
     return acceptCancelOffer(userId);
+  });
+}
+
+export async function acceptSeatCancelOfferAction(shown: CancelOffer) {
+  return withActionErrors(async () => {
+    const { userId } = await auth();
+    if (!userId) throw new Error("Unauthorized");
+    if (isLocalMode()) throw new Error("A self-hosted Omentir has no seats to discount.");
+    return acceptSeatCancelOffer(userId, shown);
   });
 }
 

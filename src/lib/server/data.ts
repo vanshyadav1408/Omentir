@@ -1022,11 +1022,15 @@ export async function updateWorkspaceBilling(
 export async function saveCancelOffer(
   ownerId: string,
   cancelOffer: NonNullable<WorkspaceBilling["cancelOffer"]>,
+  seats?: { membershipId: string; monthlyUsd: number },
 ) {
+  const billing = seats
+    ? { seatCancelOffer: { ...cancelOffer, ...seats } }
+    : { cancelOffer };
   const workspaceIds = await workspaceIdsForOwner(ownerId, ownerId);
   await Promise.all(
     workspaceIds.map((id) =>
-      collection<Workspace>("workspaces").doc(id).set({ billing: { cancelOffer } }, { merge: true }),
+      collection<Workspace>("workspaces").doc(id).set({ billing }, { merge: true }),
     ),
   );
 }

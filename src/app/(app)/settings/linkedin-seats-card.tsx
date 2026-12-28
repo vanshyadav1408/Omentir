@@ -1,55 +1,92 @@
 "use client";
 
 import { useState } from "react";
-import { extraLinkedInSeatMonthlyTotalUsd } from "@/lib/linkedin-seat-pricing";
+import {
+  extraSeatMonthlyPriceLabel,
+  MAX_EXTRA_LINKEDIN_SEATS,
+} from "@/lib/linkedin-seat-pricing";
 import { TextField } from "@/app/ui/text-field";
+import { BillingPanel, SubscriptionSummary } from "./monthly-subscription";
 
 export default function LinkedInSeatsCard({
-  totalAccounts,
+  includedAccounts,
+  currentSeats,
+  monthlyUsd,
   subscribed,
 }: {
-  totalAccounts: number;
+  includedAccounts: number;
+  currentSeats: number;
+  monthlyUsd?: number;
   subscribed: boolean;
 }) {
-  const [count, setCount] = useState(1);
-  const selected = Number.isFinite(count) && count >= 1 ? Math.min(100, Math.floor(count)) : 1;
-  const total = extraLinkedInSeatMonthlyTotalUsd(selected);
-  const noun = selected === 1 ? "account" : "accounts";
+  const [count, setCount] = useState(String(currentSeats || 1));
+  const selected = Number(count);
+  const valid = Number.isInteger(selected) && selected >= 1 && selected <= MAX_EXTRA_LINKEDIN_SEATS;
+  const changing = currentSeats > 0;
+  const canSubscribe = valid && selected !== currentSeats;
+  const price = extraSeatMonthlyPriceLabel(selected === currentSeats ? monthlyUsd : undefined, selected);
 
   return (
-    <div className="rounded-md border border-zinc-200 bg-white p-5">
-      <div className="text-[14px] font-semibold text-zinc-950">Extra LinkedIn accounts</div>
-      <p className="mt-2 text-[13px] font-medium leading-5 text-zinc-700">
-        Your plan includes {totalAccounts} LinkedIn account
-        {totalAccounts === 1 ? "" : "s"}.
-      </p>
+    <section aria-label="Extra Seats" style={{ fontFamily: "var(--font-varta)" }}>
+      <SubscriptionSummary
+        name="Extra Seats"
+        isNew={!changing}
+        price={changing ? extraSeatMonthlyPriceLabel(monthlyUsd, currentSeats) : null}
+        detail={
+          changing
+            ? `${currentSeats} extra LinkedIn ${currentSeats === 1 ? "account" : "accounts"}`
+            : subscribed
+              ? `${includedAccounts} LinkedIn ${includedAccounts === 1 ? "account" : "accounts"} included in your plan`
+              : "Subscribe first to add extra LinkedIn accounts."
+        }
+      />
       {subscribed ? (
-        <>
-          <div className="mt-4 max-w-xs">
-            <TextField
-              type="number"
-              min={1}
-              max={100}
-              label="Extra accounts"
-              value={selected}
-              onChange={(event) => setCount(Number(event.target.value) || 1)}
-            />
+        <BillingPanel>
+          <div className="flex items-center justify-between gap-4 py-4">
+            <div>
+              <label htmlFor="extra-seats-count" className="text-[14px] font-semibold text-zinc-950">
+                Extra LinkedIn accounts
+              </label>
+              <p className="mt-0.5 text-[13px] font-medium text-zinc-700" aria-live="polite">
+                {valid ? `${includedAccounts + selected} accounts in total` : `Choose 1 to ${MAX_EXTRA_LINKEDIN_SEATS} accounts.`}
+              </p>
+            </div>
+            <div className="w-20 shrink-0">
+              <TextField
+                id="extra-seats-count"
+                form=""
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_EXTRA_LINKEDIN_SEATS}
+                value={count}
+                error={!valid}
+                onChange={(event) => setCount(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.preventDefault();
+                }}
+              />
+            </div>
           </div>
-          <p className="mt-2 text-[13px] font-medium text-zinc-700">
-            {selected} extra {noun}: ${total}/month.
-          </p>
-          <a
-            href={`/checkout/seats?count=${selected}`}
-            className="mt-4 inline-flex h-9 items-center justify-center rounded-md bg-[#ba3871] px-4 text-[13px] font-semibold text-white transition hover:brightness-[0.98]"
-          >
-            Subscribe for ${total}/mo
-          </a>
-        </>
-      ) : (
-        <p className="mt-3 text-[13px] font-medium text-zinc-700">
-          Subscribe first, then you can add extra LinkedIn accounts here.
-        </p>
-      )}
-    </div>
+          <div className="flex items-center justify-between gap-4 py-4">
+            <div>
+              <p className="text-[14px] font-semibold text-zinc-950">{changing && canSubscribe ? "New monthly total" : "Monthly total"}</p>
+              <p className="mt-0.5 text-[13px] font-medium text-zinc-700" aria-live="polite">
+                {valid ? price : null}
+              </p>
+            </div>
+            {canSubscribe ? (
+              <a href={`/checkout/seats?count=${selected}`} className="m3-btn m3-btn-filled h-8 shrink-0">
+                Subscribe
+              </a>
+            ) : (
+              <button type="button" disabled className="m3-btn m3-btn-filled h-8 shrink-0">
+                Subscribe
+              </button>
+            )}
+          </div>
+        </BillingPanel>
+      ) : null}
+    </section>
   );
 }

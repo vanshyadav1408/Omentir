@@ -22,6 +22,7 @@ let payerEmail: string | undefined;
 let patchResponse: (id: string) => Response;
 let renewal: Record<string, unknown>;
 let applyResponse: () => Response;
+let promoResponse: Record<string, unknown>;
 let savedOffer: unknown;
 let otherBilling: Record<string, unknown> = {};
 let saveOfferFails = false;
@@ -36,9 +37,13 @@ mock.module("./auth", () => ({
 }));
 mock.module("./data", () => ({
   getWorkspace: async () => ({ billing: { ...otherBilling, payerEmail, cancelOffer: savedOffer } }),
-  saveCancelOffer: async (_ownerId: string, offer: unknown) => {
+  saveCancelOffer: async (_ownerId: string, offer: object, seats?: object) => {
     if (saveOfferFails) throw new Error("Firestore is down");
-    savedOffer = offer;
+    if (seats) {
+      otherBilling.seatCancelOffer = { ...offer, ...seats };
+    } else {
+      savedOffer = offer;
+    }
   },
   logAutomationRun: async () => undefined,
   ownerWorkspaceForBilling: async () => null,
@@ -64,6 +69,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (method !== "GET") {
     writeApiVersion = new Headers(init?.headers).get("Api-Version-Date");
     writes.push({ method, path: url.pathname, body: JSON.parse(String(init?.body ?? "null")) });
+    if (url.pathname.endsWith("/promo_codes")) return Response.json(promoResponse);
     if (url.pathname.endsWith("/apply_promo_code")) return applyResponse();
     return patchResponse(url.pathname.split("/").pop()!);
   }
@@ -97,6 +103,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 const {
   acceptCancelOffer,
+  acceptSeatCancelOffer,
   cancelOwnExtraSeats,
   cancelOwnPlan,
   getCancelOffer,
@@ -271,6 +278,108 @@ describe("cancel offer", () => {
   test("a discount that is on is not reported as failed when our own save fails", async () => {
     saveOfferFails = true;
     expect(await acceptCancelOffer("me")).toEqual(offer);
+  });
+});
+
+describe("Extra Seats cancellation offer", () => {
+  const renewsAt = "2099-01-20T00:00:00Z";
+  const offer = { price: "$32.50", fullPrice: "$65", renewsAt };
+
+  beforeEach(() => {
+    otherBilling = { seatMembershipId: "seats", provider: "appsumo", extraLinkedInSeats: 2 };
+    renewal = {
+      ...renewal,
+      current_period_end: renewsAt,
+      product_id: "prod_seats",
+      variant_id: "plan_seats",
+      metadata: { kind: "linkedin_seats", workspaceId: "me" },
+      renewal_price: { amount: "65.00", currency: "usd" },
+    };
+    promoResponse = {
+      id: "promo", code: "singleuse", status: "active", product: { id: "prod_seats" },
+      amount_off: 0.5, promo_type: "percentage", duration: "once", stock: 1, unlimited_stock: false,
+    };
+  });
+
+  test("the actual seat price is halved for a single payment only when the buyer accepts", async () => {
+    delete process.env.WHOP_CANCEL_OFFER_CODE;
+    expect((await getExtraSeatBilling("me"))?.offer).toEqual(offer);
+    expect(writes).toEqual([]);
+    expect(await acceptSeatCancelOffer("me", offer)).toEqual(offer);
+    expect(writes).toEqual([
+      {
+        method: "POST", path: "/api/v1/promo_codes",
+        body: expect.objectContaining({
+          product_id: "prod_seats", plan_ids: ["plan_seats"], promo_type: "percentage", amount_off: 50,
+          promo_duration_months: 1, stock: 1, unlimited_stock: false, one_per_customer: true,
+        }),
+      },
+      { method: "POST", path: "/api/v1/memberships/seats/apply_promo_code", body: { promo_code: "singleuse" } },
+    ]);
+    expect(savedOffer).toBeUndefined();
+    renewal = { ...renewal, promo_code_id: "promo", renewal_price: { amount: "32.50", currency: "usd" } };
+    expect(await getExtraSeatBilling("me")).toMatchObject({
+      offer: null, discount: { price: "$32.50", renewsAt }, monthlyUsd: 65,
+    });
+    renewal = { ...renewal, promo_code_id: null, renewal_price: { amount: "65", currency: "usd" } };
+    await expect(acceptSeatCancelOffer("me", offer)).rejects.toThrow("no longer available");
+    expect(writes).toHaveLength(2);
+  });
+
+  test("after the discounted invoice the full price returns and the offer stays used", async () => {
+    otherBilling.seatCancelOffer = {
+      membershipId: "seats", monthlyUsd: 65, price: "$32.50", renewsAt: "2020-01-01T00:00:00Z",
+    };
+    const billed = await getExtraSeatBilling("me");
+    expect(billed?.discount).toBeUndefined();
+    expect(billed?.monthlyUsd).toBe(65);
+    expect(billed?.offer).toBeNull();
+  });
+
+  test("Pro and seats each have their own offer, and replacement seats never inherit a discounted invoice", async () => {
+    savedOffer = { price: "$24.50", renewsAt };
+    expect((await getExtraSeatBilling("me"))?.offer).toEqual(offer);
+    await acceptSeatCancelOffer("me", offer);
+    expect(savedOffer).toEqual({ price: "$24.50", renewsAt });
+    otherBilling.seatMembershipId = "replacement";
+    const replaced = await getExtraSeatBilling("me");
+    expect(replaced?.discount).toBeUndefined();
+    expect(replaced?.offer).toBeNull();
+  });
+
+  test("another buyer, a non-seat purchase, an existing discount, or changed terms cannot be accepted", async () => {
+    const original = renewal;
+    for (const change of [
+      { metadata: { kind: "linkedin_seats", workspaceId: "other" } },
+      { metadata: { kind: "pro", workspaceId: "me" } },
+      { promo_code_id: "already_discounted" },
+      { cancel_at_period_end: true },
+      { scheduled_variant_id: "plan_changed" },
+      { current_period_end: "2099-02-01T00:00:00Z" },
+      { renewal_price: { amount: "80.00", currency: "usd" } },
+      { renewal_price: { amount: "0", currency: "usd" } },
+    ]) {
+      renewal = { ...original, ...change };
+      await expect(acceptSeatCancelOffer("me", offer)).rejects.toThrow("no longer available");
+    }
+    expect(writes).toEqual([]);
+  });
+
+  test("the wrong percentage or duration is never applied and a failed offer still leaves cancellation available", async () => {
+    const original = promoResponse;
+    for (const change of [{ amount_off: 0.25 }, { duration: "forever" }, { product: { id: "prod_pro" } }]) {
+      promoResponse = { ...original, ...change };
+      await expect(acceptSeatCancelOffer("me", offer)).rejects.toThrow("did not confirm");
+    }
+    expect(writes.every(({ path }) => path === "/api/v1/promo_codes")).toBe(true);
+    promoResponse = original;
+    applyResponse = () => Response.json({ promo_code_id: "wrong" });
+    await expect(acceptSeatCancelOffer("me", offer)).rejects.toThrow("did not apply");
+    expect(otherBilling.seatCancelOffer).toBeUndefined();
+    await cancelOwnExtraSeats("me");
+    expect(writes.at(-1)).toEqual({
+      method: "PATCH", path: "/api/v1/memberships/seats", body: { cancel_at_period_end: true },
+    });
   });
 });
 
