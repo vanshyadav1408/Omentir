@@ -31,7 +31,7 @@ const desktopNavBase =
   "flex min-h-10 items-center gap-2.5 overflow-hidden rounded-xl px-[10px] py-2 text-[14px] font-normal transition-colors duration-150";
 
 const collapseBtnClass =
-  "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--site-card-2)] hover:text-[var(--site-text)]";
+  "flex shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0";
 
 function navClassName(active: boolean) {
   return `${navBase} ${active ? navActive : navIdle}`;
@@ -305,7 +305,7 @@ export default function Sidebar({
             type="button"
             onClick={() => setMobileOpen(false)}
             aria-label="Close menu"
-            className={collapseBtnClass}
+            className={`${collapseBtnClass} h-6 w-6 text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--site-card-2)] hover:text-[var(--site-text)]`}
           >
             <span className="material-symbols-outlined ms-size-20" aria-hidden="true">
               chevron_left
@@ -328,22 +328,25 @@ export default function Sidebar({
           }`}
       >
         <div className="flex h-16 shrink-0 items-center px-3">
-          {/* The logo is the toggle: it turns into the chevron on hover or
-              keyboard focus. It sits at the same x expanded and collapsed. */}
+          {/* Keep the logo and panel icon centered at the same point in both sidebar widths. */}
           <button
             type="button"
             onClick={toggle}
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={`group relative ml-2 before:absolute before:-inset-2 before:content-[''] ${collapseBtnClass}`}
+            className={`${collapseBtnClass} group relative ml-2 size-6 text-[var(--site-text-3)] before:absolute before:-inset-2 before:content-['']`}
           >
             <LogoMark className="h-6 w-6 text-[var(--md-sys-color-on-surface)] transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0" />
-            <span
-              className={`absolute inset-0 grid place-items-center opacity-0 transition-[opacity,rotate] duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 ${
-                isCollapsed ? "rotate-180" : "rotate-0"
-              }`}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.1"
+              className="absolute size-4 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
             >
-              <NavIcon name="chevron_left" />
-            </span>
+              <rect x="2" y="2.75" width="12" height="10.5" rx="2.25" />
+              <path d="M6 3v10" />
+            </svg>
           </button>
           <Link
             href="/overview"
