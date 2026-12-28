@@ -2179,8 +2179,14 @@ const REPLY_INTENTS = [
   "ooo",
 ] as const satisfies readonly ReplyIntent[];
 
-// Cheap pre-filter before spending a model call - OOO / hard opt-out patterns
-// are common and unambiguous.
+// Replies that are nothing but an opt-out, once greetings and thanks are set
+// aside. "Not interested in X, but can we talk about Y?" must not match.
+const OPT_OUT_ONLY_RE =
+  /^(?:(?:hi|hello|hey|sorry|ok|okay|please|pls|thanks|thank you|but|no|nope) )*(?:unsubscribe(?: me)?|(?:stop|quit) (?:messaging|contacting|emailing)(?: me)?|(?:do not|dont) (?:contact|message|email) me|remove me(?: from (?:your|this|the) list)?|(?:(?:i am|im|we are|were) )?not interested|no thanks|no thank you)(?: (?:please|pls|thanks|thank you|sorry|at all|again|anymore))*$/;
+
+// Cheap pre-filter before spending a model call. It never sees the rest of a
+// sentence, so it only decides when the whole message is unmistakable: an
+// interested lead taken for a "no" ends the outreach and nobody is told.
 function prefilterReplyIntent(
   latestInbound: string,
   conversation: ConversationMessage[] = [],
@@ -2210,32 +2216,7 @@ function prefilterReplyIntent(
     };
   }
 
-  const lower = text.toLowerCase();
-  const explicitlyBooked =
-    /\b(?:i|we)(?:'ve| have)?\s+(?:just\s+)?(?:booked|scheduled)\s+(?:a\s+)?(?:demo|meeting|call)\b/i.test(
-      text,
-    ) ||
-    /\b(?:call|meeting|demo)\s+(?:is|has been|was)\s+(?:booked|scheduled|confirmed)\b/i.test(text) ||
-    /\b(?:calendar|calendar invite|calendar event)\b.{0,50}\b(?:accepted|confirmed|scheduled|on my calendar)\b/i.test(
-      text,
-    ) ||
-    /\b(?:i|we)(?:'ve| have)?\s+(?:put|added)\s+(?:it|that|the (?:demo|meeting|call))\s+(?:to|on|in)\s+(?:my|our)\s+calendar\b/i.test(
-      text,
-    );
-  if (explicitlyBooked) {
-    return {
-      intent: "meeting_booked",
-      confidence: 0.95,
-      reason: "The lead explicitly confirmed that the meeting is scheduled",
-      nextStepHint: "",
-      ownerRequest: "",
-    };
-  }
-  if (
-    /\b(out of (the )?office|ooo|automatic reply|auto[- ]?reply|on leave|maternity leave|parental leave)\b/i.test(
-      text,
-    )
-  ) {
+  if (/^\W*(?:automatic reply|auto[- ]?(?:reply|response))\b/i.test(text)) {
     return {
       intent: "ooo",
       confidence: 0.95,
@@ -2244,11 +2225,12 @@ function prefilterReplyIntent(
       ownerRequest: "",
     };
   }
-  if (
-    /\b(unsubscribe|stop (messaging|contacting|emailing)|do not contact|don't contact|remove me|not interested|no thanks|no thank you)\b/i.test(
-      lower,
-    )
-  ) {
+  const words = text
+    .toLowerCase()
+    .replace(/['\u2019]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+  if (OPT_OUT_ONLY_RE.test(words)) {
     return {
       intent: "negative",
       confidence: 0.9,
