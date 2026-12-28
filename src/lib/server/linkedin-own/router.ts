@@ -564,6 +564,7 @@ async function listAccountMessages({ session, query }: HandlerInput) {
     attendee_name?: string;
   };
   const items: SyncMessage[] = [];
+  let incomplete = false;
   for (const conversation of conversations) {
     // What a lead writes in a group is said to everyone there. It is no answer
     // to the outreach, and the owner's own words in it are not meant for them.
@@ -583,6 +584,7 @@ async function listAccountMessages({ session, query }: HandlerInput) {
           // and its newest message from the inbox, and go on: failing here
           // would drop the replies of everyone else on the account.
           if (!(error instanceof IncompleteMessagingError)) throw error;
+          incomplete = true;
           console.error(`[linkedin-own] part of a chat could not be read during reply sync: ${error.reason}`);
           messages.push(...mapHistory(session, conversation.conversationUrn, error.elements), ...conversation.messages);
           break;
@@ -615,7 +617,7 @@ async function listAccountMessages({ session, query }: HandlerInput) {
   }
   items.sort((a, b) => Date.parse(b.timestamp || "") - Date.parse(a.timestamp || ""));
   if (hasMore && page === MAX_CONVERSATION_PAGES) reject(503, "errors/incomplete_history", "LinkedIn message history is incomplete.");
-  return { items: items.map(messageRecord), cursor: hasMore ? String(page + 1) : null };
+  return { items: items.map(messageRecord), cursor: hasMore ? String(page + 1) : null, incomplete };
 }
 
 async function getMessage({ accountId, params }: { accountId: string; params: string[] }) {

@@ -79,6 +79,7 @@ export const linkedin = {
   messages: [] as { account: string; to: string; text: string; at: number }[],
   withdrawn: [] as { account: string; to: string; at: number }[],
   calls: [] as (LinkedInCall & { at: number })[],
+  incompleteInbox: false,
   // Runs before LinkedIn acts. Throw refused(...) and nothing happened there.
   before: undefined as undefined | ((call: LinkedInCall) => unknown),
   // Runs after LinkedIn acted, before the answer comes back. Throw timedOut()
@@ -228,7 +229,7 @@ async function answerRequest(account: string, path: string, init?: RequestInit) 
         .flatMap((person) => chatMessages(account, person))
         .filter((message) => Date.parse(message.timestamp) >= since)
         .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
-      return page(items, query);
+      return { ...page(items, query), incomplete: linkedin.incompleteInbox };
     });
   }
   const attendee = pathname.match(/^\/api\/v1\/chat_attendees\/([^/]+)\/chats$/);
@@ -387,7 +388,7 @@ export function startWorld(at = MONDAY) {
   profiles.clear();
   nextMessage = 0;
   setClock(at);
-  Object.assign(linkedin, { invites: [], messages: [], withdrawn: [], calls: [], before: undefined, after: undefined });
+  Object.assign(linkedin, { invites: [], messages: [], withdrawn: [], calls: [], before: undefined, after: undefined, incompleteInbox: false });
   Object.assign(model, defaultModel, { calls: [] });
   Object.assign(leadFinding, { runs: [], run: async () => ({ leadsAdded: 0 }) });
   emails.length = 0;

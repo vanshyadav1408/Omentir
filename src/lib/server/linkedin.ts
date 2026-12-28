@@ -206,6 +206,7 @@ type LinkedInReaction = {
 };
 
 type LinkedInListResponse<T> = {
+  incomplete?: boolean;
   items?: T[];
   results?: T[];
   data?: T[] | LinkedInListResponse<T>;
@@ -2377,6 +2378,7 @@ async function listLinkedInAccountMessagesPage(
     return {
       messages: getListItems<LinkedInMessage>(result),
       cursor: getListCursor(result),
+      incomplete: !Array.isArray(result) && result.incomplete,
     };
   } catch (error) {
     console.error("[linkedin] recent messages could not be read:", error instanceof Error ? error.message : error);
@@ -2419,6 +2421,7 @@ export async function listRecentInboundMessages(input: {
   cursor?: string;
   // Told where the older messages start when there are more than one read covers.
   onCutOff?: (cursor: string) => void;
+  onIncomplete?: () => void;
 }) {
   const messages: LinkedInMessage[] = [];
   const pageLimit = input.limit || 100;
@@ -2428,6 +2431,7 @@ export async function listRecentInboundMessages(input: {
   for (let page = 0; page < maxPages; page += 1) {
     const result = await listLinkedInAccountMessagesPage(input.accountId, pageLimit, cursor, input.sinceMs);
     if (!result) return null;
+    if (result.incomplete) input.onIncomplete?.();
     messages.push(...result.messages);
     if (!result.cursor) break;
     if (!result.messages.length && !isOwnLinkedInId(input.accountId)) break;

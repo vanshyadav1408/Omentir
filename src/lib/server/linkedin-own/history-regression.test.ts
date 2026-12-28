@@ -189,3 +189,28 @@ test("a reply that is only a GIF still counts as a reply", async () => {
   histories = { alice: [gif] };
   expect((await recentReplies())?.map((message) => message.body)).toEqual(["[Sent an attachment]"]);
 });
+
+test("an incomplete chat cannot silently skip a reply older than the sync overlap", async () => {
+  const claimedAt = Date.now();
+  const earlier = fx.message("inbound-1", fx.aliceParticipant, "Can we talk?", ago(15));
+  const last = fx.message("outbound-1", fx.selfParticipant, "I will check", ago(1));
+  conversations = [fx.conversation("alice", fx.aliceParticipant, ago(1), [last])];
+  histories = { alice: [last] };
+  failing = ["alice"];
+  let incomplete = false;
+  const sinceMs = claimedAt - 60 * 60_000;
+  const first = await listRecentInboundMessages({ accountId, sinceMs, onIncomplete: () => { incomplete = true; } });
+  expect(incomplete).toBe(true);
+  failing = [];
+  histories = { alice: [last, earlier] };
+  setSystemTime(new Date(claimedAt + 5 * 60_000));
+  try {
+    // checkReplies advances on success. The next poll overlaps by ten minutes.
+    const next = await listRecentInboundMessages({
+      accountId, sinceMs: incomplete ? sinceMs : claimedAt - 10 * 60_000,
+    });
+    expect([...(first || []), ...(next || [])].map((item) => item.body)).toContain("Can we talk?");
+  } finally {
+    setSystemTime();
+  }
+});
