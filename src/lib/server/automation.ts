@@ -2965,6 +2965,7 @@ async function runCampaigns(mode: AutomationSafetyMode) {
     (campaigns || []).map((campaign) => [campaign.id, campaign]),
   );
   const workspaceActiveCache = new Map<string, boolean>();
+  const senderlessCampaigns = new Set<string>();
   const sourceAgentBlock = newSourceAgentBlockLookup();
   const exclusionCheck = newExclusionCheck();
   // Per-LinkedIn-account send budget for this tick, so one connected account
@@ -3100,8 +3101,15 @@ async function runCampaigns(mode: AutomationSafetyMode) {
       }
       if (result !== "stopped") actions += 1;
       // A parked invite is not news: the breaker logs once when it arms, and a
-      // row per parked lead buried the Activity feed in thousands of repeats.
-      if (result !== "invite-cooldown") await safeLogAutomationRun({
+      // row per parked lead buried the Activity feed in thousands of repeats. The
+      // same goes for leads whose sender is disconnected, who are tried hourly:
+      // their lines also pushed the real sends out of the daily summary.
+      const isRepeat =
+        result === "invite-cooldown" ||
+        (result === "missing-account" &&
+          (enrollment.lastError === MISSING_ACCOUNT_ERROR || senderlessCampaigns.has(campaign.id)));
+      if (result === "missing-account") senderlessCampaigns.add(campaign.id);
+      if (!isRepeat) await safeLogAutomationRun({
         workspaceId: enrollment.workspaceId,
         kind: "campaign",
         status: "completed",
