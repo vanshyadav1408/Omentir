@@ -116,3 +116,12 @@ test("a malformed editor submission cannot fall back to unrestricted AI outreach
   form.set("sequence", JSON.stringify([{ kind: "message", mode: "ai", bannedPhrases: [" "] }]));
   expect(() => buildCampaignSteps(form, 60)).toThrow("writing rules");
 });
+
+test("a message with a placeholder nothing can fill is not saved", () => {
+  const form = new FormData();
+  form.set("manualDefaultOutreach", "on");
+  form.set("manualSequence", JSON.stringify([
+    { id: "first-message", kind: "message", text: "Hi {{fristName}}", variant: "", waitMinutes: 1 },
+  ]));
+  expect(() => buildCampaignSteps(form, 15)).toThrow("{{fristName}} can't be filled in");
+});

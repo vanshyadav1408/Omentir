@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_WRITING_INSTRUCTIONS_CHARS } from "../agent-setup-defaults";
+import { unknownPlaceholder, unknownPlaceholderMessage } from "./outreach-rules";
 import type { CampaignStep, WritingRules } from "./types";
 
 export const writingRulesSchema = z.object({
@@ -368,6 +369,8 @@ export function buildCampaignSteps(formData: FormData, fallbackFirstMessageDelay
     );
   }
 
+  const typo = unknownPlaceholder(steps);
+  if (typo) throw new Error(unknownPlaceholderMessage(typo));
   return steps;
 }
 

@@ -67,7 +67,7 @@ import {
 } from "./campaign-sequence";
 import { getLeadOutreach, listScheduledActions, loadScheduledActionData } from "./scheduled-actions";
 import { loadAgentStatusFacts } from "./agent-status";
-import { stepHasVariant } from "./outreach-rules";
+import { stepHasVariant, unknownPlaceholder, unknownPlaceholderMessage } from "./outreach-rules";
 import { invalidateWorkspaceLists } from "./workspace-list-cache";
 import {
   listLeadMessages,
@@ -719,6 +719,8 @@ function parseOutreachSteps(value: unknown): CampaignStep[] | undefined {
       400,
     );
   }
+  const typo = unknownPlaceholder(steps);
+  if (typo) throw new AgentApiOperationError(unknownPlaceholderMessage(typo), 400);
   return steps;
 }
 
@@ -1118,6 +1120,8 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   }
 
   const input = parsed.data;
+  // Read first, so that steps with a mistake in them leave the agent as it was.
+  const customSteps = parseOutreachSteps(input.steps);
   const agent = await getAgent(context.workspace.id, input.agentId);
   if (!agent) throw new AgentApiOperationError("Agent not found.", 404);
 
@@ -1283,7 +1287,6 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       ? 0
       : await setSendWindowForGroup(context.workspace.id, updated.targetGroupId, input.sendWindow);
 
-  const customSteps = parseOutreachSteps(input.steps);
   if (updated.mode === "steal_customers" && customSteps && sequenceHasManualCopy(customSteps)) {
     throw new AgentApiOperationError(
       "Steal Customers cannot use manual templates. Post and comment context only work with AI outreach.",

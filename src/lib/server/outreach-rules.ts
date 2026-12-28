@@ -27,8 +27,52 @@ export function currentMessageDraft(
   return draft;
 }
 
+const HONORIFICS = new Set(["dr", "mr", "mrs", "ms", "mx", "prof", "professor"]);
+
+/** The name to greet someone by: "Ada" for "Dr. Ada Love", or "Hi Dr.," goes out. */
+export function firstNameOf(name: string) {
+  const words = name.trim().split(/\s+/);
+  const first = words.findIndex((word) => !HONORIFICS.has(word.toLowerCase().replace(/\.$/, "")));
+  return words[Math.max(first, 0)];
+}
+
+// {{firstName}} as the editor inserts it, and the ways people type it by hand:
+// {{ firstName }}, {{first_name}}, {{First Name}}, {firstName}.
+const PLACEHOLDER_RE = /\{\{([^{}]*)\}\}|\{([a-z][a-z _-]*)\}/gi;
+const TOKENS: Record<string, "firstName" | "lastName" | "name" | "company" | "title" | "internal"> = {
+  firstname: "firstName",
+  lastname: "lastName",
+  name: "name",
+  fullname: "name",
+  company: "company",
+  companyname: "company",
+  title: "title",
+  jobtitle: "title",
+  leadreason: "internal",
+  signalsource: "internal",
+};
+const tokenFor = (typed: string) => TOKENS[typed.toLowerCase().replace(/[\s_-]/g, "")];
+
+/** The first placeholder in these steps that nothing would fill, as it was typed. */
+export function unknownPlaceholder(steps: Campaign["steps"]) {
+  for (const step of steps) {
+    const texts =
+      step.type === "message" ? [step.messageTemplate, step.variantTemplate] : step.type === "connect" ? [step.noteTemplate] : [];
+    for (const text of texts) {
+      for (const [typed, double, single] of (text || "").matchAll(PLACEHOLDER_RE)) {
+        if (!tokenFor(double ?? single)) return typed;
+      }
+    }
+  }
+  return undefined;
+}
+
+export const unknownPlaceholderMessage = (typed: string) =>
+  `${typed} can't be filled in. Use {{firstName}}, {{lastName}}, {{name}}, {{company}} or {{title}}.`;
+
 // Renders a message template against a lead. `natural: false` means the text
-// is not fit to send as-is - a token had no value (e.g. empty company), or it
+// is not fit to send as-is - a token had no value (e.g. empty company), nothing
+// is known by its name (a sequence saved before that was checked), or it
 // used {{leadReason}}/{{signalSource}}, which hold internal provenance tags
 // ('Matched LinkedIn keyword "..."'), never prose. Degraded renders must be
 // drafted by AI instead of sent verbatim.
@@ -38,17 +82,19 @@ export function renderTemplate(
 ) {
   let natural = true;
   const rendered = text.replace(
-    /\{\{(firstName|lastName|name|company|title|leadReason|signalSource)\}\}/g,
-    (_match, token: string) => {
-      if (token === "leadReason" || token === "signalSource") {
+    PLACEHOLDER_RE,
+    (typed, double?: string, single?: string) => {
+      const token = tokenFor(double ?? single ?? "");
+      if (!token || token === "internal") {
         natural = false;
-        return "";
+        return token ? "" : typed;
       }
+      const firstName = firstNameOf(lead.name);
       const value =
         token === "firstName"
-          ? lead.name.split(" ")[0] || lead.name
+          ? firstName
           : token === "lastName"
-            ? lead.name.split(" ").slice(1).join(" ")
+            ? lead.name.slice(lead.name.indexOf(firstName) + firstName.length).trim()
           : token === "name"
             ? lead.name
             : token === "company"

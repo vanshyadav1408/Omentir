@@ -4,10 +4,12 @@ import {
   connectionNoteFor,
   currentMessageDraft,
   existingConnectionPatch,
+  firstNameOf,
   inviteNotesFor,
   isInviteRateLimitedErrorType,
   renderTemplate,
   shouldRetryConnectionWithoutNote,
+  unknownPlaceholder,
   writtenSequenceMessage,
 } from "./outreach-rules";
 
@@ -25,6 +27,41 @@ describe("renderTemplate", () => {
     const rendered = renderTemplate("Saw {{leadReason}}", { name: "Ada", company: "A", title: "B" });
     expect(rendered.natural).toBe(false);
   });
+
+  const ada = { name: "Ada Love", company: "Acme", title: "CEO" };
+  test("fills the spellings people type by hand, which used to go out with their braces", () => {
+    for (const typed of ["{{ firstName }}", "{{first_name}}", "{{First Name}}", "{{FIRSTNAME}}", "{firstName}", "{first_name}"]) {
+      expect([typed, renderTemplate(`Hi ${typed},`, ada)]).toEqual([typed, { text: "Hi Ada,", natural: true }]);
+    }
+    expect(renderTemplate("{{company_name}} needs a {{Job Title}}", ada).text).toBe("Acme needs a CEO");
+  });
+
+  test("a placeholder nothing fills is never sent, also from a sequence saved before that was refused", () => {
+    for (const typed of ["{{industry}}", "{{fristName}}", "{city}", "{{}}"]) {
+      expect([typed, renderTemplate(`Hi ${typed}`, ada).natural]).toEqual([typed, false]);
+    }
+  });
+
+  test("other braces in a message stay as they are", () => {
+    expect(renderTemplate("We return {} and { a: 1 }", ada)).toEqual({ text: "We return {} and { a: 1 }", natural: true });
+  });
+
+  test("greets people by name and not by title", () => {
+    const greeting = (name: string) => renderTemplate("Hi {{firstName}},", { ...ada, name }).text;
+    expect(greeting("Dr. Ada Love")).toBe("Hi Ada,");
+    expect(greeting("Prof. Dr. Ada Love")).toBe("Hi Ada,");
+    expect(greeting("Drew Love")).toBe("Hi Drew,");
+    expect(renderTemplate("{{lastName}}", { ...ada, name: "Mrs Ada van Love" }).text).toBe("van Love");
+    expect([firstNameOf("Dr."), firstNameOf(""), firstNameOf("  Ada  Love ")]).toEqual(["Dr.", "", "Ada"]);
+  });
+});
+
+test("saving finds a mistyped placeholder in a note, a message and the B side of a test", () => {
+  const message = { id: "m", type: "message" as const, messageTemplate: "Hi {{firstName}}" };
+  expect(unknownPlaceholder([{ id: "c", type: "connect", includeNote: true, noteTemplate: "Hi {{frist}}" }, message])).toBe("{{frist}}");
+  expect(unknownPlaceholder([{ ...message, messageTemplate: "Hi {city}" }])).toBe("{city}");
+  expect(unknownPlaceholder([{ ...message, variantTemplate: "Hey {{nmae}}" }])).toBe("{{nmae}}");
+  expect(unknownPlaceholder([{ ...message, variantTemplate: "Hey {{ first_name }}, saw {{leadReason}}" }])).toBeUndefined();
 });
 
 describe("writtenSequenceMessage", () => {
