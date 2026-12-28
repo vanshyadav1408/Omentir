@@ -1277,3 +1277,25 @@ test("a dry run changes nothing, also when a read fails", async () => {
   expect(JSON.stringify([rows("campaignEnrollments"), rows("leads"), rows("usageDays"), rows("actionSpacing")])).toBe(before);
   expect([linkedin.calls, events, emails]).toEqual([[], [], []]);
 });
+
+// Someone with a second Omentir login, or a teammate who connects the same
+// LinkedIn to their own. LinkedIn sees one person sending twice their limit.
+test("one LinkedIn account under two logins keeps one daily limit and one gap between sends", async () => {
+  startWorld(Date.parse("2026-12-28T00:00:00Z"));
+  for (const login of ["one", "two"]) {
+    workspace(login, { settings: { dailyInviteLimit: 6, dailyMessageLimit: 6 } });
+    account(`row-${login}`, login, { accountId: ownAccountId("sender") });
+    campaign(`c-${login}`, login, { linkedInAccountId: `row-${login}`, steps: STEPS });
+    for (let index = 0; index < 8; index += 1) {
+      lead(`${login}p${index}x`, `c-${login}`, { nextActionAt: iso(index * 6 * MINUTE) });
+    }
+  }
+  await run(20 * HOUR);
+  const sentAt = linkedin.invites.map(({ at }) => at).sort((a, b) => a - b);
+  expect(sentAt).toHaveLength(6);
+  expect(Math.min(...sentAt.slice(1).map((at, index) => at - sentAt[index]))).toBeGreaterThanOrEqual(5 * MINUTE);
+
+  // The next day has a full allowance again, for both together.
+  await run(24 * HOUR);
+  expect(linkedin.invites).toHaveLength(12);
+});

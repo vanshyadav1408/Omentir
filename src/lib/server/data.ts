@@ -5504,16 +5504,30 @@ function quotaDayKey(timezone: string | undefined) {
 // workspace-wide doc is still added on read: on the day this shipped it held
 // that day's sends, and every day after it has no invites or messages left in
 // it, so adding it can only under-send.
-function usageRefs(
-  workspaceId: string,
-  day: string,
-  linkedInAccountId?: string,
-) {
-  const workspaceRef = getDb().collection("usageDays").doc(`${workspaceId}-${day}`);
-  const senderRef =
-    linkedInAccountId ? getDb().collection("usageDays").doc(`sender-${cleanId(linkedInAccountId)}-${day}`) : null;
-  return { workspaceRef, senderRef };
+//
+// senderRefs holds the account's own doc first, then those of the same LinkedIn
+// under another Omentir login. LinkedIn sees one person sending both.
+function usageRefs(workspaceId: string, day: string, linkedInAccountIds: string[] = []) {
+  const usageDays = getDb().collection("usageDays");
+  return {
+    workspaceRef: usageDays.doc(`${workspaceId}-${day}`),
+    senderRefs: linkedInAccountIds.map((id) => usageDays.doc(`sender-${cleanId(id)}-${day}`)),
+  };
 }
+
+// The rows of one LinkedIn account, this one first. Every login that connects it
+// has a row of its own.
+async function rowsOfSameLinkedIn(linkedInAccountId: string | undefined) {
+  if (!linkedInAccountId) return [];
+  const accounts = collection<LinkedInAccount>("linkedinAccounts");
+  const accountId = (await accounts.doc(linkedInAccountId).get()).data()?.accountId;
+  if (!accountId) return [linkedInAccountId];
+  const same = await accounts.where("accountId", "==", accountId).select("accountId").get();
+  return [...new Set([linkedInAccountId, ...same.docs.map((doc) => doc.id)])];
+}
+
+const sumOf = (snaps: FirebaseFirestore.DocumentSnapshot[], kind: "invites" | "messages") =>
+  snaps.reduce((sum, snap) => sum + Number(snap.data()?.[kind] || 0), 0);
 
 export async function hasDailyQuotaRemaining(
   workspaceId: string,
@@ -5523,14 +5537,8 @@ export async function hasDailyQuotaRemaining(
   linkedInAccountId?: string,
 ) {
   const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, linkedInAccountId);
-  const [workspaceSnap, senderSnap] = await Promise.all([
-    workspaceRef.get(),
-    senderRef ? senderRef.get() : null,
-  ]);
-  const current =
-    Number(workspaceSnap.data()?.[kind] || 0) + Number(senderSnap?.data()?.[kind] || 0);
-  return current < limit;
+  const { workspaceRef, senderRefs } = usageRefs(workspaceId, today, await rowsOfSameLinkedIn(linkedInAccountId));
+  return sumOf(await getDb().getAll(workspaceRef, ...senderRefs), kind) < limit;
 }
 
 // How much of each local day's allowance is already spent, for the planner's
@@ -5544,19 +5552,9 @@ export async function getDailyQuotaUsage(
   linkedInAccountId?: string,
 ) {
   const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, linkedInAccountId);
-  const [workspaceSnap, senderSnap] = await Promise.all([
-    workspaceRef.get(),
-    senderRef ? senderRef.get() : null,
-  ]);
-  const data = workspaceSnap.data() || {};
-  const sender = senderSnap?.data() || {};
-  return {
-    [today]: {
-      invites: Number(data.invites || 0) + Number(sender.invites || 0),
-      messages: Number(data.messages || 0) + Number(sender.messages || 0),
-    },
-  };
+  const { workspaceRef, senderRefs } = usageRefs(workspaceId, today, await rowsOfSameLinkedIn(linkedInAccountId));
+  const used = await getDb().getAll(workspaceRef, ...senderRefs);
+  return { [today]: { invites: sumOf(used, "invites"), messages: sumOf(used, "messages") } };
 }
 
 // The daily discovered-lead target is per agent, not per workspace: a
@@ -5621,23 +5619,22 @@ export async function consumeDailyQuota(
   linkedInAccountId?: string,
 ) {
   const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRef } = usageRefs(workspaceId, today, linkedInAccountId);
-  const ref = senderRef ?? workspaceRef;
+  const { workspaceRef, senderRefs } = usageRefs(workspaceId, today, await rowsOfSameLinkedIn(linkedInAccountId));
+  const refs = [...senderRefs, workspaceRef];
+  const [ref] = refs;
 
   return getDb().runTransaction(async (transaction) => {
-    const snap = await transaction.get(ref);
-    const legacy = senderRef ? await transaction.get(workspaceRef) : null;
-    const data = snap.exists ? snap.data() || {} : {};
-    const current = Number(data[kind] || 0);
+    const used = await transaction.getAll(...refs);
+    const current = Number(used[0].data()?.[kind] || 0);
 
-    if (current + Number(legacy?.data()?.[kind] || 0) >= limit) return false;
+    if (sumOf(used, kind) >= limit) return false;
 
     transaction.set(
       ref,
       {
         workspaceId,
         day: today,
-        ...(senderRef ? { linkedInAccountId } : {}),
+        ...(linkedInAccountId ? { linkedInAccountId } : {}),
         [kind]: current + 1,
         updatedAt: nowIso(),
       },
@@ -5948,18 +5945,21 @@ export async function releaseSystemTask(taskId: string, restore?: { previousRunA
 // ends up not sending under-sends rather than over-sends - the safe direction.
 //
 // Scoped per LinkedIn account, not per workspace: the spacing exists to look
-// human to LinkedIn, which rate-checks per account.
+// human to LinkedIn, which rate-checks per account. So a send for the same
+// LinkedIn under another login counts too.
 export async function claimActionSlot(workspaceId: string, linkedInAccountId: string) {
   // Distinct from the old `inviteSpacing` collection: the semantics changed
   // (all actions, not just invites), so starting a fresh doc avoids inheriting
   // an invite-only cursor. Worst case one extra action in the first window
   // after rollout.
-  const ref = getDb().collection("actionSpacing").doc(linkedInAccountId);
+  const spacing = getDb().collection("actionSpacing");
+  const ref = spacing.doc(linkedInAccountId);
+  const refs = (await rowsOfSameLinkedIn(linkedInAccountId)).map((id) => spacing.doc(id));
   const intervalMs = SPACING_MINUTES * 60 * 1000;
 
   return getDb().runTransaction(async (transaction) => {
-    const snap = await transaction.get(ref);
-    const lastSentAt = snap.exists ? Number(snap.data()?.lastSentAt || 0) : 0;
+    const snaps = await transaction.getAll(...refs);
+    const lastSentAt = Math.max(...snaps.map((snap) => Number(snap.data()?.lastSentAt || 0)));
     const now = Date.now();
 
     if (lastSentAt && now - lastSentAt < intervalMs) {
