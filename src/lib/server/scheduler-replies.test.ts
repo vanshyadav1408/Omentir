@@ -75,6 +75,25 @@ const inbound = (leadId: string, body: string, providerMessageId: string, worksp
   workspaceId, lead: leadOf(leadId), body, senderName: leadId, providerMessageId, providerCreatedAt: iso(),
 });
 
+// The note is in LinkedIn's thread, not among the messages we store.
+test("an answer to the invite note is read and answered with the note in view", async () => {
+  const note = "Hi, want a one page checklist for month end?";
+  campaign("c", "w", { steps: STEPS, replyHandling: "ai" });
+  lead("ada", "c", {
+    status: "connection_sent", currentStepIndex: 1, connectionSentAt: iso(-HOUR), connectionNote: note,
+  }, { outreachStatus: "invited" });
+  acceptsInvite("ada");
+  reads({ "Yes please": "warm" });
+  leadWrites("ada", "Yes please");
+  await run(HOUR);
+  for (const kind of ["classify", "reply"]) {
+    const { conversation } = model.calls.find((call) => call.kind === kind)!.input as {
+      conversation: Conversation["messages"];
+    };
+    expect(conversation[0]).toMatchObject({ direction: "outbound", body: note });
+  }
+});
+
 describe("a conversation that is over", () => {
   test("a lead whose sequence ended without an answer does not get it again when our last message is read back", async () => {
     campaign("c", "w", { steps: STEPS.slice(0, 5) });

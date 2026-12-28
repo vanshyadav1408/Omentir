@@ -1,5 +1,5 @@
 import { writingRuleViolations } from "../outreach-message-checks";
-import type { Campaign, CampaignEnrollment, Lead, WritingRules } from "./types";
+import type { Campaign, CampaignEnrollment, ConversationMessage, Lead, WritingRules } from "./types";
 
 export function activeWritingRules(
   campaign: Pick<Campaign, "writingRulesEnabled" | "writingInstructions">,
@@ -209,6 +209,21 @@ export function inviteNotesFor(
   return [
     ...enrollments.flatMap((enrollment) => (enrollment.connectionNote ? [enrollment.connectionNote] : [])),
     ...campaigns.flatMap((campaign) => campaignInviteNotes(campaign, lead)),
+  ];
+}
+
+// LinkedIn puts an accepted invite's note in the thread, but only messages are
+// stored. A reply to the note made no sense to a model that never saw it.
+export function withInviteNote(
+  messages: ConversationMessage[],
+  enrollments: Array<Pick<CampaignEnrollment, "connectionNote" | "createdAt">>,
+): ConversationMessage[] {
+  const sent = enrollments.find(({ connectionNote }) => connectionNote);
+  const note = sent?.connectionNote?.trim();
+  if (!sent || !note || messages.some(({ body }) => body.trim() === note)) return messages;
+  return [
+    { id: "invite-note", direction: "outbound", senderName: "", body: note, createdAt: sent.createdAt },
+    ...messages,
   ];
 }
 

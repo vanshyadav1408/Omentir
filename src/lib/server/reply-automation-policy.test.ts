@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { normalizeOwnerRequest, shouldShareBookingLink } from "./reply-automation-policy";
+import { asksAboutPricing, normalizeOwnerRequest, shouldShareBookingLink } from "./reply-automation-policy";
 
 // The owner gets an email whenever this returns text. A model that answers
 // "None" for "they asked for nothing" must not turn into an email saying a
@@ -47,5 +47,22 @@ test("the link is never sent twice, on a shaky read, or to someone who has not s
 test("the AI only offers the link when the owner chose to let it book", () => {
   for (const replyHandling of ["ai", "ai_until_interest", "handoff", undefined] as const) {
     expect(shouldShareBookingLink({ ...untilBooked, replyHandling })).toBe(false);
+  }
+});
+
+// Without this the AI is told not to mention price in answer to a price question.
+test("a question about price is recognised however it is asked", () => {
+  for (const text of [
+    "What are your rates?", "How expensive is it?", "Is it free?", "how much is it",
+    "¿Cuánto cuesta?", "¿Qué precio tiene?", "Quel est le prix ?", "Combien ça coûte ?", "Was kostet das?",
+    "Qual o valor?", "Quanto custa?", "Quanto costa?", "Wat kost het?", "Сколько стоит?", "料金はいくらですか",
+  ]) {
+    expect([text, asksAboutPricing(text)]).toEqual([text, true]);
+  }
+  for (const text of [
+    "Are you free on Tuesday?", "Is that slot free on Tuesday?", "Our reply rate is low", "New tariffs hurt us",
+    "We value precision", "Tell me more",
+  ]) {
+    expect([text, asksAboutPricing(text)]).toEqual([text, false]);
   }
 });
