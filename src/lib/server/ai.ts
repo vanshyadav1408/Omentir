@@ -28,6 +28,7 @@ import {
   type LinkedInProfileToolMode,
 } from "@/lib/linkedin-profile-tool";
 import { NEW_AGENT_MESSAGE_TONE } from "@/lib/agent-setup-defaults";
+import { firstNameOf } from "./outreach-rules";
 import { fetchWebsitePages, WebsiteUnreachableError } from "./website";
 import { isTransientAIError } from "@/lib/ai-retry";
 import type { ExtractedSignal, SignalSearchResult, WebSignalTrigger } from "@/lib/intent-signals";
@@ -1958,7 +1959,7 @@ export async function draftCampaignMessage(input: {
   // message must be told about it to build on it instead of re-introducing.
   inviteNote?: string;
 }) {
-  const firstName = input.lead.name.split(" ")[0] || "there";
+  const firstName = firstNameOf(input.lead.name) || "there";
   const companyName = input.productProfile?.companyName || "our company";
   const leadContext = leadContextForDrafting(input.lead);
   const senderContext = senderContextForDrafting(input.productProfile);
@@ -2103,7 +2104,7 @@ export async function draftConnectionNote(input: {
   writingInstructions?: string;
   writingRules?: WritingRules;
 }) {
-  const firstName = input.lead.name.split(" ")[0] || "there";
+  const firstName = firstNameOf(input.lead.name) || "there";
   const companyName = input.productProfile?.companyName || "our company";
   const hasIntentSignal = Boolean(intentSignalForDrafting(input.lead, Date.now()));
   const hasPersonalContext = Boolean(
@@ -2251,7 +2252,7 @@ export async function classifyReplyIntent(input: {
   const prefiltered = prefilterReplyIntent(input.latestInbound, input.conversation);
   if (prefiltered) return prefiltered;
 
-  const leadFirstName = input.lead.name.split(" ")[0] || "Lead";
+  const leadFirstName = firstNameOf(input.lead.name) || "Lead";
   const conversationContext = input.conversation
     .slice(-10)
     .map(
@@ -2404,7 +2405,7 @@ export async function draftCampaignReplyMessage(input: {
   ownerRequest?: string;
 }) {
   const companyName = input.productProfile?.companyName || "our company";
-  const leadFirstName = input.lead.name.split(" ")[0] || "Lead";
+  const leadFirstName = firstNameOf(input.lead.name) || "Lead";
   const ownerRequest = normalizeOwnerRequest(input.ownerRequest);
   const latestInboundBody =
     [...input.conversation].reverse().find((message) => message.direction === "inbound")?.body || "";

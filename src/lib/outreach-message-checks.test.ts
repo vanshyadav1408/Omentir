@@ -35,6 +35,18 @@ describe("outreachMessageViolations", () => {
     expect(check("Hi, have you already hired for it?", { leadFirstName: "Al" })).toEqual([]);
   });
 
+  // These leads got no AI message at all: every draft was thrown away.
+  test("a name that is also an ordinary word only counts where it is used as a name", () => {
+    const plain = "Hi, I saw your post about an audit. I'm building a tool that can do this. Will you run it yourself?";
+    for (const leadFirstName of ["Will", "An", "Can", "Do"]) {
+      expect(check(plain, { leadFirstName })).toEqual([]);
+    }
+    for (const text of ["Hi Will, are you hiring?", "Hi, are you hiring? Will, I saw your post.", "Hi, are you hiring, Will?"]) {
+      expect(check(text, { leadFirstName: "Will" })).toContain("addresses the lead by name");
+    }
+    expect(check("Hi, Priya, are you hiring?", { leadFirstName: "PRIYA" })).toContain("addresses the lead by name");
+  });
+
   test("first message needs one question so the lead has something easy to answer", () => {
     expect(check("Hi, I'm building a hiring tool.")).toContain("first message needs exactly one question");
     expect(check("Hi, are you hiring? Is it hard?")).toContain("first message needs exactly one question");

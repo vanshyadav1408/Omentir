@@ -168,6 +168,18 @@ export function writingRuleViolations(text: string, rules?: WritingRules) {
   return violations;
 }
 
+// Will, An, Can and Mark are ordinary words too: in lower case, or opening a
+// sentence that goes on in lower case ("Will you"), they are not the name.
+function usesName(text: string, name: string) {
+  if (name.length < 2) return false;
+  return [...text.matchAll(new RegExp(`\\b${escapeRegExp(name)}\\b`, "gi"))].some((match) => {
+    const first = match[0][0];
+    if (first !== first.toUpperCase()) return false;
+    const opensSentence = /(?:^|[.!?]\s+|\n\s*)$/.test(text.slice(0, match.index));
+    return !(opensSentence && /^ [a-z]/.test(text.slice(match.index + match[0].length)));
+  });
+}
+
 // Pricing detection is shared with the reply policy, so it is passed in rather
 // than duplicated here.
 export function outreachMessageViolations(
@@ -190,8 +202,7 @@ export function outreachMessageViolations(
 
   // Addressing a stranger by first name reads as mail merge. Word-bounded so a
   // short name never matches inside an ordinary word ("Al" in "already").
-  const name = context.leadFirstName.trim();
-  if (!customStyle && name.length > 1 && new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(text)) {
+  if (!customStyle && usesName(text, context.leadFirstName.trim())) {
     violations.push("addresses the lead by name");
   }
 

@@ -38,8 +38,26 @@ export function normalizeOwnerRequest(value: unknown) {
   return text.slice(0, OWNER_REQUEST_MAX_LENGTH);
 }
 
+// "How much is it" in the languages leads write in most. Whole words only:
+// French "tarif" is not "tariff".
+const PRICE_QUESTION = new RegExp(
+  `(?<!\\p{L})(?:${[
+    "cu[aá]nto (?:cuesta|cuestan|vale|cobr\\p{L}+|sale)|precios?|tarifas?|coste|costo",
+    "prix|tarifs?|combien (?:[cç]a |cela )?co[uû]te\\p{L}*",
+    "preise?|was kostet|was kosten|wie teuer|kostenlos",
+    "pre[cç]os?|quanto (?:custa|costa|custam|costano)|qual (?:é )?o valor|gratuito|prezz[oi]",
+    "prijs|prijzen|wat kost",
+    "jaka cena|ile kosztuje|fiyat\\p{L}*|ne kadar tutar|kitne ka|цен[аыу]|сколько стоит",
+  ].join("|")})(?!\\p{L})|料金|価格|いくら|费用|价格|多少钱|سعر|كم التكلفة`,
+  "iu",
+);
+
 export function asksAboutPricing(message: string) {
   return (
+    PRICE_QUESTION.test(message) ||
+    /\byour rates?\b/i.test(message) ||
+    /\bhow (?:expensive|pricey)\b/i.test(message) ||
+    /\bis (?:it|this|that) (?:really |totally |completely )?(?:free|paid)\b/i.test(message) ||
     /\b(?:price|pricing|cost|costs|fee|fees)\b/i.test(message) ||
     /\bhow much\b/i.test(message) ||
     /\b(?:monthly|annual|yearly|hourly|daily) rates?\b/i.test(message) ||

@@ -37,7 +37,7 @@ import { sendWindowTimeZoneForLead } from "./lead-time-zone";
 import { nextAiReplyAt } from "./send-schedule";
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { classifyReplyIntent, draftCampaignMessage, type ReplyIntentClassification } from "./ai";
-import { abVariantFor, activeWritingRules, writtenSequenceMessage } from "./outreach-rules";
+import { abVariantFor, activeWritingRules, withInviteNote, writtenSequenceMessage } from "./outreach-rules";
 import { enrollmentSenderId } from "@/lib/sender-rotation";
 import { findMigratedMessage, MIGRATED_REPLY_WINDOW } from "./migrated-message-match";
 import {
@@ -1031,7 +1031,10 @@ export async function finishInboundReplyClassification(
     (await classifyReplyIntent({
       lead,
       productProfile,
-      conversation: existingMessages,
+      conversation: withInviteNote(
+        existingMessages,
+        leadEnrollments.filter(({ id }) => armedEnrollmentIds.includes(id)),
+      ),
       latestInbound: persisted.body,
     }));
 
