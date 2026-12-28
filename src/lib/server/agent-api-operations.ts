@@ -31,11 +31,11 @@ import {
   listAgents,
   listActivityDays,
   listAutomationRuns,
-  listCampaignEnrollments,
   listCampaigns,
   listLinkedInAccounts,
   listConversations,
   listGroups,
+  getLeadsByIds,
   listLeads,
   pauseAgent,
   resumeAgent,
@@ -86,7 +86,10 @@ import {
 import { findLinkedInChatWithAttendee, sendLinkedInMessage } from "./linkedin";
 import { isValidTimeZone, resolveTimeZone } from "@/lib/time-zone";
 import type { AgentApiContext } from "./agent-api";
-import type { Agent, Campaign, CampaignReplyHandling, CampaignStep, SendWindow } from "./types";
+import { cachedEnrollmentPreviews, cachedLeadPreviews } from "./workspace-list-cache";
+import type {
+  Agent, Campaign, CampaignEnrollmentPreview, CampaignReplyHandling, CampaignStep, LeadPreview, SendWindow,
+} from "./types";
 import {
   conversationCategory,
   conversationHasMeetingBooked,
@@ -434,7 +437,7 @@ export async function getAgentWorkspaceContext(context: AgentApiContext) {
       listLinkedInAccounts(workspaceId),
       listAgents(workspaceId),
       listGroups(workspaceId),
-      listLeads(workspaceId),
+      cachedLeadPreviews(workspaceId),
       getDailyQuotaUsage(workspaceId, context.workspace.timezone),
       listWorkspaceResources(context),
       // Read only while the switch is on: "paused" is the one state the
@@ -570,8 +573,8 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
   const rangeStart = statsRangeStartMs(parsed.data.range, timeZone);
   const [profile, leads, enrollments, agents, groups] = await Promise.all([
     getProductProfile(workspaceId),
-    listLeads(workspaceId),
-    listCampaignEnrollments(workspaceId).then((list) => enrollmentsBeforeTakeover(workspaceId, list)),
+    cachedLeadPreviews(workspaceId),
+    cachedEnrollmentPreviews(workspaceId).then((list) => enrollmentsBeforeTakeover(workspaceId, list)),
     listAgents(workspaceId),
     listGroups(workspaceId),
   ]);
@@ -619,8 +622,8 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
 // day. Stored days keep the work of agents that were deleted since.
 async function dailyActivity(
   workspaceId: string,
-  leads: Awaited<ReturnType<typeof listLeads>>,
-  enrollments: Awaited<ReturnType<typeof listCampaignEnrollments>>,
+  leads: LeadPreview[],
+  enrollments: CampaignEnrollmentPreview[],
   rangeStart: number | null,
 ) {
   const [conversations, days] = await Promise.all([
@@ -1532,14 +1535,20 @@ export async function listLeadResources(context: AgentApiContext, payload: unkno
   }
 
   const { groupId, query, minFitScore, outreachStatus, signal, sortBy, limit, offset } = parsed.data;
-  // No 500 cap: the Leads page loads every row, and agents need the same set.
-  let leads = await listLeads(context.workspace.id, groupId);
   const normalizedQuery = query?.toLocaleLowerCase();
-
+  // No 500 cap: the Leads page loads every row, and agents need the same set.
+  // Only a search needs the leads whole, for their summaries. The rest picks its
+  // page from the list the app keeps ready: reading thousands of leads for each
+  // page of 50 took minutes.
+  let leads: LeadPreview[];
   if (normalizedQuery) {
-    leads = leads.filter((lead) =>
+    leads = (await listLeads(context.workspace.id, groupId)).filter((lead) =>
       [lead.name, lead.title, lead.company, lead.location, lead.summary]
         .some((value) => value.toLocaleLowerCase().includes(normalizedQuery)),
+    );
+  } else {
+    leads = (await cachedLeadPreviews(context.workspace.id)).filter(
+      (lead) => !groupId || lead.groupIds?.includes(groupId),
     );
   }
   if (minFitScore !== undefined) leads = leads.filter((lead) => lead.fitScore >= minFitScore);
@@ -1553,7 +1562,10 @@ export async function listLeadResources(context: AgentApiContext, payload: unkno
     return b.fitScore - a.fitScore;
   });
 
-  const page = leads.slice(offset, offset + limit);
+  const page = await getLeadsByIds(
+    context.workspace.id,
+    leads.slice(offset, offset + limit).map((lead) => lead.id),
+  );
   return {
     leads: page,
     totalMatched: leads.length,
