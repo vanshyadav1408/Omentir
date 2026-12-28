@@ -35,6 +35,16 @@ const ways = {
 };
 
 for (const [way, reply] of Object.entries(ways)) {
+  test(`an assistant cannot retry a reply ${way} while its history is unavailable`, async () => {
+    await reply();
+    advance(10 * MINUTE);
+    linkedin.before = (call) => {
+      if (call.operation === "history") throw timedOut();
+    };
+    await expect(reply()).rejects.toThrow("Could not check the chat");
+    expect(linkedin.messages).toHaveLength(1);
+  });
+
   test(`an unconfirmed reply ${way} says that it may be out, and a retry does not send it twice`, async () => {
     linkedin.after = (call) => {
       if (call.operation === "message") throw timedOut();

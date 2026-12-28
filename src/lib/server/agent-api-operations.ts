@@ -941,9 +941,10 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
     isOutreachOnly ||
     input.setupOutreach === true ||
     customSteps !== undefined ||
-    input.replyHandling !== undefined ||
-    input.bookingLink !== undefined ||
-    input.notifyOnReply !== undefined;
+    input.replyHandling !== undefined;
+  if (wantsOutreach && input.setupOutreach === false) {
+    throw new AgentApiOperationError("This mode or sequence requires outreach. Remove setupOutreach false.", 400);
+  }
 
   if (!wantsOutreach && (input.replyWritingRules !== undefined || input.writingRulesEnabled !== undefined)) {
     throw new AgentApiOperationError("Set up outreach before changing AI writing rules.", 400);
@@ -1176,7 +1177,10 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     input.setupOutreach === true ||
     input.steps !== undefined ||
     input.replyHandling !== undefined ||
-    nextMode === "steal_customers";
+    (nextMode === "steal_customers" && agent.mode !== nextMode && !input.leadsOnly);
+  if (asksForOutreach && input.setupOutreach === false) {
+    throw new AgentApiOperationError("This mode or sequence requires outreach. Remove setupOutreach false.", 400);
+  }
   const editsSequence =
     editsSenders ||
     [
@@ -1317,12 +1321,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   // Reply mode, calendar link, sequence, and tone. If the agent has no sequence
   // yet and the caller asks for outreach, attach one. A leads-only finder can
   // gain outreach when the caller asks for it (same as launching outreach in UI).
-  const wantsOutreachPolicy =
-    (updated.mode === "steal_customers" && !input.leadsOnly) ||
-    input.setupOutreach === true ||
-    customSteps !== undefined ||
-    input.replyHandling !== undefined ||
-    editsSequence;
+  const wantsOutreachPolicy = asksForOutreach || editsSequence;
 
   let outreach: {
     configured: boolean;
@@ -1839,13 +1838,6 @@ export async function sendReplyToLead(
     ) {
       throw new AgentApiOperationError("Daily message limit reached. Try again tomorrow.", 429);
     }
-    const { providerProfileId } = lead;
-    if (providerProfileId) {
-      await refuseRepeatedReply(
-        () => findLinkedInChatWithAttendee({ accountId: account.accountId, providerProfileId }),
-        message,
-      );
-    }
     const nextSlotAllowedAt = await claimActionSlot(workspace.id, account.id);
     if (nextSlotAllowedAt) {
       throw new AgentApiOperationError(
@@ -1861,6 +1853,12 @@ export async function sendReplyToLead(
       providerProfileId: lead.providerProfileId,
       linkedInUrl: lead.linkedInUrl,
       body: message,
+      beforeSend: options.manual
+        ? undefined
+        : (providerProfileId) => refuseRepeatedReply(
+            () => findLinkedInChatWithAttendee({ accountId: account.accountId, providerProfileId }),
+            message,
+          ),
     });
   const countSend = () =>
     consumeDailyQuota(

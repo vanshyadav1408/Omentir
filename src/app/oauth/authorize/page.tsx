@@ -20,8 +20,10 @@ export const metadata = createPageMetadata({
 
 const GRANTS = [
   "Read your leads, lead groups, and conversations",
-  "Create and manage lead finders",
+  "Create agents and send LinkedIn invitations and messages",
   "Reply to leads on your behalf",
+  "Switch between workspaces you own, create workspaces and delete them",
+  "Invite and remove teammates",
 ];
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -134,7 +136,7 @@ export default async function OAuthAuthorizePage({
         <input type="hidden" name="state" value={state} />
         {workspaces.length > 1 ? (
           <label className="grid gap-1 text-[13px] font-medium text-zinc-800">
-            Workspace
+            Starting workspace
             {/* The global pill radius puts the native arrow on the curve, so the
                 chevron is drawn here with room to breathe. */}
             <span className="relative">

@@ -82,3 +82,19 @@ test("a create call that needs a booking link leaves nothing behind when it fail
   expect(made.imported).toBe(1);
   expect(made.outreach.configured).toBe(true);
 });
+
+for (const setting of [{ setupOutreach: false, notifyOnReply: false }, { bookingLink: "https://cal.com/me" }]) {
+  test(`creating a finder with ${Object.keys(setting).join(" and ")} gives no permission to send`, async () => {
+    await createAgentResource(await context(), { ...finder, ...setting });
+    expect(rows("campaigns")).toEqual([]);
+    expect(agent().leadsOnly).toBe(true);
+  });
+}
+
+test("an explicit opt-out conflicts with a reply policy before anything is created", async () => {
+  await expect(createAgentResource(await context(), {
+    ...finder, setupOutreach: false, replyHandling: "handoff",
+  })).rejects.toThrow("setupOutreach");
+  expect(rows("agents")).toEqual([]);
+  expect(rows("campaigns")).toEqual([]);
+});

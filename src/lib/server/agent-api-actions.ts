@@ -428,7 +428,7 @@ export async function getChatMessagesResource(context: AgentApiContext, payload:
 
 // An assistant sends the same text again when it did not hear that the first
 // time worked. Our own message at the end of the chat with the same words means
-// that it did. A chat that cannot be read right now does not stop a reply.
+// that it did. An unavailable history cannot rule out a duplicate.
 export async function refuseRepeatedReply(findChatId: () => Promise<string | null> | string, body: string) {
   const words = (text: string) => text.replace(/\s+/g, " ").trim();
   let last;
@@ -437,7 +437,7 @@ export async function refuseRepeatedReply(findChatId: () => Promise<string | nul
     last = chatId ? (await listLinkedInChatMessagesPage({ chatId })).messages.at(-1) : undefined;
   } catch (error) {
     console.error("[agent-api] could not check the chat for a repeated reply:", error);
-    return;
+    throw new AgentApiOperationError("Could not check the chat. Read it before trying to send again.", 503);
   }
   if (last?.direction === "outbound" && words(last.body) === words(body)) {
     throw new AgentApiOperationError(
@@ -453,6 +453,7 @@ export async function sendAssistantReply<T>(send: () => Promise<T>, countSend: (
   try {
     result = await send();
   } catch (error) {
+    if (error instanceof AgentApiOperationError) throw error;
     console.error("[agent-api] LinkedIn reply failed:", error);
     // Only a refusal proves that nothing went out.
     if (error instanceof LinkedInResponseError || error instanceof LinkedInRecipientUnresolved) {
