@@ -8,6 +8,7 @@ import {
   listActivityDays,
   listAgents,
   listAgentApiKeys,
+  listAnsweredConversations,
   listAutomationRuns,
   listCampaignEnrollmentPreviews,
   listCampaigns,
@@ -49,6 +50,8 @@ type SidebarFetchCache = {
   conversations?: ReturnType<typeof listConversations>;
 };
 
+// Read when Messages opens, not on its five-second poll, but still one response.
+const MAX_ANSWERED_CONVERSATIONS = 1000;
 const ACTIVITY_RECONCILE_MIN_MS = 30_000;
 const lastActivityReconcileAt = new Map<string, number>();
 const activityReconcileInflight = new Map<string, Promise<unknown>>();
@@ -183,6 +186,15 @@ async function loadFirestoreResource(
       loadInboxLeads(workspaceId),
     ]);
     return { conversations: conversationsWithLeads(conversations, leads) };
+  }
+  if (resource === "answeredConversations") {
+    const [conversations, leads] = await Promise.all([
+      listAnsweredConversations(workspaceId),
+      loadInboxLeads(workspaceId),
+    ]);
+    return {
+      answeredConversations: conversationsWithLeads(conversations.slice(0, MAX_ANSWERED_CONVERSATIONS), leads),
+    };
   }
   if (resource === "automationRuns") return { runs: await listAutomationRuns(workspaceId) };
   if (resource === "activityDays") {

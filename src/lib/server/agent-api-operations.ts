@@ -34,6 +34,7 @@ import {
   listCampaignEnrollments,
   listCampaigns,
   listLinkedInAccounts,
+  listAnsweredConversations,
   listConversations,
   listGroups,
   listLeads,
@@ -90,6 +91,7 @@ import type { Agent, Campaign, CampaignReplyHandling, CampaignStep, SendWindow }
 import {
   conversationCategory,
   conversationHasMeetingBooked,
+  withOlderReplies,
 } from "@/lib/conversation-category";
 import {
   statsRangeStartMs,
@@ -1575,7 +1577,11 @@ export async function listConversationResources(context: AgentApiContext, payloa
   }
 
   const { limit, filter, query, offset } = parsed.data;
-  const conversations = await listConversations(context.workspace.id, 500);
+  const [recent, answered] = await Promise.all([
+    listConversations(context.workspace.id, 500),
+    listAnsweredConversations(context.workspace.id),
+  ]);
+  const conversations = withOlderReplies(recent, answered);
   const normalizedQuery = query?.toLocaleLowerCase();
   const filtered = conversations.filter((conversation) => {
     if (filter === "booked" && !conversationHasMeetingBooked(conversation)) return false;

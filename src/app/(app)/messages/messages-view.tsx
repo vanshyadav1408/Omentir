@@ -25,6 +25,7 @@ import { formatZonedDate, formatZonedDateTime, zonedDayKey } from "@/lib/time-zo
 import {
   conversationCategory,
   conversationHasMeetingBooked,
+  withOlderReplies,
   type ConversationCategory,
 } from "@/lib/conversation-category";
 import {
@@ -389,7 +390,11 @@ const TABS: Array<{ id: MessageTab; label: string }> = [
 ];
 const selectConversations = (data: Record<string, unknown>) =>
   (data.conversations as InboxConversation[]) || [];
+const selectAnsweredConversations = (data: Record<string, unknown>) =>
+  (data.answeredConversations as InboxConversation[]) || [];
 const POLL_INTERVAL_MS = 5000;
+const ANSWERED_INTERVAL_MS = 5 * 60 * 1000;
+const NO_CONVERSATIONS: InboxConversation[] = [];
 type SenderAccount = { accountId: string; displayName: string; avatarUrl?: string };
 type LinkedInInboxResource = {
   threads: LiveThread[];
@@ -418,7 +423,16 @@ export default function MessagesView({
     conversations,
     selectConversations,
   );
-  const loadedConversations = conversationsResource.value;
+  const { value: answeredConversations, reload: reloadAnswered } = useSidebarResource(
+    "answeredConversations",
+    NO_CONVERSATIONS,
+    selectAnsweredConversations,
+  );
+  const recentConversations = conversationsResource.value;
+  const loadedConversations = useMemo(
+    () => withOlderReplies(recentConversations || [], answeredConversations),
+    [recentConversations, answeredConversations],
+  );
   const reloadConversations = conversationsResource.reload;
   const linkedInInboxResource = useSidebarResource(
     "linkedinInbox",
@@ -461,7 +475,7 @@ export default function MessagesView({
   const threads = useMemo(
     () =>
       buildThreads(
-        loadedConversations || [],
+        loadedConversations,
         loadedLinkedInThreads || [],
         hydratedMessages,
         localMessages,
@@ -511,6 +525,15 @@ export default function MessagesView({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [reloadConversations, reloadLinkedInInbox]);
+
+  // The poll above brings in every change. This only replaces copies that have
+  // left the recent list since Messages was opened.
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (!document.hidden) reloadAnswered();
+    }, ANSWERED_INTERVAL_MS);
+    return () => window.clearInterval(interval);
+  }, [reloadAnswered]);
 
   const filtered = useMemo(() => {
     return threads.filter((thread) => {

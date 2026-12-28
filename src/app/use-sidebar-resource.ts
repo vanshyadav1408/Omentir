@@ -30,6 +30,7 @@ const RESOURCE_FIELDS: Record<string, string[]> = {
   agentMetrics: ["agentMetrics"],
   campaigns: ["campaigns"],
   conversations: ["conversations"],
+  answeredConversations: ["answeredConversations"],
   automationRuns: ["runs"],
   linkedinConnected: ["connected"],
   activityItems: ["items"],

@@ -5160,6 +5160,23 @@ export async function listConversations(workspaceId: string, limit = 100) {
   }
 }
 
+const EVERY_REPLY_INTENT = Object.keys({
+  hot: true, meeting_booked: true, warm: true, question: true,
+  neutral: true, not_now: true, negative: true, ooo: true,
+} satisfies Record<NonNullable<Conversation["replyIntent"]>, true>);
+
+// Every conversation the lead answered, however long ago. Each automated
+// message counts as an update, so on a busy account the list above holds
+// hardly anything else after a day or two and the replies fall off its end.
+// Two equality filters need no composite index; sorting in the query would.
+export async function listAnsweredConversations(workspaceId: string) {
+  const snap = await collection<Conversation>("conversations")
+    .where("workspaceId", "==", workspaceId)
+    .where("replyIntent", "in", EVERY_REPLY_INTENT)
+    .get();
+  return snap.docs.map((doc) => doc.data()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 /** Server-side paginated conversation read for complete activity aggregation. */
 export async function listConversationsForActivity(workspaceId: string) {
   const conversations: Conversation[] = [];
