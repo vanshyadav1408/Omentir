@@ -301,8 +301,9 @@ export async function cancelWhopMembershipAtPeriodEnd(membershipId: string) {
 export async function resumeWhopMembership(membershipId: string) {
   await getWhopClient().memberships.uncancel(membershipId);
   // Read back, so nobody is told a plan continues that Whop is about to end.
-  if ((await getWhopRenewal(membershipId)).cancel_at_period_end) {
-    throw new Error(`Whop did not take back the cancellation of ${membershipId}.`);
+  const renewal = await getWhopRenewal(membershipId);
+  if (renewal.cancel_at_period_end !== false || !["active", "trialing"].includes(renewal.status || "")) {
+    throw new Error("Whop did not take back the cancellation. Check your subscription before trying again.");
   }
 }
 

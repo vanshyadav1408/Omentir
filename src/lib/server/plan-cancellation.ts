@@ -173,7 +173,9 @@ export async function resumeOwnPlan(userId: string) {
 
 export async function resumeOwnExtraSeats(userId: string) {
   const seat = await ownSeatRenewal(userId);
-  if (!seat) throw new Error("No extra seats found for this account.");
+  if (!seat || !["active", "trialing"].includes(seat.renewal.status || "")) {
+    throw new Error("No active extra seats found for this account.");
+  }
   if (seat.renewal.cancel_at_period_end) await resumeMembership(userId, seat.id, "extra seats");
 }
 

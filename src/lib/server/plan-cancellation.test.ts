@@ -601,3 +601,19 @@ describe("taking a cancellation back", () => {
     expect(resumed()).toEqual(["seats"]);
   });
 });
+
+test("a completed cancellation is not a successful resumption even with the pending flag cleared", async () => {
+  // The list still shows a pending cancellation, but the detail now says it ended.
+  memberships = [{
+    id: "ended", email: "me@example.com", planId: solo, cancelAtPeriodEnd: true,
+    details: { status: "canceled", cancel_at_period_end: false, current_period_end: "2025-01-20T00:00:00Z" },
+  }];
+  await expect(resumeOwnPlan("me")).rejects.toThrow();
+});
+
+test("expired seats cannot be reported as renewing when Whop clears the cancellation flag", async () => {
+  otherBilling = { seatMembershipId: "seats" };
+  renewal = { status: "expired", cancel_at_period_end: false };
+  await expect(resumeOwnExtraSeats("me")).rejects.toThrow("No active extra seats");
+  expect(writes).toEqual([]);
+});
