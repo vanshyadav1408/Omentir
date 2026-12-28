@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { usePostHog } from "posthog-js/react";
-import { cancelPlanAction } from "@/app/actions";
+import { acceptCancelOfferAction, cancelPlanAction, getCancelOfferAction } from "@/app/actions";
 import { TextAreaField, TextField } from "@/app/ui/text-field";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import {
@@ -18,8 +18,12 @@ import {
   type CancellingAnswers,
 } from "@/lib/posthog-cancelling";
 import { unwrapAction } from "@/lib/action-result";
+import type { CancelOffer } from "@/lib/server/plan-cancellation";
+import { formatZonedDate } from "@/lib/time-zone";
 
 const { reason, comeBack, improve } = CANCELLING_SURVEY_QUESTIONS;
+// A slow offer must never hold up someone who wants to cancel.
+const OFFER_WAIT_MS = 4000;
 const LABEL_CLASS = "mb-2 block text-[13px] font-medium leading-5 text-[var(--site-text)]";
 
 /** One joined list of options. The whole row is the click target. */
@@ -80,16 +84,20 @@ function Options({
 }
 
 /**
- * Collect feedback, then cancel right here. Whop asks for a cancellation reason
+ * Collect feedback, offer one discount, then cancel right here. Whop asks for a cancellation reason
  * on its own page and has no setting to turn that off, so the buyer only goes
  * there if cancelling from Omentir fails.
  */
 export default function CancelPlanDialog({
+  timeZone,
   onClose,
   onCancelled,
+  onOfferAccepted,
 }: {
+  timeZone: string | undefined;
   onClose: () => void;
   onCancelled: (endsAt: string | null) => void;
+  onOfferAccepted: (offer: CancelOffer) => void;
 }) {
   const posthog = usePostHog();
   const [submissionId] = useState(() => crypto.randomUUID());
@@ -103,7 +111,9 @@ export default function CancelPlanDialog({
   const sent = useRef(false);
   const [pending, startCancel] = useTransition();
   const [failed, setFailed] = useState(false);
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | "offer" | 2>(1);
+  const [offer, setOffer] = useState<CancelOffer | null>(null);
+  const offerRequest = useRef<Promise<CancelOffer | null> | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   useBodyScrollLock(true);
 
@@ -111,6 +121,8 @@ export default function CancelPlanDialog({
     if (shown.current) return;
     shown.current = true;
     posthog?.capture(CANCELLING_SURVEY_SHOWN_EVENT, cancellingSurveyProperties());
+    // Look it up while they pick a reason, so Continue rarely has to wait.
+    offerRequest.current = getCancelOfferAction().then(unwrapAction).catch(() => null);
   }, [posthog]);
 
   // Keyboard and screen reader users land on the dialog at each step.
@@ -136,6 +148,40 @@ export default function CancelPlanDialog({
   }, [keepPlan]);
 
   const submission = step === 2 ? cancellingSurveySentProperties(answers, submissionId) : null;
+
+  const goTo = (next: 1 | "offer" | 2) => {
+    setFailed(false);
+    setStep(next);
+  };
+
+  const continueFromReason = () => {
+    if (offer) return goTo("offer");
+    startCancel(async () => {
+      const found = await Promise.race([
+        offerRequest.current,
+        new Promise<null>((resolve) => setTimeout(resolve, OFFER_WAIT_MS, null)),
+      ]);
+      if (found) {
+        setOffer(found);
+        posthog?.capture("cancel_offer_shown", { cancellation_reason: answers.reason });
+      }
+      goTo(found ? "offer" : 2);
+    });
+  };
+
+  const acceptOffer = () => {
+    setFailed(false);
+    startCancel(async () => {
+      try {
+        const accepted = unwrapAction(await acceptCancelOfferAction());
+        posthog?.capture("cancel_offer_accepted", { cancellation_reason: answers.reason });
+        posthog?.capture(CANCELLING_SURVEY_DISMISSED_EVENT, cancellingSurveyProperties());
+        onOfferAccepted(accepted);
+      } catch {
+        setFailed(true);
+      }
+    });
+  };
 
   const cancelPlan = () => {
     if (!submission) return;
@@ -172,19 +218,23 @@ export default function CancelPlanDialog({
       >
         <div className="flex items-center justify-between gap-3">
           <h2 id="cancel-plan-title" className="m3-dialog-title">
-            Cancel plan
+            {step === "offer" ? "50% off your next month" : "Cancel plan"}
           </h2>
-          <span className="shrink-0 text-xs text-[var(--site-text-2)]">
-            Step {step} of 2
-          </span>
+          {step === "offer" ? null : (
+            <span className="shrink-0 text-xs text-[var(--site-text-2)]">
+              Step {step} of 2
+            </span>
+          )}
         </div>
         <p id="cancel-plan-description" className="m3-dialog-body">
           {step === 1
             ? "Please answer all three questions to continue."
-            : "Answer both questions to cancel. You keep access until your current billing period ends."}
+            : step === "offer" && offer
+              ? `Pay ${offer.price} instead of ${offer.fullPrice} on ${formatZonedDate(offer.renewsAt, timeZone, { month: "long", day: "numeric" })}. After that, your plan renews at ${offer.fullPrice} a month.`
+              : "Answer both questions to cancel. You keep access until your current billing period ends."}
         </p>
 
-        <div key={step} className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
+        <div key={step} hidden={step === "offer"} className="mt-4 min-h-0 overflow-y-auto overscroll-contain">
           {step === 1 ? (
             <div>
               <p id="cancel-reason" className={LABEL_CLASS}>
@@ -248,11 +298,17 @@ export default function CancelPlanDialog({
 
         {failed ? (
           <p role="alert" className="mt-4 text-[13px] leading-5 text-[var(--site-text)]">
-            We could not cancel your plan.{" "}
-            <a href="/billing/manage" target="_blank" rel="noopener noreferrer" className="font-semibold underline">
-              Cancel on Whop
-            </a>{" "}
-            or try again.
+            {step === "offer" ? (
+              "We could not apply the discount. Try again."
+            ) : (
+              <>
+                We could not cancel your plan.{" "}
+                <a href="/billing/manage" target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+                  Cancel on Whop
+                </a>{" "}
+                or try again.
+              </>
+            )}
           </p>
         ) : null}
 
@@ -260,10 +316,10 @@ export default function CancelPlanDialog({
           <button
             type="button"
             disabled={pending}
-            onClick={step === 1 ? keepPlan : () => setStep(1)}
+            onClick={step === 1 ? keepPlan : () => goTo(step === "offer" ? 2 : 1)}
             className="m3-dialog-btn m3-dialog-btn--text"
           >
-            {step === 1 ? "Keep my plan" : "Back"}
+            {step === 1 ? "Keep my plan" : step === "offer" ? "Cancel anyway" : "Back"}
           </button>
           {step === 2 ? (
             <button
@@ -274,11 +330,20 @@ export default function CancelPlanDialog({
             >
               {pending ? "Cancelling" : "Cancel plan"}
             </button>
+          ) : step === "offer" ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={acceptOffer}
+              className="m3-dialog-btn m3-dialog-btn--filled"
+            >
+              {pending ? "Applying" : "Take 50% off"}
+            </button>
           ) : (
             <button
               type="button"
-              disabled={!hasCancellationReason(answers)}
-              onClick={() => setStep(2)}
+              disabled={!hasCancellationReason(answers) || pending}
+              onClick={continueFromReason}
               className="m3-dialog-btn m3-dialog-btn--filled"
             >
               Continue

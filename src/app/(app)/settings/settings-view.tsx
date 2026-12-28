@@ -55,6 +55,8 @@ type SettingsViewProps = {
   // Set for a teammate in a workspace someone else owns: the person's own
   // plan, which the Subscription tab shows instead of the workspace's.
   accountBilling?: Workspace["billing"];
+  /** Set when Whop already has the plan ending instead of renewing. */
+  planCancellation: { endsAt: string | null } | null;
   teammate?: boolean;
   // Backfeed stopped itself in this workspace while its switch is on.
   backfeedStopped?: boolean;
@@ -453,6 +455,7 @@ export default function SettingsView({
   localMode = false,
   notificationsEnabled = true,
   accountBilling,
+  planCancellation,
   teammate = false,
   backfeedStopped = false,
 }: SettingsViewProps) {
@@ -548,9 +551,13 @@ export default function SettingsView({
   const planRenewsOnWhop =
     ownBilling !== undefined && billingRenewsOnWhop({ ...ownBilling, extraLinkedInSeats: 0 });
   const [cancelPlanOpen, setCancelPlanOpen] = useState(false);
-  // Set once the plan is cancelled here. The stored billing keeps saying active
-  // until Whop ends the paid period.
-  const [cancelledPlan, setCancelledPlan] = useState<{ endsAt: string | null } | null>(null);
+  // Stored billing keeps saying active until Whop ends the paid period.
+  const [justCancelled, setJustCancelled] = useState<{ endsAt: string | null } | null>(null);
+  const cancelledPlan = justCancelled ?? planCancellation;
+  const [acceptedOffer, setAcceptedOffer] = useState<{ price: string; renewsAt: string } | null>(null);
+  const savedOffer = acceptedOffer ?? ownBilling?.cancelOffer;
+  // It covers one payment, so it stops counting once that payment is due.
+  const discount = savedOffer && new Date(savedOffer.renewsAt) > new Date() ? savedOffer : null;
   const [notifFlags, setNotifFlags] = useState({ campaign: true, product: true });
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -1100,11 +1107,12 @@ export default function SettingsView({
                         <>
                           {cancelledPlan ? "Cancelled. You keep access until" : "Renews on"}{" "}
                           {formatZonedDate(
-                            cancelledPlan?.endsAt || ownBilling?.currentPeriodEnd,
+                            cancelledPlan?.endsAt || discount?.renewsAt || ownBilling?.currentPeriodEnd,
                             timeZone,
                             { month: "long", day: "numeric", year: "numeric" },
                             cancelledPlan ? "the end of your billing period" : "Jun 2, 2025",
                           )}
+                          {discount && !cancelledPlan ? ` for ${discount.price}` : null}
                         </>
                       )
                     }
@@ -1153,9 +1161,14 @@ export default function SettingsView({
 
                 {cancelPlanOpen ? (
                   <CancelPlanDialog
+                    timeZone={timeZone}
+                    onOfferAccepted={(offer) => {
+                      setAcceptedOffer(offer);
+                      setCancelPlanOpen(false);
+                    }}
                     onClose={() => setCancelPlanOpen(false)}
                     onCancelled={(endsAt) => {
-                      setCancelledPlan({ endsAt });
+                      setJustCancelled({ endsAt });
                       setCancelPlanOpen(false);
                     }}
                   />

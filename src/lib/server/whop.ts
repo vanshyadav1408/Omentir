@@ -69,6 +69,7 @@ export type WhopActiveMembership = {
   plan: BillingPlan;
   payerEmail: string;
   currentPeriodEnd?: string;
+  cancelAtPeriodEnd: boolean;
   metadata?: { [key: string]: unknown } | null;
 };
 
@@ -190,8 +191,15 @@ export async function findActiveWhopMembershipByEmail(email: string) {
   return (await listActiveWhopMembershipsByEmail(email))[0] ?? null;
 }
 
-/** Every active plan this buyer holds. Extra LinkedIn seats are a separate product and not included. */
-export async function listActiveWhopMembershipsByEmail(email: string): Promise<WhopActiveMembership[]> {
+/**
+ * Every active plan this buyer holds. Extra LinkedIn seats are a separate product and not included.
+ * Whop's "active" filter leaves out a plan set to end with its paid period, although
+ * that plan's own status still says active. Pass includeEnding to get those too.
+ */
+export async function listActiveWhopMembershipsByEmail(
+  email: string,
+  { includeEnding = false } = {},
+): Promise<WhopActiveMembership[]> {
   const companyId = process.env.WHOP_COMPANY_ID;
   if (!companyId) return [];
 
@@ -236,7 +244,7 @@ export async function listActiveWhopMembershipsByEmail(email: string): Promise<W
     // "completed" covers the lifetime plan: a one-time purchase finishes its
     // payment schedule immediately and still carries access, so recovery would
     // miss those buyers if we only looked at renewing memberships.
-    statuses: ["active", "trialing", "completed"],
+    statuses: ["active", "trialing", "completed", ...(includeEnding ? (["canceling"] as const) : [])],
     first: 10,
   });
 
@@ -254,6 +262,7 @@ export async function listActiveWhopMembershipsByEmail(email: string): Promise<W
       plan: matchedPlan.plan,
       payerEmail: membership.user?.email?.trim().toLowerCase() || normalizedEmail,
       currentPeriodEnd: unixToIso(membership.renewal_period_end),
+      cancelAtPeriodEnd: membership.cancel_at_period_end === true,
       metadata: membership.metadata,
     }];
   });
@@ -282,6 +291,39 @@ export async function cancelWhopMembershipAtPeriodEnd(membershipId: string) {
     throw new Error(`Whop did not schedule the cancellation of ${membershipId}.`);
   }
   return membership.current_period_end || undefined;
+}
+
+// SDK 0.0.42 predates promo_code_id, renewal_price and apply_promo_code.
+const WHOP_PROMO_API_VERSION = { "Api-Version-Date": "2026-12-23" };
+
+type WhopRenewal = {
+  status?: string;
+  cancel_at_period_end?: boolean;
+  current_period_end?: string | null;
+  promo_code_id?: string | null;
+  renewal_price?: { amount: string; currency: string } | null;
+};
+
+export async function getWhopRenewal(membershipId: string) {
+  return getWhopClient().get<WhopRenewal>(`/memberships/${encodeURIComponent(membershipId)}`, {
+    headers: WHOP_PROMO_API_VERSION,
+  });
+}
+
+/** Discount the next payment of a running membership. Whop refuses a second code. */
+export async function applyWhopPromoCode(membershipId: string, code: string) {
+  const membership = await getWhopClient().post<WhopRenewal>(
+    `/memberships/${encodeURIComponent(membershipId)}/apply_promo_code`,
+    {
+      body: { promo_code: code },
+      // The SDK retries lost responses. Without a key the retry would be
+      // refused as a second code and a working discount reported as failed.
+      headers: { ...WHOP_PROMO_API_VERSION, "Idempotency-Key": crypto.randomUUID() },
+    },
+  );
+  if (!membership.promo_code_id) {
+    throw new Error(`Whop did not apply the promo code to ${membershipId}.`);
+  }
 }
 
 export async function cancelWhopSeatMembership(membershipId: string | undefined | null) {

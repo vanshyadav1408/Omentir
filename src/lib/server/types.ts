@@ -52,6 +52,9 @@ export type WorkspaceBilling = {
   // The key changes on every upgrade or downgrade.
   appsumoLicenseKey?: string;
   appsumoTier?: number;
+  // The one discount this account took instead of cancelling. Its presence
+  // means the offer is used up. Billing writes merge, so it survives them.
+  cancelOffer?: { price: string; renewsAt: string; usedAt: string };
   updatedAt: string;
 };
 

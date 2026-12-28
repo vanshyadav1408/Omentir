@@ -12,11 +12,16 @@ type FakeMembership = {
   planId: string;
   email: string;
   metadata?: Record<string, unknown>;
+  cancelAtPeriodEnd?: boolean;
 };
 
 let memberships: FakeMembership[] = [];
 let payerEmail: string | undefined;
 let patchResponse: (id: string) => Response;
+let renewal: Record<string, unknown>;
+let applyResponse: () => Response;
+let savedOffer: unknown;
+let saveOfferFails = false;
 const writes: Array<{ method: string; path: string; body: unknown }> = [];
 let writeApiVersion: string | null = null;
 
@@ -27,7 +32,11 @@ mock.module("./auth", () => ({
   },
 }));
 mock.module("./data", () => ({
-  getWorkspace: async () => ({ billing: { payerEmail } }),
+  getWorkspace: async () => ({ billing: { payerEmail, cancelOffer: savedOffer } }),
+  saveCancelOffer: async (_ownerId: string, offer: unknown) => {
+    if (saveOfferFails) throw new Error("Firestore is down");
+    savedOffer = offer;
+  },
   logAutomationRun: async () => undefined,
   ownerWorkspaceForBilling: async () => null,
   updateWorkspaceBilling: async () => null,
@@ -39,6 +48,7 @@ const env = {
   WHOP_COMPANY_ID: "test-company",
   WHOP_SOLO_PLAN_ID: "plan_" + "solo",
   WHOP_LIFETIME_PLAN_ID: "plan_" + "lifetime",
+  WHOP_CANCEL_OFFER_CODE: "test-half-off",
 };
 const savedEnv = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
 Object.assign(process.env, env);
@@ -51,8 +61,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (method !== "GET") {
     writeApiVersion = new Headers(init?.headers).get("Api-Version-Date");
     writes.push({ method, path: url.pathname, body: JSON.parse(String(init?.body ?? "null")) });
+    if (url.pathname.endsWith("/apply_promo_code")) return applyResponse();
     return patchResponse(url.pathname.split("/").pop()!);
   }
+  if (/\/memberships\/[^/]+$/.test(url.pathname)) return Response.json(renewal);
   if (url.pathname.endsWith("/members")) {
     const email = url.searchParams.get("query")!;
     const known = memberships.some((item) => item.email === email);
@@ -61,13 +73,17 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       page_info: page,
     });
   }
+  // Whop lists a plan set to end under "canceling", never under "active".
+  const statuses = url.searchParams.getAll("statuses[]").concat(url.searchParams.getAll("statuses"));
   return Response.json({
     data: memberships
+      .filter((item) => statuses.includes(item.cancelAtPeriodEnd ? "canceling" : "active"))
       .filter((item) => url.search.includes(encodeURIComponent(`user ${item.email}`)) || url.searchParams.getAll("user_ids[]").includes(`user ${item.email}`))
       .map((item) => ({
         id: item.id,
         plan: { id: item.planId },
         metadata: item.metadata ?? {},
+        cancel_at_period_end: item.cancelAtPeriodEnd ?? false,
         user: { id: `user ${item.email}`, email: item.email },
         member: { id: `member ${item.email}` },
       })),
@@ -75,7 +91,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   });
 }) as typeof fetch;
 
-const { cancelOwnPlan } = await import("./plan-cancellation");
+const { acceptCancelOffer, cancelOwnPlan, getCancelOffer, getPlanCancellation } = await import("./plan-cancellation");
 
 afterAll(() => {
   globalThis.fetch = realFetch;
@@ -89,6 +105,17 @@ beforeEach(() => {
   memberships = [];
   payerEmail = undefined;
   writes.length = 0;
+  process.env.WHOP_CANCEL_OFFER_CODE = env.WHOP_CANCEL_OFFER_CODE;
+  savedOffer = undefined;
+  saveOfferFails = false;
+  renewal = {
+    status: "active",
+    cancel_at_period_end: false,
+    current_period_end: "2027-01-20T00:00:00Z",
+    promo_code_id: null,
+    renewal_price: { amount: "49.00", currency: "usd" },
+  };
+  applyResponse = () => Response.json({ ...renewal, promo_code_id: "promo" });
   patchResponse = (id) =>
     Response.json({ id, status: "active", cancel_at_period_end: true, current_period_end: "2027-01-20T00:00:00Z" });
 });
@@ -154,5 +181,110 @@ describe("cancelOwnPlan", () => {
     patchResponse = (id) => Response.json({ id, status: "active", cancel_at_period_end: false });
 
     await expect(cancelOwnPlan("me")).rejects.toThrow("did not schedule");
+  });
+});
+
+describe("cancel offer", () => {
+  const offer = { price: "$24.50", fullPrice: "$49", renewsAt: "2027-01-20T00:00:00Z" };
+  beforeEach(() => {
+    memberships = [{ id: "mine", planId: solo, email: "me@example.com" }];
+  });
+
+  test("looking at the offer changes nothing, taking it discounts the plan and keeps it running", async () => {
+    expect(await getCancelOffer("me")).toEqual(offer);
+    expect(writes).toEqual([]);
+
+    expect(await acceptCancelOffer("me")).toEqual(offer);
+    expect(writes).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/memberships/mine/apply_promo_code",
+        body: { promo_code: "test-half-off" },
+      },
+    ]);
+  });
+
+  test("works once per account, or cancelling every month would halve the price for good", async () => {
+    await acceptCancelOffer("me");
+    writes.length = 0;
+
+    // The paid month is over and Whop no longer lists the code.
+    expect(await getCancelOffer("me")).toBeNull();
+    await expect(acceptCancelOffer("me")).rejects.toThrow("no longer available");
+    expect(writes).toEqual([]);
+  });
+
+  test("is hidden whenever Whop would refuse it or the price shown would be wrong", async () => {
+    const running = renewal;
+    for (const change of [
+      { promo_code_id: "promo_from_checkout" },
+      { cancel_at_period_end: true },
+      { status: "past_due" },
+      { current_period_end: null },
+      { renewal_price: { amount: "0.00", currency: "usd" } },
+      { renewal_price: { amount: "49.00", currency: "eur" } },
+      { renewal_price: null },
+    ]) {
+      renewal = { ...running, ...change };
+      expect(await getCancelOffer("me")).toBeNull();
+    }
+  });
+
+  test("is hidden for two plans, since one would still renew at full price", async () => {
+    memberships.push({ id: "second", planId: solo, email: "me@example.com" });
+    expect(await getCancelOffer("me")).toBeNull();
+  });
+
+  test("never discounts a plan somebody else bought", async () => {
+    payerEmail = "victim@example.com";
+    memberships = [{ id: "theirs", planId: solo, email: "victim@example.com" }];
+
+    await expect(acceptCancelOffer("me")).rejects.toThrow("no longer available");
+    expect(writes).toEqual([]);
+  });
+
+  test("no code set turns the offer off and leaves cancelling alone", async () => {
+    delete process.env.WHOP_CANCEL_OFFER_CODE;
+    expect(await getCancelOffer("me")).toBeNull();
+    expect(await cancelOwnPlan("me")).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
+  });
+
+  test("a discount Whop did not apply is not reported as applied or used up", async () => {
+    applyResponse = () => Response.json(renewal);
+    await expect(acceptCancelOffer("me")).rejects.toThrow("did not apply");
+    expect(savedOffer).toBeUndefined();
+  });
+
+  test("a discount that is on is not reported as failed when our own save fails", async () => {
+    saveOfferFails = true;
+    expect(await acceptCancelOffer("me")).toEqual(offer);
+  });
+});
+
+// After a reload only Whop knows the plan was cancelled. Without this, Settings
+// says "Renews on" and offers Cancel plan again to someone who already left.
+describe("getPlanCancellation", () => {
+  const ending = { id: "mine", planId: solo, email: "me@example.com", cancelAtPeriodEnd: true };
+
+  test("reports when a cancelled plan ends", async () => {
+    memberships = [ending];
+    expect(await getPlanCancellation("me")).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
+    expect(writes).toEqual([]);
+  });
+
+  test("a plan that renews, or was resumed on whop.com, is not cancelled", async () => {
+    memberships = [{ ...ending, cancelAtPeriodEnd: false }];
+    expect(await getPlanCancellation("me")).toBeNull();
+  });
+
+  test("one of two plans still renewing keeps the Cancel button, or it keeps charging", async () => {
+    memberships = [ending, { ...ending, id: "second", cancelAtPeriodEnd: false }];
+    expect(await getPlanCancellation("me")).toBeNull();
+  });
+
+  test("somebody else's cancelled plan does not hide this login's Cancel button", async () => {
+    payerEmail = "victim@example.com";
+    memberships = [{ ...ending, email: "victim@example.com" }];
+    expect(await getPlanCancellation("me")).toBeNull();
   });
 });

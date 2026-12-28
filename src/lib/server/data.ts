@@ -1019,6 +1019,18 @@ export async function updateWorkspaceBilling(
   return next;
 }
 
+export async function saveCancelOffer(
+  ownerId: string,
+  cancelOffer: NonNullable<WorkspaceBilling["cancelOffer"]>,
+) {
+  const workspaceIds = await workspaceIdsForOwner(ownerId, ownerId);
+  await Promise.all(
+    workspaceIds.map((id) =>
+      collection<Workspace>("workspaces").doc(id).set({ billing: { cancelOffer } }, { merge: true }),
+    ),
+  );
+}
+
 export async function updateWorkspaceLinkedInSeats(
   workspaceId: string,
   input: {

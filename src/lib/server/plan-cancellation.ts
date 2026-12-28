@@ -2,9 +2,11 @@ import "server-only";
 
 import { currentUser } from "./auth";
 import { verifiedUserEmails } from "./billing-sync";
-import { getWorkspace, logAutomationRun } from "./data";
+import { getWorkspace, logAutomationRun, saveCancelOffer } from "./data";
 import {
+  applyWhopPromoCode,
   cancelWhopMembershipAtPeriodEnd,
+  getWhopRenewal,
   listActiveWhopMembershipsByEmail,
   type WhopActiveMembership,
 } from "./whop";
@@ -19,27 +21,32 @@ function ownsMembership(membership: WhopActiveMembership, userId: string, verifi
   return buyer ? buyer === userId : verifiedEmails.includes(membership.payerEmail);
 }
 
+async function ownMonthlyMemberships(userId: string, options?: { includeEnding: boolean }) {
+  const [workspace, user] = await Promise.all([getWorkspace(userId), currentUser()]);
+  const verifiedEmails = verifiedUserEmails(user);
+  const payerEmail = workspace.billing?.payerEmail?.trim().toLowerCase();
+  const emails = new Set([...(payerEmail ? [payerEmail] : []), ...verifiedEmails]);
+
+  const memberships = new Map<string, WhopActiveMembership>();
+  for (const email of emails) {
+    for (const membership of await listActiveWhopMembershipsByEmail(email, options)) {
+      if (membership.plan === "lifetime" || !ownsMembership(membership, userId, verifiedEmails)) continue;
+      memberships.set(membership.membershipId, membership);
+    }
+  }
+  return { workspace, memberships: [...memberships.values()], membershipIds: [...memberships.keys()] };
+}
+
 /**
  * Stop this login's own monthly plan from renewing, without sending them to
  * Whop. Throws when no plan could be proven theirs, so the caller can offer
  * Whop instead of claiming a cancellation that did not happen.
  */
 export async function cancelOwnPlan(userId: string) {
-  const [workspace, user] = await Promise.all([getWorkspace(userId), currentUser()]);
-  const verifiedEmails = verifiedUserEmails(user);
-  const payerEmail = workspace.billing?.payerEmail?.trim().toLowerCase();
-  const emails = new Set([...(payerEmail ? [payerEmail] : []), ...verifiedEmails]);
-
   // Someone who cancelled and bought again can hold two plans at once. Stop
   // all of them, or the one left out keeps charging.
-  const membershipIds = new Set<string>();
-  for (const email of emails) {
-    for (const membership of await listActiveWhopMembershipsByEmail(email)) {
-      if (membership.plan === "lifetime" || !ownsMembership(membership, userId, verifiedEmails)) continue;
-      membershipIds.add(membership.membershipId);
-    }
-  }
-  if (!membershipIds.size) throw new Error("No active monthly plan found for this account.");
+  const { membershipIds } = await ownMonthlyMemberships(userId);
+  if (!membershipIds.length) throw new Error("No active monthly plan found for this account.");
 
   const periodEnds: string[] = [];
   for (const id of membershipIds) {
@@ -53,4 +60,90 @@ export async function cancelOwnPlan(userId: string) {
     });
   }
   return { endsAt: periodEnds.sort().at(-1) ?? null };
+}
+
+/**
+ * Whether this login's plan is already set to end, or null while it still
+ * renews. Read from Whop because stored billing says active until the paid
+ * period is over, and a plan can be cancelled or resumed on whop.com too.
+ */
+export async function getPlanCancellation(userId: string): Promise<{ endsAt: string | null } | null> {
+  try {
+    const { memberships } = await ownMonthlyMemberships(userId, { includeEnding: true });
+    // One plan that still renews means they can still be charged.
+    if (!memberships.length || memberships.some((membership) => !membership.cancelAtPeriodEnd)) return null;
+    const renewals = await Promise.all(memberships.map(({ membershipId }) => getWhopRenewal(membershipId)));
+    return { endsAt: renewals.flatMap((renewal) => renewal.current_period_end ?? []).sort().at(-1) ?? null };
+  } catch (error) {
+    // Settings must still open when Whop is down.
+    console.error("[plan cancellation] Whop check failed:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+export type CancelOffer = { price: string; fullPrice: string; renewsAt: string };
+
+function usd(amount: number) {
+  return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+}
+
+/**
+ * The code must take 50% off one payment and be limited to existing
+ * memberships in Whop. No code set means no offer, which is the off switch.
+ */
+async function findCancelOffer(userId: string) {
+  const code = process.env.WHOP_CANCEL_OFFER_CODE?.trim();
+  if (!code) return null;
+  const { workspace, membershipIds } = await ownMonthlyMemberships(userId);
+  // With two plans, a discount on one would leave the other at full price.
+  if (workspace.billing?.cancelOffer || membershipIds.length !== 1) return null;
+
+  const [membershipId] = membershipIds;
+  const renewal = await getWhopRenewal(membershipId);
+  const fullPrice = Number(renewal.renewal_price?.amount);
+  if (
+    (renewal.status !== "active" && renewal.status !== "trialing") ||
+    renewal.cancel_at_period_end ||
+    renewal.promo_code_id ||
+    !renewal.current_period_end ||
+    renewal.renewal_price?.currency !== "usd" ||
+    !(fullPrice > 0)
+  ) {
+    return null;
+  }
+  const offer: CancelOffer = {
+    price: usd(fullPrice / 2),
+    fullPrice: usd(fullPrice),
+    renewsAt: renewal.current_period_end,
+  };
+  return { code, membershipId, offer };
+}
+
+/** The discount to show before cancelling, or null when this login cannot take one. */
+export async function getCancelOffer(userId: string): Promise<CancelOffer | null> {
+  return (await findCancelOffer(userId))?.offer ?? null;
+}
+
+export async function acceptCancelOffer(userId: string): Promise<CancelOffer> {
+  const found = await findCancelOffer(userId);
+  if (!found) throw new Error("This discount is no longer available.");
+  const { code, membershipId, offer } = found;
+  await applyWhopPromoCode(membershipId, code);
+  try {
+    await saveCancelOffer(userId, {
+      price: offer.price,
+      renewsAt: offer.renewsAt,
+      usedAt: new Date().toISOString(),
+    });
+    await logAutomationRun({
+      workspaceId: userId,
+      kind: "webhook",
+      status: "completed",
+      message: `Applied the 50% cancel offer to Whop membership ${membershipId}.`,
+    });
+  } catch (error) {
+    // The discount is already on. Saying it failed would push them to cancel.
+    console.error("[cancel offer] applied but not saved:", membershipId, error);
+  }
+  return offer;
 }

@@ -13,6 +13,7 @@ import { createPageMetadata } from "@/app/seo";
 import { isLocalMode } from "@/lib/runtime-mode";
 import { getBackfeedMode, ownerWorkspaceForBilling } from "@/lib/server/data";
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
+import { getPlanCancellation } from "@/lib/server/plan-cancellation";
 
 export const metadata = createPageMetadata({
   title: "Settings - Omentir",
@@ -52,7 +53,11 @@ export default async function SettingsPage() {
   const teammate = access.role === "member";
   // Billing syncs match Whop purchases to the signed-in person's email, so a
   // teammate's sync runs on their own workspace, never on the owner's.
-  const ownWorkspace = await syncHostedWorkspaceBilling(access.role === "owner" ? access.workspace : access.primary);
+  const billedWorkspace = access.role === "owner" ? access.workspace : access.primary;
+  const [ownWorkspace, planCancellation] = await Promise.all([
+    syncHostedWorkspaceBilling(billedWorkspace),
+    !isLocalMode() && billingRenewsOnWhop(billedWorkspace.billing) ? getPlanCancellation(userId) : null,
+  ]);
   const workspace = teammate ? access.workspace : ownWorkspace;
   const ownerWorkspace = await ownerWorkspaceForBilling(ownWorkspace);
   // The switch stays on when Backfeed stops itself, so the row has to say so.
@@ -90,6 +95,7 @@ export default async function SettingsPage() {
       teammate={teammate}
       backfeedStopped={backfeedStopped}
       accountBilling={ownWorkspace.billing}
+      planCancellation={planCancellation}
       localMode={isLocalMode()}
       notificationsEnabled={
         !isLocalMode() || Boolean(process.env.POSTHOG_PROJECT_SECRET_API_KEY && process.env.EMAIL_FROM)
