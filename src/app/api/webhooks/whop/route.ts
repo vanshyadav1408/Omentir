@@ -25,6 +25,7 @@ import {
 } from "@/lib/linkedin-seat-pricing";
 import { capturePostHogEvent, revenueFromWhopPayment } from "@/lib/posthog-server";
 import { CHANNEL_LABELS, type ReferralChannel } from "@/lib/referral-channel";
+import { shouldMarkBillingExpired } from "@/lib/linkedin-billing-purge";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 
 export const dynamic = "force-dynamic";
@@ -288,13 +289,13 @@ async function applyLinkedInSeatPurchase(
 }
 
 async function clearLinkedInSeats(workspaceId: string, sourceId: string) {
-  const workspace = await getWorkspace(workspaceId).catch(() => null);
+  const workspace = await getWorkspace(workspaceId);
   const ownerId = workspace?.ownerId || workspaceId;
   await updateWorkspaceLinkedInSeats(workspace?.id || workspaceId, { extraLinkedInSeats: 0 }, { ownerId });
   // Seats that end with the plan get the plan's 7 days too. If the owner pays
   // again without them, membership.activated trims to the new cap.
   const trimmed =
-    workspace && !hasActiveSubscription(workspace)
+    !hasActiveSubscription(workspace) || shouldMarkBillingExpired(workspace.billing)
       ? { removed: 0 }
       : await enforceLinkedInAccountCap(ownerId);
   await logAutomationRun({
@@ -314,21 +315,14 @@ async function clearLinkedInSeats(workspaceId: string, sourceId: string) {
 // one before the old one ran out. "canceling" and "past_due" still have access.
 async function otherActivePlan(workspaceId: string, endedMembershipId: string, email?: string | null) {
   if (!email) return undefined;
-  try {
-    const held = await listActiveWhopMembershipsByEmail(email, ["canceling", "past_due"]);
-    return held.find((membership) => {
-      const boughtFor =
-        metadataString(membership.metadata, "workspaceId") ||
-        metadataString(membership.metadata, "clerkUserId");
-      return membership.membershipId !== endedMembershipId && (!boughtFor || boughtFor === workspaceId);
-    });
-  } catch (error) {
-    // Ending the plan is the safe reading: a buyer with another one gets it
-    // back from the billing sync on their next visit.
-    const message = error instanceof Error ? error.message : "Whop membership check failed.";
-    console.error("[whop webhook] check for another active plan failed:", message);
-    return undefined;
-  }
+  // Let Whop retry on a failed lookup before cancelling seats or access.
+  const held = await listActiveWhopMembershipsByEmail(email, ["canceling", "past_due"]);
+  return held.find((membership) => {
+    const boughtFor =
+      metadataString(membership.metadata, "workspaceId") ||
+      metadataString(membership.metadata, "clerkUserId");
+    return membership.membershipId !== endedMembershipId && (!boughtFor || boughtFor === workspaceId);
+  });
 }
 
 async function deactivateWorkspace(
@@ -344,7 +338,7 @@ async function deactivateWorkspace(
   // silently promoted a cancelled Basic buyer to Startup limits (unlimited
   // agents/leads), which a later manual bypass or reactivation would honour.
   // Fail closed to "solo" when nothing is on record.
-  const existing = await getWorkspace(workspaceId).catch(() => null);
+  const existing = await getWorkspace(workspaceId);
   const existingPlan = existing?.billing?.plan;
 
   // A lifetime buyer paid once and can never be re-charged, so a deactivation
@@ -377,8 +371,6 @@ async function deactivateWorkspace(
     );
   }
 
-  await cancelWhopSeatMembership(existing?.billing?.seatMembershipId);
-
   await updateWorkspaceBilling(workspaceId, {
     provider: "whop",
     plan: existingPlan ?? "solo",
@@ -387,6 +379,8 @@ async function deactivateWorkspace(
     currentPeriodEnd: existing?.billing?.currentPeriodEnd,
     extraLinkedInSeats: 0,
   });
+
+  await cancelWhopSeatMembership(existing?.billing?.seatMembershipId);
 
   await syncMailingListPlan(workspaceId, "none");
 
@@ -496,7 +490,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, ignored: "no_workspace" });
     }
 
-    const workspace = await getWorkspace(workspaceId).catch(() => null);
+    const workspace = await getWorkspace(workspaceId);
     const currentSeatMembershipId = workspace?.billing?.seatMembershipId;
     const isSeatMembership =
       isLinkedInSeatWhopObject(membership) ||

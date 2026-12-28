@@ -191,3 +191,23 @@ test("opening Settings right after cutting seats cancels neither plan, and the w
   expect(billing().extraLinkedInSeats).toBe(2);
   expect(connected()).toBe(3);
 });
+
+test("a replacement plan must survive the next billing purge after the old plan ends", async () => {
+  const { shouldMarkBillingExpired } = await import("@/lib/linkedin-billing-purge");
+  customer({ currentPeriodEnd: "2026-12-27T12:00:00.000Z" }, 1);
+  atWhop = [
+    { ...plan("mem_new"), renewal_period_end: "2027-01-20T12:00:00.000Z" },
+    plan("mem_old", "canceled"),
+  ];
+  await whopSends("membership.deactivated", plan("mem_old", "canceled"));
+  expect(billing().status).toBe("active");
+  expect(shouldMarkBillingExpired(billing(), Date.parse("2026-12-28T00:00:00Z"))).toBe(false);
+});
+
+test("the grace week applies when seats and plan end together and Whop delivers seats first", async () => {
+  const justEnded = new Date(Date.now() - 1000).toISOString();
+  customer({ extraLinkedInSeats: 2, seatMembershipId: "seats_1", currentPeriodEnd: justEnded }, 3);
+  await whopSends("membership.deactivated", seats("seats_1", 2));
+  await whopSends("membership.deactivated", plan("mem_1", "canceled"));
+  expect(connected()).toBe(3);
+});
