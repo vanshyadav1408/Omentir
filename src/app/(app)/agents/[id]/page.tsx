@@ -5,6 +5,7 @@ import { Suspense, type ReactNode } from "react";
 import { createPageMetadata } from "@/app/seo";
 import {
   getAgent,
+  hasDailyQuotaRemaining,
   listAgentLeads,
   listCampaigns,
   listEnrollmentsForLeads,
@@ -198,6 +199,15 @@ async function AgentSchedule({ agent, workspace, tab, live }: AgentProps & {
   const search = agent.mode !== "outreach";
   const sends = !agent.leadsOnly;
   const limited = Boolean(facts.inviteLimitUntil);
+  const invite = sends && !paused && !limited && actions.find((item) => item.kind === "connection");
+  const queued = invite && data.enrollments.find((item) => item.id === invite.id);
+  const sequence = queued && campaigns.find((item) => item.id === queued.campaignId);
+  const inviteSender = sequence && queued && accounts.find(
+    (item) => item.id === (enrollmentSenderId(sequence, queued) ?? accounts[0]?.id),
+  );
+  const atDailyLimit = inviteSender && !(await hasDailyQuotaRemaining(
+    workspace.id, "invites", workspace.settings.dailyInviteLimit, timezone, inviteSender.id,
+  ));
   const next = paused ? undefined : nextQueuedAction(actions, limited);
   const limitedInvite = !paused && limited && !next ? nextQueuedAction(actions, false) : undefined;
   const waiting = actions.filter((action) => action.awaitingConnection).length;
@@ -213,6 +223,9 @@ async function AgentSchedule({ agent, workspace, tab, live }: AgentProps & {
   const notice = (
     <>
       {showStatus && <p className={styles.notice} data-tone={status.tone}>{status.text}</p>}
+      {atDailyLimit && inviteSender && (
+        <p className={styles.notice}>{inviteSender.displayName || "This account"} reached today’s limit of {workspace.settings.dailyInviteLimit} invites.</p>
+      )}
       {sends && !paused && facts.inviteLimitUntil && !next && !limitedInvite && (
         <p className={styles.notice}>LinkedIn paused invites until {formatAt(facts.inviteLimitUntil)}.</p>
       )}

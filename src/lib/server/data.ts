@@ -5518,12 +5518,25 @@ function usageRefs(workspaceId: string, day: string, linkedInAccountIds: string[
 // The rows of one LinkedIn account, this one first. Every login that connects it
 // has a row of its own.
 async function rowsOfSameLinkedIn(linkedInAccountId: string | undefined) {
-  if (!linkedInAccountId) return [];
+  if (!linkedInAccountId) return { ids: [] as string[] };
   const accounts = collection<LinkedInAccount>("linkedinAccounts");
   const accountId = (await accounts.doc(linkedInAccountId).get()).data()?.accountId;
-  if (!accountId) return [linkedInAccountId];
-  const same = await accounts.where("accountId", "==", accountId).select("accountId").get();
-  return [...new Set([linkedInAccountId, ...same.docs.map((doc) => doc.id)])];
+  if (!accountId) return { ids: [linkedInAccountId] };
+  const same = await accounts.where("accountId", "==", accountId).select("workspaceId", "createdAt").get();
+  const ids = [...new Set([linkedInAccountId, ...same.docs.map((doc) => doc.id)])];
+  // Everyone uses the day of the first connection. Crossing another login's
+  // midnight must not create a second allowance for the same sender.
+  const first = same.docs.sort((a, b) =>
+    String(a.data().createdAt).localeCompare(String(b.data().createdAt)) || a.id.localeCompare(b.id),
+  )[0];
+  return { ids, firstWorkspace: ids.length > 1 ? first?.data().workspaceId as string | undefined : undefined };
+}
+
+async function senderUsage(workspaceId: string, timezone?: string, linkedInAccountId?: string) {
+  const { ids, firstWorkspace } = await rowsOfSameLinkedIn(linkedInAccountId);
+  const zone = firstWorkspace ? (await findWorkspace(firstWorkspace))?.timezone ?? "UTC" : timezone;
+  const today = quotaDayKey(zone);
+  return { today, ...usageRefs(workspaceId, today, ids) };
 }
 
 const sumOf = (snaps: FirebaseFirestore.DocumentSnapshot[], kind: "invites" | "messages") =>
@@ -5536,8 +5549,7 @@ export async function hasDailyQuotaRemaining(
   timezone: string | undefined,
   linkedInAccountId?: string,
 ) {
-  const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRefs } = usageRefs(workspaceId, today, await rowsOfSameLinkedIn(linkedInAccountId));
+  const { workspaceRef, senderRefs } = await senderUsage(workspaceId, timezone, linkedInAccountId);
   return sumOf(await getDb().getAll(workspaceRef, ...senderRefs), kind) < limit;
 }
 
@@ -5551,10 +5563,9 @@ export async function getDailyQuotaUsage(
   timezone: string | undefined,
   linkedInAccountId?: string,
 ) {
-  const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRefs } = usageRefs(workspaceId, today, await rowsOfSameLinkedIn(linkedInAccountId));
+  const { workspaceRef, senderRefs } = await senderUsage(workspaceId, timezone, linkedInAccountId);
   const used = await getDb().getAll(workspaceRef, ...senderRefs);
-  return { [today]: { invites: sumOf(used, "invites"), messages: sumOf(used, "messages") } };
+  return { [quotaDayKey(timezone)]: { invites: sumOf(used, "invites"), messages: sumOf(used, "messages") } };
 }
 
 // The daily discovered-lead target is per agent, not per workspace: a
@@ -5608,9 +5619,48 @@ export async function recordDailyLeadDiscoveryRun(
   });
 }
 
-// Reserves one unit of today's quota. Call this only after the LinkedIn send
-// succeeds - failed LinkedIn sends must not burn the daily budget, or the
-// rest of the day is stuck on invite-limit / message-limit with zero outreach.
+// A timeout can mean the last available send succeeded. Count it while
+// LinkedIn is checked, and keep the receipt on the claim so recovery cannot
+// charge it twice or refund a different day.
+export async function countUnconfirmedSend(enrollment: CampaignEnrollment, timezone: string | undefined, linkedInAccountId: string) {
+  const { workspaceId } = enrollment;
+  const { today, senderRefs: [usage] } = await senderUsage(workspaceId, timezone, linkedInAccountId);
+  const ref = collection<CampaignEnrollment>("campaignEnrollments").doc(enrollment.id);
+  await getDb().runTransaction(async (transaction) => {
+    const row = (await transaction.get(ref)).data();
+    const pending = row?.pendingAction;
+    if (row?.workspaceId !== workspaceId || !pending || pending.quotaId) return;
+    const kind = pending.kind === "connection" ? "invites" : "messages";
+    transaction.set(usage, {
+      workspaceId, day: today, linkedInAccountId, [kind]: FieldValue.increment(1), updatedAt: nowIso(),
+    }, { merge: true });
+    transaction.update(ref, { pendingAction: { ...pending, quotaId: usage.id } });
+  });
+}
+
+// Only the tick that clears the matching claim may give its place back.
+export async function clearUndeliveredSend(enrollment: CampaignEnrollment) {
+  const ref = collection<CampaignEnrollment>("campaignEnrollments").doc(enrollment.id);
+  return getDb().runTransaction(async (transaction) => {
+    const row = (await transaction.get(ref)).data();
+    const pending = row?.pendingAction;
+    if (row?.workspaceId !== enrollment.workspaceId || !pending ||
+        pending.startedAt !== enrollment.pendingAction?.startedAt) return false;
+    const unchanged = row.status === enrollment.status && row.currentStepIndex === enrollment.currentStepIndex;
+    if (pending.quotaId) {
+      const kind = pending.kind === "connection" ? "invites" : "messages";
+      transaction.update(getDb().collection("usageDays").doc(pending.quotaId), { [kind]: FieldValue.increment(-1) });
+    }
+    transaction.update(ref, {
+      pendingAction: FieldValue.delete(),
+      ...(unchanged ? { lastError: FieldValue.delete() } : {}),
+      updatedAt: nowIso(),
+    });
+    return unchanged;
+  });
+}
+
+// Count confirmed sends only. A definitive LinkedIn refusal costs nothing.
 export async function consumeDailyQuota(
   workspaceId: string,
   kind: "invites" | "messages",
@@ -5618,8 +5668,7 @@ export async function consumeDailyQuota(
   timezone: string | undefined,
   linkedInAccountId?: string,
 ) {
-  const today = quotaDayKey(timezone);
-  const { workspaceRef, senderRefs } = usageRefs(workspaceId, today, await rowsOfSameLinkedIn(linkedInAccountId));
+  const { today, workspaceRef, senderRefs } = await senderUsage(workspaceId, timezone, linkedInAccountId);
   const refs = [...senderRefs, workspaceRef];
   const [ref] = refs;
 
@@ -5954,7 +6003,7 @@ export async function claimActionSlot(workspaceId: string, linkedInAccountId: st
   // after rollout.
   const spacing = getDb().collection("actionSpacing");
   const ref = spacing.doc(linkedInAccountId);
-  const refs = (await rowsOfSameLinkedIn(linkedInAccountId)).map((id) => spacing.doc(id));
+  const refs = (await rowsOfSameLinkedIn(linkedInAccountId)).ids.map((id) => spacing.doc(id));
   const intervalMs = SPACING_MINUTES * 60 * 1000;
 
   return getDb().runTransaction(async (transaction) => {

@@ -40,6 +40,8 @@ import {
   claimSystemTask,
   createConversationMessage,
   consumeDailyQuota,
+  countUnconfirmedSend,
+  clearUndeliveredSend,
   deferAgentRun,
   getInviteCooldown,
   getInviteCooldownRecord,
@@ -1215,6 +1217,9 @@ async function runEnrollment(
         },
       }));
     } catch (error) {
+      if (error instanceof UnconfirmedProviderSendError) {
+        await countUnconfirmedSend(enrollment, workspace.timezone, account.id);
+      }
       if (!(error instanceof LinkedInMessageSendBlocked)) throw error;
       await releaseClaim();
       return blocked;
@@ -1271,7 +1276,7 @@ async function runEnrollment(
       body: sent.note || "", noteMode: sent.note ? noteMode : "none",
       noteDropped: Boolean(sent.noteDropped),
     });
-    const counted = await consumeDailyQuota(
+    const counted = enrollment.pendingAction?.quotaId || await consumeDailyQuota(
       enrollment.workspaceId,
       "invites",
       workspace.settings.dailyInviteLimit,
@@ -1344,7 +1349,7 @@ async function runEnrollment(
       providerMessageId: sent.id,
       sentAt: sent.sentAt,
     });
-    await consumeDailyQuota(
+    if (!enrollment.pendingAction?.quotaId) await consumeDailyQuota(
       enrollment.workspaceId,
       "messages",
       workspace.settings.dailyMessageLimit,
@@ -1430,7 +1435,7 @@ async function runEnrollment(
     // An AI reply is a LinkedIn message like any other, so it counts against
     // the daily message budget. It previously did not, which meant the planner
     // reserved capacity for replies that reality never spent.
-    await consumeDailyQuota(
+    if (!enrollment.pendingAction?.quotaId) await consumeDailyQuota(
       enrollment.workspaceId,
       "messages",
       workspace.settings.dailyMessageLimit,
@@ -1518,15 +1523,7 @@ async function runEnrollment(
       return "message";
     }
     // Another tick may have sent it again by now, and its claim has to stay.
-    const sameClaim = (stored: CampaignEnrollment) => stored.pendingAction?.startedAt === lost.startedAt;
-    const cleared = await updateEnrollment(
-      enrollment.workspaceId, enrollment.id, { pendingAction: undefined, lastError: undefined },
-      (stored) => unchanged(stored) && sameClaim(stored),
-    );
-    if (cleared === false) {
-      await updateEnrollment(enrollment.workspaceId, enrollment.id, { pendingAction: undefined }, sameClaim);
-      return "action-claimed";
-    }
+    if (!(await clearUndeliveredSend(enrollment))) return "action-claimed";
     enrollment = { ...enrollment, pendingAction: undefined, lastError: undefined };
   }
 
@@ -2279,6 +2276,9 @@ async function runEnrollment(
         },
       });
     } catch (error) {
+      if (error instanceof UnconfirmedProviderSendError) {
+        await countUnconfirmedSend(enrollment, workspace.timezone, account.id);
+      }
       if (error instanceof LinkedInMessageSendBlocked) {
         await releaseClaim();
         return "send-cancelled";

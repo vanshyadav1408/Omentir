@@ -609,6 +609,7 @@ export type CampaignEnrollment = {
   // answer is lost, until the tick has looked up whether it went out. body is
   // the message text, which is how the chat shows that.
   pendingAction?: {
+    quotaId?: string;
     kind: "connection" | "message" | "reply";
     stepIndex: number;
     startedAt: string;
