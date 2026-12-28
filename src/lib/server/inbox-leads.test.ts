@@ -62,3 +62,21 @@ test("Overview takes the five latest unread inbound replies and keeps its first 
   expect(replies[0].leadId).toBe("first");
   expect(recentInboxReplies(chats, [])[0].leadName).toBe("Ana");
 });
+
+test("an attachment stays in the original sender's chat when another sender knows the same lead", async () => {
+  const { draftKey, threadToShow } = await import("../inbox-threads");
+  const ada = lead("ada", "Ada");
+  const chats = ["sender-1", "sender-2"].map((accountId) => ({
+    ...chat(accountId, ada.name, ada.linkedInUrl),
+    accountId,
+  }));
+  const [first, second] = matchInboxLeads(chats, [ada]).map((thread) => ({
+    ...thread, kind: "linkedin", id: `linkedin:${thread.id}`,
+  }));
+  expect(first.accountId).not.toBe(second.accountId);
+  const selected = threadToShow({
+    open: first, threads: [second], filtered: [second], hasDraft: true,
+  });
+  expect(selected.accountId).toBe(first.accountId);
+  expect(draftKey(first)).not.toBe(draftKey(second));
+});

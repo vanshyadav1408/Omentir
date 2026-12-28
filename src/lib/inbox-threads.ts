@@ -166,3 +166,30 @@ export function storedConversationIsLiveMirror(
     return isGenericInboxName(thread.profileName) || Boolean(leadName && threadName === leadName);
   });
 }
+
+type OpenableThread = { id: string; accountId?: string; chatId?: string; lead?: { id: string } };
+
+// Two senders can know the same lead. Only the same sender and chat can
+// inherit a live draft, including when a stored row loads its live history.
+export function draftKey(thread: OpenableThread) {
+  return thread.accountId ? JSON.stringify([thread.accountId, thread.chatId || thread.id]) : thread.id;
+}
+
+/**
+ * The chat to show beside the list. An open chat that is hidden by a filter or
+ * dropped from the list stays open while it holds a draft: moving to another
+ * chat under someone's hands sends their next words to the wrong person.
+ */
+export function threadToShow<T extends OpenableThread>(input: {
+  threads: T[];
+  filtered: T[];
+  open?: T;
+  hasDraft: boolean;
+}) {
+  const { threads, filtered, open, hasDraft } = input;
+  if (!open) return filtered[0];
+  const key = draftKey(open);
+  if (hasDraft) return threads.find((thread) => draftKey(thread) === key) ?? open;
+  return filtered.find((thread) => thread.id === open.id || draftKey(thread) === key) ??
+    filtered.find((thread) => open.lead && thread.lead?.id === open.lead.id) ?? filtered[0];
+}
