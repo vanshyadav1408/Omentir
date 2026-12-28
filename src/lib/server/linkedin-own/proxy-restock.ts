@@ -20,8 +20,10 @@ import { isSpareProxy, PROXY_POOL_COLLECTION, type ProxyPoolEntry, type ProxyPoo
 export const PROXY_RESTOCK_TASK = "linkedin-proxy-restock";
 const PURCHASES = "linkedinProxyPurchases";
 // A purchase normally arrives within minutes. One that has not after an hour
-// stops counting as a coming spare and is reported.
+// stops counting as a coming spare and is reported. It is paid for all the
+// same, so it stays in the month's budget.
 const DELIVERY_MS = 60 * 60_000;
+const PAID_MS = 30 * 24 * 60 * 60_000;
 // Countries people connected from in the last 30 days steer what gets bought.
 const DEMAND_MS = 30 * 24 * 60 * 60_000;
 const DEFAULT_SPARES = 2;
@@ -47,8 +49,8 @@ async function readPool(): Promise<ProxyPoolRow[]> {
   return (await pool().get()).docs.map((doc) => ({ ...doc.data(), id: doc.id }));
 }
 
-async function pendingPurchases() {
-  return (await purchases().where("status", "==", "pending").get()).docs.map((doc) => doc.data());
+async function undeliveredPurchases() {
+  return (await purchases().where("status", "in", ["pending", "late"]).get()).docs.map((doc) => doc.data());
 }
 
 // Points every session on this proxy session at the IP's new address, or
@@ -60,7 +62,7 @@ async function updateSessionsOn(proxySessionId: string, fields: Record<string, u
 }
 
 async function syncPool(live: BytefulProxy[]) {
-  const [rows, pending] = await Promise.all([readPool(), pendingPurchases()]);
+  const [rows, undelivered] = await Promise.all([readPool(), undeliveredPurchases()]);
   const bought = new Map(rows.filter((row) => row.provider === "byteful" && row.providerProxyId).map((row) => [row.providerProxyId!, row]));
   const timestamp = nowIso();
 
@@ -69,7 +71,7 @@ async function syncPool(live: BytefulProxy[]) {
     const port = Number(proxy.proxy_http_port);
     const row = bought.get(proxy.proxy_id);
     if (!row) {
-      const purchase = pending.find((item) => item.serviceId === proxy.service_id);
+      const purchase = undelivered.find((item) => item.serviceId === proxy.service_id);
       await pool().doc(`byteful-${proxy.proxy_id}`).set({
         port,
         host,
@@ -113,8 +115,8 @@ async function syncPool(live: BytefulProxy[]) {
     await pool().doc(row.id).delete();
   }
 
-  for (const purchase of pending) {
-    if (Date.now() - Date.parse(purchase.createdAt) < DELIVERY_MS || live.some((proxy) => proxy.service_id === purchase.serviceId)) continue;
+  for (const purchase of undelivered) {
+    if (purchase.status === "late" || Date.now() - Date.parse(purchase.createdAt) < DELIVERY_MS || live.some((proxy) => proxy.service_id === purchase.serviceId)) continue;
     console.error("[linkedin-proxy] a bought static IP has not arrived after an hour; check the Byteful dashboard", JSON.stringify({ serviceId: purchase.serviceId }));
     await purchases().doc(purchase.serviceId).set({ status: "late", updatedAt: timestamp }, { merge: true });
   }
@@ -172,11 +174,12 @@ async function restock(client: BytefulClient, env: NodeJS.ProcessEnv) {
   const budget = budgetCents(env);
   if (budget === undefined) return;
   const now = Date.now();
-  const [rows, pending] = await Promise.all([readPool(), pendingPurchases()]);
-  const coming = pending.filter((purchase) => now - Date.parse(purchase.createdAt) < DELIVERY_MS);
+  const [rows, undelivered] = await Promise.all([readPool(), undeliveredPurchases()]);
+  const coming = undelivered.filter((purchase) => now - Date.parse(purchase.createdAt) < DELIVERY_MS);
   const spares = rows.filter((row) => isSpareProxy(row, now));
   let spend = rows.filter((row) => row.provider === "byteful" && !row.retired).reduce((sum, row) => sum + (row.monthlyCents || 0), 0)
-    + coming.reduce((sum, purchase) => sum + purchase.monthlyCents, 0);
+    + undelivered.filter((purchase) => now - Date.parse(purchase.createdAt) < PAID_MS)
+      .reduce((sum, purchase) => sum + purchase.monthlyCents, 0);
 
   // Renewals come out of credit. Too little means IPs, and with them
   // accounts' IPs, start dropping off at the end of the month.
