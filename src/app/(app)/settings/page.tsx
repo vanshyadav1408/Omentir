@@ -12,10 +12,10 @@ import { syncHostedWorkspaceBilling } from "@/lib/server/billing-sync";
 import { createPageMetadata } from "@/app/seo";
 import { isLocalMode } from "@/lib/runtime-mode";
 import { getBackfeedMode, ownerWorkspaceForBilling } from "@/lib/server/data";
-import { billingRenewsOnWhop } from "@/lib/account-deletion";
+import { billingRenewsOnWhop, planRenewsOnWhop } from "@/lib/account-deletion";
 import {
-  getExtraSeatCancellation,
-  getPlanCancellation,
+  getExtraSeatBilling,
+  getPlanBilling,
   hasRenewingMonthlyPlan,
 } from "@/lib/server/plan-cancellation";
 
@@ -58,10 +58,9 @@ export default async function SettingsPage() {
   // Billing syncs match Whop purchases to the signed-in person's email, so a
   // teammate's sync runs on their own workspace, never on the owner's.
   const billedWorkspace = access.role === "owner" ? access.workspace : access.primary;
-  const [ownWorkspace, planCancellation, seatCancellation, oldPlanStillRenews] = await Promise.all([
+  const [ownWorkspace, planBilling, oldPlanStillRenews] = await Promise.all([
     syncHostedWorkspaceBilling(billedWorkspace),
-    !isLocalMode() && billingRenewsOnWhop(billedWorkspace.billing) ? getPlanCancellation(userId) : null,
-    !isLocalMode() && billedWorkspace.billing?.extraLinkedInSeats ? getExtraSeatCancellation(userId) : null,
+    !isLocalMode() && planRenewsOnWhop(billedWorkspace.billing) ? getPlanBilling(userId) : null,
     // Only Whop writes a period end, so one on an AppSumo license means this
     // account had a monthly plan.
     !isLocalMode() && billedWorkspace.billing?.provider === "appsumo" && billedWorkspace.billing.currentPeriodEnd
@@ -69,7 +68,11 @@ export default async function SettingsPage() {
       : false,
   ]);
   const workspace = teammate ? access.workspace : ownWorkspace;
-  const ownerWorkspace = await ownerWorkspaceForBilling(ownWorkspace);
+  // Sync can replace a seat membership. Manage must open the one still billing.
+  const [ownerWorkspace, seatBilling] = await Promise.all([
+    ownerWorkspaceForBilling(ownWorkspace),
+    !isLocalMode() && ownWorkspace.billing?.extraLinkedInSeats ? getExtraSeatBilling(userId) : null,
+  ]);
   // The switch stays on when Backfeed stops itself, so the row has to say so.
   const backfeedStopped =
     workspace.settings.backfeedEnabled === true && (await getBackfeedMode(workspace.id)) === "paused";
@@ -105,8 +108,8 @@ export default async function SettingsPage() {
       teammate={teammate}
       backfeedStopped={backfeedStopped}
       accountBilling={ownWorkspace.billing}
-      planCancellation={planCancellation}
-      seatCancellation={seatCancellation}
+      planBilling={planBilling}
+      seatBilling={seatBilling}
       oldPlanStillRenews={oldPlanStillRenews}
       localMode={isLocalMode()}
       notificationsEnabled={

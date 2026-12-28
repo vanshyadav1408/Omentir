@@ -14,6 +14,7 @@ type FakeMembership = {
   metadata?: Record<string, unknown>;
   cancelAtPeriodEnd?: boolean;
   status?: string;
+  manageUrl?: string;
 };
 
 let memberships: FakeMembership[] = [];
@@ -85,6 +86,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         id: item.id,
         plan: { id: item.planId },
         metadata: item.metadata ?? {},
+        manage_url: item.manageUrl,
         cancel_at_period_end: item.cancelAtPeriodEnd ?? false,
         user: { id: `user ${item.email}`, email: item.email },
         member: { id: `member ${item.email}` },
@@ -98,8 +100,8 @@ const {
   cancelOwnExtraSeats,
   cancelOwnPlan,
   getCancelOffer,
-  getExtraSeatCancellation,
-  getPlanCancellation,
+  getExtraSeatBilling,
+  getPlanBilling,
   hasRenewingMonthlyPlan,
 } = await import("./plan-cancellation");
 
@@ -274,34 +276,57 @@ describe("cancel offer", () => {
 
 // After a reload only Whop knows the plan was cancelled. Without this, Settings
 // says "Renews on" and offers Cancel plan again to someone who already left.
-describe("getPlanCancellation", () => {
+describe("subscription billing in Settings", () => {
   const ending = { id: "mine", planId: solo, email: "me@example.com", cancelAtPeriodEnd: true };
+
+  test("Manage uses each purchase's own Whop link without modifying either membership", async () => {
+    const planLink = "https://whop.com/billing/manage/mber_pro";
+    const seatLink = "https://whop.com/billing/manage/mber_seats";
+    memberships = [{ ...ending, cancelAtPeriodEnd: false, manageUrl: planLink }];
+    otherBilling = { seatMembershipId: "seats" };
+    renewal = { ...renewal, manage_url: seatLink, metadata: { email: "seats@example.com" } };
+
+    expect(await getPlanBilling("me")).toMatchObject({ manageUrl: planLink, payerEmail: "me@example.com" });
+    expect(await getExtraSeatBilling("me")).toMatchObject({ manageUrl: seatLink, payerEmail: "seats@example.com" });
+    expect(writes).toEqual([]);
+  });
+
+  test("a stored payer email cannot expose someone else's billing link", async () => {
+    payerEmail = "victim@example.com";
+    memberships = [{ ...ending, email: payerEmail, cancelAtPeriodEnd: false, manageUrl: "https://whop.com/billing/manage/mber_other" }];
+    expect(await getPlanBilling("me")).toBeNull();
+  });
+
+  test("a non-Whop destination is never used for billing", async () => {
+    otherBilling = { seatMembershipId: "seats" };
+    renewal = { ...renewal, manage_url: "https://whop.com.example.org/billing/manage/mber_seats" };
+    expect((await getExtraSeatBilling("me"))?.manageUrl).toBeUndefined();
+  });
 
   test("reports when a cancelled plan ends", async () => {
     memberships = [ending];
-    expect(await getPlanCancellation("me")).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
+    expect((await getPlanBilling("me"))?.cancellation).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
     expect(writes).toEqual([]);
   });
 
   test("a plan that renews, or was resumed on whop.com, is not cancelled", async () => {
     memberships = [{ ...ending, cancelAtPeriodEnd: false }];
-    expect(await getPlanCancellation("me")).toBeNull();
+    expect((await getPlanBilling("me"))?.cancellation).toBeNull();
   });
 
   test("one of two plans still renewing keeps the Cancel button, or it keeps charging", async () => {
     memberships = [ending, { ...ending, id: "second", cancelAtPeriodEnd: false }];
-    expect(await getPlanCancellation("me")).toBeNull();
+    expect((await getPlanBilling("me"))?.cancellation).toBeNull();
   });
 
   test("somebody else's cancelled plan does not hide this login's Cancel button", async () => {
     payerEmail = "victim@example.com";
     memberships = [{ ...ending, email: "victim@example.com" }];
-    expect(await getPlanCancellation("me")).toBeNull();
+    expect(await getPlanBilling("me")).toBeNull();
   });
 });
 
-// Settings no longer links to Whop, so anything still charging must be
-// stoppable here or the customer cannot stop paying at all.
+// The in-app Cancel buttons must work independently of the billing links.
 describe("everything that charges can be stopped from Settings", () => {
   test("a plan whose last payment failed can be cancelled, but gets no discount", async () => {
     memberships = [{ id: "mine", planId: solo, email: "me@example.com", status: "past_due" }];
@@ -333,9 +358,9 @@ describe("everything that charges can be stopped from Settings", () => {
 
   test("cancelled seats still show as cancelled after a reload", async () => {
     otherBilling = { seatMembershipId: "seats" };
-    expect(await getExtraSeatCancellation("me")).toBeNull();
+    expect((await getExtraSeatBilling("me"))?.cancellation).toBeNull();
     renewal = { ...renewal, cancel_at_period_end: true };
-    expect(await getExtraSeatCancellation("me")).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
+    expect((await getExtraSeatBilling("me"))?.cancellation).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
   });
 
   test("an AppSumo buyer is told about an old monthly plan only while it renews, and is not sold it again", async () => {

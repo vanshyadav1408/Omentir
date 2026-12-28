@@ -66,6 +66,7 @@ export type WhopActiveMembership = {
   membershipId: string;
   plan: BillingPlan;
   payerEmail: string;
+  manageUrl?: string | null;
   currentPeriodEnd?: string;
   cancelAtPeriodEnd: boolean;
   metadata?: { [key: string]: unknown } | null;
@@ -258,6 +259,7 @@ export async function listActiveWhopMembershipsByEmail(
       membershipId: membership.id,
       plan: matchedPlan.plan,
       payerEmail: membership.user?.email?.trim().toLowerCase() || normalizedEmail,
+      manageUrl: membership.manage_url,
       currentPeriodEnd: unixToIso(membership.renewal_period_end),
       cancelAtPeriodEnd: membership.cancel_at_period_end === true,
       metadata: membership.metadata,
@@ -295,6 +297,8 @@ const WHOP_PROMO_API_VERSION = { "Api-Version-Date": "2026-12-23" };
 
 type WhopRenewal = {
   status?: string;
+  manage_url?: string | null;
+  metadata?: Record<string, unknown> | null;
   cancel_at_period_end?: boolean;
   current_period_end?: string | null;
   promo_code_id?: string | null;

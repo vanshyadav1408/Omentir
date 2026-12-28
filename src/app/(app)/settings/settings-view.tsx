@@ -18,7 +18,7 @@ import {
   DAILY_DIGEST_HOUR_OPTIONS,
   normalizeDailyDigestHour,
 } from "@/lib/daily-digest";
-import { extraLinkedInSeatsCount, extraSeatMonthlyPriceLabel } from "@/lib/linkedin-seat-pricing";
+import { extraLinkedInSeatsCount } from "@/lib/linkedin-seat-pricing";
 import LinkedInSeatsCard from "./linkedin-seats-card";
 import BlacklistPanel from "./blacklist-panel";
 import LinkedInHealthCard, {
@@ -32,7 +32,9 @@ import {
 import OutreachSwitch from "@/app/outreach-switch";
 import BackfeedSwitch from "@/app/backfeed-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
-import { billingRenewsOnWhop } from "@/lib/account-deletion";
+import { planRenewsOnWhop } from "@/lib/account-deletion";
+import type { MembershipBilling } from "@/lib/server/plan-cancellation";
+import MonthlySubscription from "./monthly-subscription";
 import CancelPlanDialog from "./cancel-plan-dialog";
 import CancelSeatsDialog from "./cancel-seats-dialog";
 import DataControlsPanel from "./data-controls-panel";
@@ -55,9 +57,8 @@ type SettingsViewProps = {
   // Set for a teammate in a workspace someone else owns: the person's own
   // plan, which the Subscription tab shows instead of the workspace's.
   accountBilling?: Workspace["billing"];
-  /** Set when Whop already has the plan ending instead of renewing. */
-  planCancellation: { endsAt: string | null } | null;
-  seatCancellation: { endsAt: string | null } | null;
+  planBilling: MembershipBilling | null;
+  seatBilling: MembershipBilling | null;
   /** An AppSumo buyer whose earlier monthly plan still charges them. */
   oldPlanStillRenews: boolean;
   teammate?: boolean;
@@ -187,7 +188,6 @@ function SubscriptionCard({
   status,
   manageHref,
   onCancel,
-  cancelLabel = "Cancel plan",
 }: {
   name: string;
   price: string;
@@ -196,7 +196,6 @@ function SubscriptionCard({
   /** Only AppSumo licenses, which can only be changed on AppSumo. */
   manageHref?: string;
   onCancel?: () => void;
-  cancelLabel?: string;
 }) {
   return (
     <div className="rounded-md border border-zinc-200 bg-white p-5">
@@ -242,7 +241,7 @@ function SubscriptionCard({
               style={{ fontFamily: "var(--font-varta)" }}
               className="flex h-9 cursor-pointer items-center justify-center rounded-md border border-zinc-200 bg-white px-4 text-[13px] font-semibold leading-none text-zinc-950 transition hover:bg-zinc-50"
             >
-              {cancelLabel}
+              Cancel plan
             </button>
           ) : null}
         </div>
@@ -465,8 +464,8 @@ export default function SettingsView({
   localMode = false,
   notificationsEnabled = true,
   accountBilling,
-  planCancellation,
-  seatCancellation,
+  planBilling,
+  seatBilling,
   oldPlanStillRenews,
   teammate = false,
   backfeedStopped = false,
@@ -520,25 +519,6 @@ export default function SettingsView({
   const plan = ownBilling?.plan || "solo";
   // Set for an AppSumo license, which is the lifetime plan sold in tiers.
   const appSumoTier = appSumoTierOf(ownBilling);
-  const planName = appSumoTier
-    ? "AppSumo Lifetime"
-    : plan === "startup"
-      ? "Current subscription"
-      : plan === "lifetime"
-        ? "Lifetime"
-        : plan === "enterprise"
-          ? "Enterprise"
-          : "Pro";
-  // The price paid on AppSumo varies with their sales, so the tier is shown.
-  const planPrice = appSumoTier
-    ? `${appSumoTierName(appSumoTier)} tier`
-    : plan === "startup"
-      ? "Active"
-      : plan === "lifetime"
-        ? "$99"
-        : plan === "enterprise"
-          ? "Custom"
-          : "$49/month";
   // Same ceilings as plan-limits enforcement. Local/self-hosted is unlimited.
   const extraLinkedInSeats = extraLinkedInSeatsCount(ownBilling?.extraLinkedInSeats);
   const includedLinkedInAccounts = billedLinkedInAccountLimit(plan, 0, appSumoTier);
@@ -559,16 +539,11 @@ export default function SettingsView({
   // Outreach, and so account health, needs a plan on the workspace itself.
   const workspaceActive =
     localMode || workspace.billing?.status === "active" || workspace.billing?.status === "bypassed";
-  // Extra seats renew as their own membership, so they do not count here.
-  const planRenewsOnWhop =
-    ownBilling !== undefined && billingRenewsOnWhop({ ...ownBilling, extraLinkedInSeats: 0 });
   const [cancelPlanOpen, setCancelPlanOpen] = useState(false);
   // Stored billing keeps saying active until Whop ends the paid period.
   const [justCancelled, setJustCancelled] = useState<{ endsAt: string | null } | null>(null);
-  const cancelledPlan = justCancelled ?? planCancellation;
   const [cancelSeatsOpen, setCancelSeatsOpen] = useState(false);
   const [justCancelledSeats, setJustCancelledSeats] = useState<{ endsAt: string | null } | null>(null);
-  const cancelledSeats = justCancelledSeats ?? seatCancellation;
   const [acceptedOffer, setAcceptedOffer] = useState<{ price: string; renewsAt: string } | null>(null);
   const savedOffer = acceptedOffer ?? ownBilling?.cancelOffer;
   // It covers one payment, so it stops counting once that payment is due.
@@ -618,7 +593,6 @@ export default function SettingsView({
     }
   }
 
-  const billing = billingPill(ownBilling?.status);
   const userInitials = user.name
     .split(" ")
     .map((part) => part[0])
@@ -1100,38 +1074,40 @@ export default function SettingsView({
 
             {tab === "Subscription" && (
               <>
-                <SectionHeader title="Subscriptions" />
-
-                <div className="flex flex-col gap-4">
-                  <SubscriptionCard
-                    name={planName}
-                    price={planPrice}
-                    status={billing}
-                    manageHref={appSumoTier ? APPSUMO_PRODUCTS_URL : undefined}
-                    onCancel={planRenewsOnWhop && !cancelledPlan ? () => setCancelPlanOpen(true) : undefined}
-                    detail={
-                      appSumoTier ? (
-                        `${includedLinkedInAccounts} LinkedIn ${
-                          includedLinkedInAccounts === 1 ? "account" : "accounts"
-                        } included. Lifetime access. No renewal.`
-                      ) : plan === "lifetime" ? (
-                        "Lifetime access. No renewal."
-                      ) : plan === "enterprise" ? (
-                        "Custom billing terms."
-                      ) : (
-                        <>
-                          {cancelledPlan ? "Cancelled. You keep access until" : "Renews on"}{" "}
-                          {formatZonedDate(
-                            cancelledPlan?.endsAt || discount?.renewsAt || ownBilling?.currentPeriodEnd,
-                            timeZone,
-                            { month: "long", day: "numeric", year: "numeric" },
-                            cancelledPlan ? "the end of your billing period" : "Jun 2, 2025",
-                          )}
-                          {discount && !cancelledPlan ? ` for ${discount.price}` : null}
-                        </>
-                      )
-                    }
-                  />
+                <div className="flex flex-col gap-6">
+                  {plan === "solo" || plan === "startup" ? (
+                    <MonthlySubscription
+                      billing={ownBilling}
+                      membership={planBilling}
+                      email={user.email}
+                      timeZone={timeZone}
+                      discount={discount}
+                      justCancelled={justCancelled}
+                      onCancel={() => setCancelPlanOpen(true)}
+                    />
+                  ) : (
+                    <div>
+                      <SectionHeader title="Subscriptions" />
+                      <SubscriptionCard
+                        name={appSumoTier ? "AppSumo Lifetime" : plan === "lifetime" ? "Lifetime" : "Enterprise"}
+                        price={appSumoTier ? `${appSumoTierName(appSumoTier)} tier` : plan === "lifetime" ? "$99" : "Custom"}
+                        status={billingPill(ownBilling?.status)}
+                        manageHref={appSumoTier ? APPSUMO_PRODUCTS_URL : undefined}
+                        onCancel={
+                          planRenewsOnWhop(ownBilling) && !justCancelled && !planBilling?.cancellation
+                            ? () => setCancelPlanOpen(true)
+                            : undefined
+                        }
+                        detail={
+                          appSumoTier
+                            ? `${includedLinkedInAccounts} LinkedIn ${
+                                includedLinkedInAccounts === 1 ? "account" : "accounts"
+                              } included. Lifetime access. No renewal.`
+                            : plan === "lifetime" ? "Lifetime access. No renewal." : "Custom billing terms."
+                        }
+                      />
+                    </div>
+                  )}
                   {appSumoTier && oldPlanStillRenews && !justCancelled ? (
                     <p className="text-[13px] font-medium text-zinc-700">
                       Your earlier monthly plan still renews.{" "}
@@ -1145,37 +1121,14 @@ export default function SettingsView({
                     </p>
                   ) : null}
                   {extraLinkedInSeats > 0 ? (
-                    <SubscriptionCard
-                      name="Extra Seats"
-                      price={extraSeatMonthlyPriceLabel(
-                        ownBilling?.extraSeatMonthlyUsd,
-                        extraLinkedInSeats,
-                      )}
-                      status={billing}
-                      cancelLabel="Cancel seats"
-                      onCancel={
-                        ownBilling?.seatMembershipId && !cancelledSeats ? () => setCancelSeatsOpen(true) : undefined
-                      }
-                      detail={cancelledSeats ? (
-                        <>
-                          Cancelled. You keep them until{" "}
-                          {formatZonedDate(
-                            cancelledSeats.endsAt ?? undefined,
-                            timeZone,
-                            { month: "long", day: "numeric", year: "numeric" },
-                            "the end of your billing period",
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          {extraLinkedInSeats} extra LinkedIn{" "}
-                          {extraLinkedInSeats === 1 ? "account" : "accounts"} on top of the{" "}
-                          {Number.isFinite(includedLinkedInAccounts) && includedLinkedInAccounts > 1
-                            ? `${includedLinkedInAccounts} included accounts`
-                            : "included account"}
-                          .
-                        </>
-                      )}
+                    <MonthlySubscription
+                      billing={ownBilling}
+                      membership={seatBilling}
+                      email={user.email}
+                      timeZone={timeZone}
+                      extraSeats={extraLinkedInSeats}
+                      justCancelled={justCancelledSeats}
+                      onCancel={() => setCancelSeatsOpen(true)}
                     />
                   ) : null}
                 </div>

@@ -65,18 +65,37 @@ export async function cancelOwnPlan(userId: string) {
   return { endsAt: periodEnds.sort().at(-1) ?? null };
 }
 
-/**
- * Whether this login's plan is already set to end, or null while it still
- * renews. Read from Whop because stored billing says active until the paid
- * period is over, and a plan can be cancelled or resumed on whop.com too.
- */
-export async function getPlanCancellation(userId: string): Promise<{ endsAt: string | null } | null> {
+export type MembershipBilling = {
+  manageUrl?: string;
+  payerEmail?: string;
+  currentPeriodEnd?: string;
+  cancellation: { endsAt: string | null } | null;
+};
+
+function whopBillingLink(url?: string | null) {
+  return url?.startsWith("https://whop.com/billing/manage/") ? url : undefined;
+}
+
+// Stored billing stays active until the paid period ends. Read cancellation
+// and the buyer's billing link together, using the same ownership check.
+export async function getPlanBilling(userId: string): Promise<MembershipBilling | null> {
   try {
     const { memberships } = await ownMonthlyMemberships(userId, { includeEnding: true });
-    // One plan that still renews means they can still be charged.
-    if (!memberships.length || memberships.some((membership) => !membership.cancelAtPeriodEnd)) return null;
+    if (!memberships.length) return null;
+    const renewing = memberships.filter((membership) => !membership.cancelAtPeriodEnd);
+    if (renewing.length) {
+      // Don't pick a billing link arbitrarily if several plans still charge.
+      const plan = renewing.length === 1 ? renewing[0] : undefined;
+      return {
+        manageUrl: whopBillingLink(plan?.manageUrl),
+        payerEmail: plan?.payerEmail,
+        currentPeriodEnd: plan?.currentPeriodEnd,
+        cancellation: null,
+      };
+    }
     const renewals = await Promise.all(memberships.map(({ membershipId }) => getWhopRenewal(membershipId)));
-    return { endsAt: renewals.flatMap((renewal) => renewal.current_period_end ?? []).sort().at(-1) ?? null };
+    const endsAt = renewals.flatMap((renewal) => renewal.current_period_end ?? []).sort().at(-1) ?? null;
+    return { cancellation: { endsAt } };
   } catch (error) {
     // Settings must still open when Whop is down.
     console.error("[plan cancellation] Whop check failed:", error instanceof Error ? error.message : error);
@@ -112,13 +131,17 @@ export async function cancelOwnExtraSeats(userId: string) {
   return { endsAt: endsAt ?? null };
 }
 
-/** Same as getPlanCancellation, for the extra seats. */
-export async function getExtraSeatCancellation(userId: string): Promise<{ endsAt: string | null } | null> {
+/** Extra seats have a separate membership, even when the plan is a lifetime purchase. */
+export async function getExtraSeatBilling(userId: string): Promise<MembershipBilling | null> {
   try {
     const id = (await getWorkspace(userId)).billing?.seatMembershipId;
     if (!id) return null;
     const renewal = await getWhopRenewal(id);
-    return renewal.cancel_at_period_end ? { endsAt: renewal.current_period_end ?? null } : null;
+    return {
+      manageUrl: whopBillingLink(renewal.manage_url),
+      payerEmail: typeof renewal.metadata?.email === "string" ? renewal.metadata.email.trim() : undefined,
+      cancellation: renewal.cancel_at_period_end ? { endsAt: renewal.current_period_end ?? null } : null,
+    };
   } catch (error) {
     console.error("[plan cancellation] Whop seat check failed:", error instanceof Error ? error.message : error);
     return null;
