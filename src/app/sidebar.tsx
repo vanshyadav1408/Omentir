@@ -324,7 +324,11 @@ export default function Sidebar({
 
       {/* Desktop sidebar - collapsible; no edge border — surface contrast only */}
       <aside
-        className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden bg-[var(--md-sys-color-surface)] transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)] md:flex ${isCollapsed ? "w-16" : "w-48 lg:w-60"
+        onClick={isCollapsed ? ({ currentTarget, target }) => {
+          // Only the rail and its section backgrounds expand it. Leave nested controls alone.
+          if (target === currentTarget || (target instanceof Element && target.parentElement === currentTarget)) toggle();
+        } : undefined}
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden bg-[var(--md-sys-color-surface)] transition-[width] duration-300 ease-[cubic-bezier(0.2,0,0,1)] md:flex ${isCollapsed ? "group/rail w-16 cursor-pointer" : "w-48 lg:w-60"
           }`}
       >
         <div className="flex h-16 shrink-0 items-center px-3">
@@ -335,14 +339,14 @@ export default function Sidebar({
             aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             className={`${collapseBtnClass} group relative ml-2 size-6 text-[var(--site-text-3)] before:absolute before:-inset-2 before:content-['']`}
           >
-            <LogoMark className="h-6 w-6 text-[var(--md-sys-color-on-surface)] transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0" />
+            <LogoMark className="h-6 w-6 text-[var(--md-sys-color-on-surface)] transition-opacity duration-150 group-hover:opacity-0 group-hover/rail:opacity-0 group-focus-visible:opacity-0" />
             <svg
               aria-hidden="true"
               viewBox="0 0 16 16"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.1"
-              className="absolute size-4 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+              className="absolute size-4 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover/rail:opacity-100 group-focus-visible:opacity-100"
             >
               <rect x="2" y="2.75" width="12" height="10.5" rx="2.25" />
               <path d="M6 3v10" />
