@@ -1,35 +1,35 @@
+import { useId, useRef, useState, type ReactNode } from "react";
 import { planRenewsOnWhop } from "@/lib/account-deletion";
 import { extraSeatMonthlyPriceLabel } from "@/lib/linkedin-seat-pricing";
 import type { MembershipBilling } from "@/lib/server/plan-cancellation";
 import type { WorkspaceBilling } from "@/lib/server/types";
 import { formatZonedDate } from "@/lib/time-zone";
-import type { ReactNode } from "react";
 
 const WHOP_ORDERS = "https://whop.com/@me/settings/orders/";
 
-export function SubscriptionSummary({
-  name,
-  price,
-  detail,
-  isNew = false,
-}: {
-  name: string;
-  price: string | null;
-  detail: ReactNode;
-  isNew?: boolean;
-}) {
+type Summary = { name: string; price: string | null; detail: ReactNode };
+
+export function SubscriptionSummary({ items, isNew = false }: { items: Summary[]; isNew?: boolean }) {
+  const grouped = items.length > 1;
   return (
     <>
       <h2 className="mb-2 flex items-center gap-2 text-xl font-semibold text-zinc-700">
         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8m0-5v5h5M12 7v5l3 3" />
         </svg>
-        {isNew ? "New subscription" : "Current subscription"}
+        {isNew ? "New subscription" : grouped ? "Current subscriptions" : "Current subscription"}
       </h2>
-      <div className="rounded-md border border-zinc-200 bg-white p-5">
-        <h3 className="text-[17px] font-semibold leading-6 tracking-tight text-zinc-950">{name}</h3>
-        {price ? <p className="mt-1 text-[13px] font-medium text-zinc-700">{price}</p> : null}
-        {detail ? <p className="mt-0.5 text-[13px] font-medium text-zinc-700">{detail}</p> : null}
+      <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200 bg-white px-4">
+        {items.map(({ name, price, detail }) => (
+          <div key={name} className="flex items-center justify-between gap-4 py-4">
+            <div className="min-w-0">
+              <h3 className="text-[17px] font-semibold leading-6 tracking-tight text-zinc-950">{name}</h3>
+              {!grouped && price ? <p className="mt-1 text-[13px] font-medium text-zinc-700">{price}</p> : null}
+              {detail ? <p className="mt-0.5 text-[13px] font-medium text-zinc-700">{detail}</p> : null}
+            </div>
+            {grouped && price ? <span className="shrink-0 text-[14px] font-semibold text-zinc-950">{price}</span> : null}
+          </div>
+        ))}
       </div>
     </>
   );
@@ -46,25 +46,20 @@ export function BillingPanel({ children }: { children: ReactNode }) {
   );
 }
 
-export default function MonthlySubscription({
-  billing,
-  membership,
-  email,
-  timeZone,
-  extraSeats,
-  discount,
-  justCancelled,
-  onCancel,
-}: {
-  billing: WorkspaceBilling | undefined;
+type Subscription = {
   membership: MembershipBilling | null;
-  email: string;
-  timeZone: string;
-  extraSeats?: number;
   discount?: { price: string; renewsAt: string } | null;
   justCancelled: { endsAt: string | null } | null;
   onCancel: () => void;
-}) {
+};
+
+function describeSubscription(
+  { membership, discount, justCancelled, onCancel }: Subscription,
+  billing: WorkspaceBilling | undefined,
+  timeZone: string,
+  email: string,
+  extraSeats?: number,
+) {
   const seats = extraSeats !== undefined;
   const legacy = billing?.plan === "startup";
   const name = seats ? "Extra Seats" : legacy ? "Monthly plan" : "Pro";
@@ -72,7 +67,6 @@ export default function MonthlySubscription({
     ? extraSeatMonthlyPriceLabel(membership?.monthlyUsd ?? billing?.extraSeatMonthlyUsd, extraSeats)
     : legacy ? null : "$49/month";
   const cancelled = justCancelled ?? membership?.cancellation;
-  // A seat membership can renew independently of the main plan.
   const renews = seats ? Boolean(billing?.seatMembershipId) : planRenewsOnWhop(billing);
   const planEnd = seats ? undefined : membership?.currentPeriodEnd || billing?.currentPeriodEnd;
   const periodEnd = formatZonedDate(cancelled?.endsAt || (!cancelled && discount?.renewsAt) || planEnd, timeZone);
@@ -97,46 +91,142 @@ export default function MonthlySubscription({
     detail = `Renews on ${periodEnd}${discount ? ` for ${discount.price}` : ""}`;
   }
 
-  return (
-    <section aria-label={name} style={{ fontFamily: "var(--font-varta)" }}>
-      <SubscriptionSummary name={name} price={price} detail={detail} />
+  return {
+    name,
+    price,
+    detail,
+    seats,
+    accessUntil,
+    payerEmail,
+    onCancel,
+    manageUrl: membership?.manageUrl || WHOP_ORDERS,
+    canManage: renews && !cancelled,
+  };
+}
 
-      {renews && !cancelled ? (
+type BillingItem = ReturnType<typeof describeSubscription>;
+
+function ManageBilling({ items }: { items: BillingItem[] }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const [first, second] = items;
+  // Two purchases can share a payer but open different Whop memberships.
+  const choose = second && first.manageUrl !== second.manageUrl;
+  const sameEmail = !second || first.payerEmail.trim().toLowerCase() === second.payerEmail.trim().toLowerCase();
+
+  return (
+    <div className="flex items-center justify-between gap-4 py-4">
+      <div className="min-w-0">
+        <p className="text-[14px] font-semibold text-zinc-950">Update billing information</p>
+        <p className="mt-0.5 text-[13px] font-medium text-zinc-700 [overflow-wrap:anywhere]">
+          {sameEmail ? first.payerEmail : items.map(({ name, payerEmail }) => (
+            <span key={name} className="block">{name} · {payerEmail}</span>
+          ))}
+        </p>
+      </div>
+      {choose ? (
+        <div
+          className="relative shrink-0"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && open) {
+              setOpen(false);
+              trigger.current?.focus();
+            }
+          }}
+        >
+          <button
+            ref={trigger}
+            type="button"
+            className="m3-btn m3-btn-filled h-8 gap-1"
+            aria-controls={menuId}
+            aria-expanded={open}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setOpen(!open);
+            }}
+          >
+            Manage
+            <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </button>
+          <div
+            id={menuId}
+            hidden={!open}
+            className="m3-menu m3-menu--origin-top-right m3-menu--compact absolute right-0 top-[calc(100%+4px)] w-40"
+          >
+            {items.map(({ name, manageUrl }) => (
+              <a
+                key={name}
+                href={manageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="m3-menu-item"
+                onClick={() => setOpen(false)}
+              >
+                {name}
+              </a>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <a href={first.manageUrl} target="_blank" rel="noopener noreferrer" className="m3-btn m3-btn-filled h-8 shrink-0">
+          Manage
+        </a>
+      )}
+    </div>
+  );
+}
+
+export default function MonthlySubscriptions({
+  billing,
+  email,
+  timeZone,
+  plan,
+  seats,
+}: {
+  billing: WorkspaceBilling | undefined;
+  email: string;
+  timeZone: string;
+  plan?: Subscription;
+  seats?: Subscription & { count: number };
+}) {
+  const items: BillingItem[] = [];
+  if (plan) items.push(describeSubscription(plan, billing, timeZone, email));
+  if (seats) items.push(describeSubscription(seats, billing, timeZone, email, seats.count));
+  if (!items.length) return null;
+  const renewing = items.filter((item) => item.canManage);
+  const cancelPlanLabel = items.length === 1
+    ? "Cancel subscription"
+    : billing?.plan === "startup" ? "Cancel monthly plan" : "Cancel Pro";
+
+  return (
+    <section aria-label="Subscriptions" style={{ fontFamily: "var(--font-varta)" }}>
+      <SubscriptionSummary items={items} />
+      {renewing.length ? (
         <BillingPanel>
-          <div className="flex items-center justify-between gap-4 py-4">
-            <div className="min-w-0">
-              <p className="text-[14px] font-semibold text-zinc-950">Update billing information</p>
-              <p className="mt-0.5 text-[13px] font-medium text-zinc-700 [overflow-wrap:anywhere]">{payerEmail}</p>
+          <ManageBilling items={renewing} />
+          {renewing.map(({ name, seats, accessUntil, onCancel }) => (
+            <div key={name} className="flex items-center justify-between gap-4 py-4">
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-zinc-950">
+                  {seats ? "Cancel extra seats" : cancelPlanLabel}
+                </p>
+                <p className="mt-0.5 text-[13px] font-medium text-zinc-700">
+                  {seats
+                    ? "Extra accounts disconnect at the end of the billing period."
+                    : `You keep access until ${accessUntil}.`}
+                </p>
+              </div>
+              <button type="button" onClick={onCancel} className="m3-btn m3-btn-outlined h-8 shrink-0">
+                {seats ? "Cancel seats" : "Cancel plan"}
+              </button>
             </div>
-            <a
-              href={membership?.manageUrl || WHOP_ORDERS}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`Manage ${name} billing`}
-              className="m3-btn m3-btn-filled h-8 shrink-0"
-            >
-              Manage
-            </a>
-          </div>
-          <div className="flex items-center justify-between gap-4 py-4">
-            <div className="min-w-0">
-              <p className="text-[14px] font-semibold text-zinc-950">
-                {seats ? "Cancel extra seats" : "Cancel subscription"}
-              </p>
-              <p className="mt-0.5 text-[13px] font-medium text-zinc-700">
-                {seats
-                  ? "Extra accounts disconnect at the end of the billing period."
-                  : `You keep access until ${accessUntil}.`}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onCancel}
-              className="m3-btn m3-btn-outlined h-8 shrink-0"
-            >
-              {seats ? "Cancel seats" : "Cancel plan"}
-            </button>
-          </div>
+          ))}
         </BillingPanel>
       ) : null}
     </section>

@@ -3,9 +3,9 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { billingRenewsOnWhop, planRenewsOnWhop } from "@/lib/account-deletion";
 import LinkedInSeatsCard from "./linkedin-seats-card";
-import MonthlySubscription from "./monthly-subscription";
+import MonthlySubscriptions from "./monthly-subscription";
 
-type Props = ComponentProps<typeof MonthlySubscription>;
+type Props = ComponentProps<typeof MonthlySubscriptions>;
 const billing = {
   plan: "solo",
   provider: "whop",
@@ -15,21 +15,22 @@ const billing = {
   updatedAt: "2026-12-03T02:00:00Z",
 } as const;
 
+const plan = { membership: null, justCancelled: null, onCancel() {} };
+const seats = { ...plan, count: 2 };
+
 function render(overrides: Partial<Props> = {}) {
-  return renderToStaticMarkup(createElement(MonthlySubscription, {
+  return renderToStaticMarkup(createElement(MonthlySubscriptions, {
     billing,
-    membership: null,
     email: "login@example.com",
     timeZone: "America/Los_Angeles",
-    justCancelled: null,
-    onCancel() {},
+    plan,
     ...overrides,
   }));
 }
 
 test("Pro keeps billing actions below the summary and uses the same local date for renewal and access", () => {
   const manageUrl = "https://whop.com/billing/manage/mber_pro";
-  const html = render({ membership: { manageUrl, cancellation: null } });
+  const html = render({ plan: { ...plan, membership: { manageUrl, cancellation: null } } });
   const [summary, actions] = html.split(">Billing<");
   expect(summary).toContain("$49/month");
   expect(summary).toContain("Renews on Jan 2, 2027");
@@ -50,22 +51,22 @@ test("missing Whop details never invent a date or prevent the buyer from cancell
 
 test("the retention discount describes just the next payment, and cancellation replaces it", () => {
   const discount = { price: "$24.50", renewsAt: billing.currentPeriodEnd };
-  expect(render({ discount })).toContain("Renews on Jan 2, 2027 for $24.50");
-  const html = render({ discount, justCancelled: { endsAt: billing.currentPeriodEnd } });
+  expect(render({ plan: { ...plan, discount } })).toContain("Renews on Jan 2, 2027 for $24.50");
+  const html = render({ plan: { ...plan, discount, justCancelled: { endsAt: billing.currentPeriodEnd } } });
   expect(html).toContain("Cancelled. You keep access until Jan 2, 2027.");
   expect(html).not.toMatch(/Cancel plan|24\.50|Renews on/);
 });
 
 test("extra seats use their own charge and cancellation even on a lifetime account", () => {
-  const seats = {
+  const lifetime = {
     ...billing, plan: "lifetime", seatMembershipId: "mem_seats", extraLinkedInSeats: 2, extraSeatMonthlyUsd: 65,
   } as const;
-  expect(planRenewsOnWhop(seats)).toBe(false);
-  expect(billingRenewsOnWhop(seats)).toBe(true);
+  expect(planRenewsOnWhop(lifetime)).toBe(false);
+  expect(billingRenewsOnWhop(lifetime)).toBe(true);
   const html = render({
-    billing: seats,
-    extraSeats: 2,
-    membership: { payerEmail: "seats@example.com", cancellation: null },
+    billing: lifetime,
+    plan: undefined,
+    seats: { ...seats, membership: { payerEmail: "seats@example.com", cancellation: null } },
   });
   expect(html).toContain("$65/month");
   expect(html).toContain("2 extra LinkedIn accounts");
@@ -73,8 +74,11 @@ test("extra seats use their own charge and cancellation even on a lifetime accou
   expect(html).not.toContain("billing@example.com");
   expect(html).toContain("Cancel seats");
   expect(html).not.toMatch(/Cancel plan|Jan 2/);
-  expect(render({ billing, extraSeats: 1 })).not.toContain("Cancel seats");
-  const ended = render({ billing: seats, extraSeats: 2, membership: { cancellation: { endsAt: null } } });
+  expect(render({ billing, seats: { ...seats, count: 1 } })).not.toContain("Cancel seats");
+  const ended = render({
+    billing: lifetime, plan: undefined,
+    seats: { ...seats, membership: { cancellation: { endsAt: null } } },
+  });
   expect(ended).toContain("the end of your billing period");
   expect(ended).not.toMatch(/Cancel seats|Jan 2/);
 });
@@ -82,14 +86,52 @@ test("extra seats use their own charge and cancellation even on a lifetime accou
 test("a one-time seat discount never becomes the regular monthly price", () => {
   const html = render({
     billing: { ...billing, seatMembershipId: "seats", extraSeatMonthlyUsd: 40 },
-    extraSeats: 2,
-    membership: { cancellation: null, monthlyUsd: 80 },
-    discount: { price: "$40", renewsAt: "2027-01-12T02:00:00Z" },
+    seats: {
+      ...seats,
+      membership: { cancellation: null, monthlyUsd: 80 },
+      discount: { price: "$40", renewsAt: "2027-01-12T02:00:00Z" },
+    },
   });
   expect(html).toContain("$80/month");
   expect(html).toContain("Renews on Jan 11, 2027 for $40");
   expect(html).not.toContain("$40/month");
   expect(html).toContain("Cancel seats");
+});
+
+test("two purchases share one summary and one billing row without losing either cancellation", () => {
+  const html = render({
+    billing: { ...billing, plan: "startup", currentPeriodEnd: undefined, seatMembershipId: "seats", extraSeatMonthlyUsd: 0 },
+    seats: { ...seats, count: 15, membership: { payerEmail: "BILLING@example.com", cancellation: null } },
+  });
+  expect(html.match(/Current subscription/g)).toHaveLength(1);
+  expect(html.match(/>Billing</g)).toHaveLength(1);
+  expect(html.match(/Update billing information/g)).toHaveLength(1);
+  expect(html.match(/billing@example.com/gi)).toHaveLength(1);
+  expect(html.match(/>Manage</g)).toHaveLength(1);
+  expect(html).toContain("Monthly plan");
+  expect(html).toContain("15 extra LinkedIn accounts");
+  expect(html).toContain("$0/month");
+  expect(html).toContain("Cancel plan");
+  expect(html).toContain("Cancel seats");
+  expect(html).not.toMatch(/\$49|Renews on/);
+});
+
+test("different Whop destinations remain available and a cancelled purchase drops out of Manage", () => {
+  const pro = { ...plan, membership: { manageUrl: "https://whop.com/billing/manage/pro", cancellation: null } };
+  const extra = { ...seats, membership: {
+    manageUrl: "https://whop.com/billing/manage/seats", payerEmail: "seats@example.com", cancellation: null,
+  } };
+  const both = { billing: { ...billing, seatMembershipId: "seats" }, plan: pro, seats: extra };
+  const html = render(both);
+  expect(html).toContain("Pro · billing@example.com");
+  expect(html).toContain("Extra Seats · seats@example.com");
+  expect(html).toContain(pro.membership.manageUrl);
+  expect(html).toContain(extra.membership.manageUrl);
+  expect(html.match(/>Manage</g)).toHaveLength(1);
+  const remaining = render({ ...both, plan: { ...pro, justCancelled: { endsAt: null } } });
+  expect(remaining).toContain(extra.membership.manageUrl);
+  expect(remaining).toContain("Cancel seats");
+  expect(remaining).not.toMatch(/billing@example.com|manage\/pro|Cancel plan|aria-expanded/);
 });
 
 test("seat checkout uses the regular price and never invites a duplicate purchase", () => {

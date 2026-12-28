@@ -34,7 +34,7 @@ import BackfeedSwitch from "@/app/backfeed-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
 import { planRenewsOnWhop } from "@/lib/account-deletion";
 import type { CancelOffer, MembershipBilling, SeatBilling } from "@/lib/server/plan-cancellation";
-import MonthlySubscription from "./monthly-subscription";
+import MonthlySubscriptions from "./monthly-subscription";
 import CancelPlanDialog from "./cancel-plan-dialog";
 import CancelSeatsDialog from "./cancel-seats-dialog";
 import DataControlsPanel from "./data-controls-panel";
@@ -517,6 +517,7 @@ export default function SettingsView({
   // the workspace they are in.
   const ownBilling = teammate ? accountBilling : workspace.billing;
   const plan = ownBilling?.plan || "solo";
+  const monthlyPlan = plan === "solo" || plan === "startup";
   // Set for an AppSumo license, which is the lifetime plan sold in tiers.
   const appSumoTier = appSumoTierOf(ownBilling);
   // Same ceilings as plan-limits enforcement. Local/self-hosted is unlimited.
@@ -1076,17 +1077,7 @@ export default function SettingsView({
             {tab === "Subscription" && (
               <>
                 <div className="flex flex-col gap-6">
-                  {plan === "solo" || plan === "startup" ? (
-                    <MonthlySubscription
-                      billing={ownBilling}
-                      membership={planBilling}
-                      email={user.email}
-                      timeZone={timeZone}
-                      discount={discount}
-                      justCancelled={justCancelled}
-                      onCancel={() => setCancelPlanOpen(true)}
-                    />
-                  ) : (
+                  {!monthlyPlan ? (
                     <div>
                       <SectionHeader title="Subscriptions" />
                       <SubscriptionCard
@@ -1108,7 +1099,7 @@ export default function SettingsView({
                         }
                       />
                     </div>
-                  )}
+                  ) : null}
                   {appSumoTier && oldPlanStillRenews && !justCancelled ? (
                     <p className="text-[13px] font-medium text-zinc-700">
                       Your earlier monthly plan still renews.{" "}
@@ -1121,18 +1112,24 @@ export default function SettingsView({
                       </button>
                     </p>
                   ) : null}
-                  {extraLinkedInSeats > 0 ? (
-                    <MonthlySubscription
-                      billing={ownBilling}
-                      membership={seatBilling}
-                      email={user.email}
-                      timeZone={timeZone}
-                      extraSeats={extraLinkedInSeats}
-                      discount={acceptedSeatOffer ?? seatBilling?.discount}
-                      justCancelled={justCancelledSeats}
-                      onCancel={() => setCancelSeatsOpen(true)}
-                    />
-                  ) : null}
+                  <MonthlySubscriptions
+                    billing={ownBilling}
+                    email={user.email}
+                    timeZone={timeZone}
+                    plan={monthlyPlan ? {
+                      membership: planBilling,
+                      discount,
+                      justCancelled,
+                      onCancel: () => setCancelPlanOpen(true),
+                    } : undefined}
+                    seats={extraLinkedInSeats > 0 ? {
+                      count: extraLinkedInSeats,
+                      membership: seatBilling,
+                      discount: acceptedSeatOffer ?? seatBilling?.discount,
+                      justCancelled: justCancelledSeats,
+                      onCancel: () => setCancelSeatsOpen(true),
+                    } : undefined}
+                  />
                 </div>
 
                 <div className="my-8 h-px bg-zinc-200" />

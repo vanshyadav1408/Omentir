@@ -29,16 +29,16 @@ export default function LinkedInSeatsCard({
   return (
     <section aria-label="Extra Seats" style={{ fontFamily: "var(--font-varta)" }}>
       <SubscriptionSummary
-        name="Extra Seats"
         isNew={!changing}
-        price={changing ? extraSeatMonthlyPriceLabel(monthlyUsd, currentSeats) : null}
-        detail={
-          changing
+        items={[{
+          name: "Extra Seats",
+          price: changing ? extraSeatMonthlyPriceLabel(monthlyUsd, currentSeats) : null,
+          detail: changing
             ? `${currentSeats} extra LinkedIn ${currentSeats === 1 ? "account" : "accounts"}`
             : subscribed
               ? `${includedAccounts} LinkedIn ${includedAccounts === 1 ? "account" : "accounts"} included in your plan`
-              : "Subscribe first to add extra LinkedIn accounts."
-        }
+              : "Subscribe first to add extra LinkedIn accounts.",
+        }]}
       />
       {subscribed ? (
         <BillingPanel>
