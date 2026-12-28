@@ -10,6 +10,8 @@ let migrated = false;
 let ignoreHistoryCursor = false;
 let stops = 0;
 let conversationReads = 0;
+// Chats LinkedIn answers with an error beside whatever it could load.
+let failing: string[] = [];
 mock.module("../data", () => ({
   consumeAvatarViewBudget: async () => "ok", consumeProfileViewBudget: async () => true,
   listLinkedInAccounts: async () => [], getConversation: async () => ({ messages: stored }),
@@ -29,6 +31,9 @@ mock.module("./transport", () => ({
     }
     if (path.includes("messengerMessages")) {
       const id = path.match(/,2-([^)]+)\)/)?.[1] || "";
+      if (failing.includes(id)) {
+        return { ...fx.graphql("messengerMessages", histories[id] || []), errors: [{ message: "Failed to resolve content" }] };
+      }
       const before = Number(path.match(/deliveredAt:(\d+)/)?.[1]) || Infinity;
       return fx.graphql("messengerMessages", (histories[id] || []).filter((message) => ignoreHistoryCursor || message.deliveredAt < before).slice(0, 20));
     }
@@ -51,7 +56,7 @@ let accountId = "";
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 beforeEach(() => {
   accountId = `own_${fx.SELF}regression${++seq}`;
-  conversations = []; histories = {}; stored = []; migrated = false; ignoreHistoryCursor = false; stops = 0; conversationReads = 0;
+  conversations = []; histories = {}; stored = []; migrated = false; ignoreHistoryCursor = false; stops = 0; conversationReads = 0; failing = [];
 });
 
 afterAll(() => {
@@ -133,4 +138,54 @@ test("a chat that starts after the index was built is found from the top of the 
   } finally {
     setSystemTime();
   }
+});
+
+const recentReplies = () => listRecentInboundMessages({ accountId, sinceMs: Date.now() - 10 * 60_000 });
+
+test("what a lead or the owner writes in a group chat is not part of the outreach to that lead", async () => {
+  const lead = fx.message("group-1", fx.aliceParticipant, "Thanks all, see you Friday", ago(2));
+  const owner = fx.message("group-2", fx.selfParticipant, "Great, see you there", ago(1));
+  const direct = fx.message("direct", fx.aliceParticipant, "Can you send pricing?", ago(3));
+  conversations = [
+    fx.conversation("group", fx.aliceParticipant, ago(1), [owner], {
+      groupChat: true,
+      conversationParticipants: [fx.selfParticipant, fx.aliceParticipant, fx.bobParticipant],
+    }),
+    fx.conversation("direct", fx.aliceParticipant, ago(3), [direct]),
+  ];
+  histories = { group: [owner, lead], direct: [direct] };
+  expect((await recentReplies())?.map((message) => message.body)).toEqual(["Can you send pricing?"]);
+});
+
+test("one chat LinkedIn cannot load does not hold back the replies of everyone else", async () => {
+  const bob = fx.message("bob-1", fx.bobParticipant, "Yes, interested!", ago(2));
+  const alice = fx.message("alice-2", fx.aliceParticipant, "And what does it cost?", ago(3));
+  const aliceEarlier = fx.message("alice-1", fx.aliceParticipant, "Sounds good", ago(4));
+  conversations = [
+    fx.conversation("bob", fx.bobParticipant, ago(2), [bob]),
+    fx.conversation("alice", fx.aliceParticipant, ago(3), [alice]),
+  ];
+  histories = { bob: [bob], alice: [aliceEarlier] };
+  failing = ["alice"];
+  // Alice's newest message comes from the inbox list, the one before it from
+  // the part of her chat that did load.
+  expect((await recentReplies())?.map((message) => message.body)).toEqual([
+    "Sounds good",
+    "And what does it cost?",
+    "Yes, interested!",
+  ]);
+});
+
+test("a chat that only partly loads still cannot clear the check for messages the owner sent", async () => {
+  histories.bob = [fx.message("bob-1", fx.bobParticipant, "Hi", ago(2))];
+  conversations = [fx.conversation("bob", fx.bobParticipant, ago(1), [histories.bob[0]])];
+  failing = ["bob"];
+  await expect(stopForOwnerMessage({ workspaceId: "ws", leadId: "lead", accountId, providerProfileId: fx.BOB, linkedInUrl: "https://www.linkedin.com/in/bob", allowLegacyAutomatedMessages: false })).rejects.toThrow();
+});
+
+test("a reply that is only a GIF still counts as a reply", async () => {
+  const gif = fx.message("gif", fx.aliceParticipant, "", ago(1), { renderContent: [{ externalMedia: { title: "thumbs up" } }] });
+  conversations = [fx.conversation("alice", fx.aliceParticipant, ago(1), [gif])];
+  histories = { alice: [gif] };
+  expect((await recentReplies())?.map((message) => message.body)).toEqual(["[Sent an attachment]"]);
 });

@@ -2378,7 +2378,8 @@ async function listLinkedInAccountMessagesPage(
       messages: getListItems<LinkedInMessage>(result),
       cursor: getListCursor(result),
     };
-  } catch {
+  } catch (error) {
+    console.error("[linkedin] recent messages could not be read:", error instanceof Error ? error.message : error);
     return null;
   }
 }
