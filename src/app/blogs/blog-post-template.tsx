@@ -139,10 +139,18 @@ export default function BlogPostTemplate({
         </section>
 
         <div className="cal-post-layout">
-          <aside className="cal-post-aside">
+          <aside className={tocItems.length ? "cal-post-aside" : "cal-post-aside hidden lg:block"}>
             {tocItems.length > 0 ? (
-              <details open className="cal-toc">
-                <summary>Table of contents</summary>
+              <details open className="cal-toc group">
+                <summary>
+                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="var(--cal-blue)" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                    <path d="M3 5h.5M3 10h.5M3 15h.5M7 5h10M7 10h10M7 15h10" />
+                  </svg>
+                  Table of contents
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="ml-auto motion-safe:transition-transform group-open:rotate-180">
+                    <path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </summary>
                 <ol>
                   {tocItems.map((item) => (
                     <li key={item.id} className={item.level === 2 ? "pl-3" : undefined}>
@@ -154,11 +162,15 @@ export default function BlogPostTemplate({
             ) : null}
             <div className="cal-side-cta">
               <p>Run the outreach from your own LinkedIn account</p>
-              <Link href="/signup" className="site-btn site-btn-primary mt-4 w-full">
+              <Link href="/signup" className="site-btn site-btn-primary mt-3 w-full">
                 Try Omentir
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M4 10h11M11 5.5 15.5 10 11 14.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </Link>
             </div>
-            <div className="cal-share" aria-label="Share this post">
+            <div className="cal-share">
+              <span className="mr-auto">Share this post</span>
               <a
                 href={`https://twitter.com/intent/tweet?url=${pageUrl}&text=${encodeURIComponent(canonicalTitle)}`}
                 target="_blank"
