@@ -366,7 +366,6 @@ export const updateProductProfilePayloadSchema = z.object({
 export const updateSettingsPayloadSchema = z.object({
   dailyInviteLimit: z.number().int().min(1).max(100).optional(),
   dailyMessageLimit: z.number().int().min(1).max(200).optional(),
-  firstMessageDelayMinutes: z.number().int().min(5).max(10080).optional(),
   aiFollowUpDelayMinutes: z.number().int().min(0).max(10080).optional(),
   aiFollowUpEnabled: z.boolean().optional(),
   dailyDigestEmailEnabled: z.boolean().optional(),

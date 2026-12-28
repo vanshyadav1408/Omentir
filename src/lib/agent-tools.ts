@@ -458,12 +458,6 @@ export const agentToolInputSchemas = {
         maximum: 200,
         description: "Max LinkedIn messages sent per day.",
       },
-      firstMessageDelayMinutes: {
-        type: "integer",
-        minimum: 5,
-        maximum: 10080,
-        description: "Minutes to wait after a connection is accepted before the first message.",
-      },
       aiFollowUpDelayMinutes: { type: "integer", minimum: 0, maximum: 10080 },
       aiFollowUpEnabled: { type: "boolean" },
       dailyDigestEmailEnabled: {
@@ -930,7 +924,7 @@ const agentMcpToolDefinitions = [
   {
     name: "omentir_update_settings",
     description:
-      "Update the outreach switch, Backfeed (finding active people, invite order, AI drafts and follow-up timing), daily connection-request and message limits, first-message delay, AI follow-up behaviour, daily summary email, old-invite withdrawal, app color theme and workspace time zone for daily limits. Only provided fields change.",
+      "Update the outreach switch, Backfeed (finding active people, invite order, AI drafts and follow-up timing), daily connection-request and message limits, AI follow-up behaviour, daily summary email, old-invite withdrawal, app color theme and workspace time zone for daily limits. Only provided fields change.",
     inputSchema: agentToolInputSchemas.omentir_update_settings,
   },
   {

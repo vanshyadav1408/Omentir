@@ -504,9 +504,6 @@ export default function SettingsView({
   const [dateFormat, setDateFormat] = useState("May 12, 2025 (MMM D, YYYY)");
   const [dailyInvites, setDailyInvites] = useState(workspace.settings.dailyInviteLimit);
   const [dailyMessages, setDailyMessages] = useState(workspace.settings.dailyMessageLimit);
-  const [firstDelay, setFirstDelay] = useState(
-    Math.max(1, Math.round(workspace.settings.firstMessageDelayMinutes / 60)),
-  );
   const [aiFollowUp, setAiFollowUp] = useState(workspace.settings.aiFollowUpEnabled);
   const [dailyDigest, setDailyDigest] = useState(workspace.settings.dailyDigestEmailEnabled === true);
   const [digestHour, setDigestHour] = useState(
@@ -560,7 +557,6 @@ export default function SettingsView({
     const formData = new FormData(event.currentTarget);
     formData.set("dailyInviteLimit", String(dailyInvites));
     formData.set("dailyMessageLimit", String(dailyMessages));
-    formData.set("firstMessageDelayMinutes", String(firstDelay * 60));
     formData.set("aiFollowUpDelayMinutes", String(workspace.settings.aiFollowUpDelayMinutes));
     formData.set("timezone", timezoneName(timezone));
     if (aiFollowUp) formData.set("aiFollowUpEnabled", "on");
@@ -807,14 +803,6 @@ export default function SettingsView({
                     min={1}
                     max={200}
                     suffix="messages / day"
-                  />
-                  <NumberField
-                    label="First message delay"
-                    value={firstDelay}
-                    onChange={setFirstDelay}
-                    min={1}
-                    max={168}
-                    suffix="hours after connect"
                   />
                 </div>
 

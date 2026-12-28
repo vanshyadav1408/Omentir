@@ -886,7 +886,6 @@ async function saveSettingsActionImpl(formData: FormData) {
   const schema = z.object({
     dailyInviteLimit: z.coerce.number().int().min(1).max(100),
     dailyMessageLimit: z.coerce.number().int().min(1).max(200),
-    firstMessageDelayMinutes: z.coerce.number().int().min(5).max(10080),
     aiFollowUpDelayMinutes: z.coerce.number().int().min(0).max(10080),
     aiFollowUpEnabled: z.boolean(),
     dailyDigestEmailEnabled: z.boolean(),
@@ -897,7 +896,6 @@ async function saveSettingsActionImpl(formData: FormData) {
   const parsed = schema.parse({
     dailyInviteLimit: formData.get("dailyInviteLimit"),
     dailyMessageLimit: formData.get("dailyMessageLimit"),
-    firstMessageDelayMinutes: formData.get("firstMessageDelayMinutes"),
     aiFollowUpDelayMinutes: formData.get("aiFollowUpDelayMinutes"),
     aiFollowUpEnabled: formData.get("aiFollowUpEnabled") === "on",
     dailyDigestEmailEnabled:
