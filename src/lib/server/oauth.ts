@@ -11,7 +11,7 @@ import { getAppBaseUrl } from "./runtime-config";
  * there is no field for an API key. They authenticate by discovering this
  * metadata, registering themselves, and walking the user through consent. The
  * access token handed back is an ordinary Omentir agent token, so everything
- * downstream (authentication, plan gating, revocation from /api-keys) is
+ * downstream (authentication, plan gating, revocation from /assistants) is
  * unchanged and there is no second credential system to keep in sync.
  */
 

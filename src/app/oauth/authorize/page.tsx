@@ -41,7 +41,7 @@ function Problem({ title, message }: { title: string; message: string }) {
       <h1 className="mt-2 text-xl font-semibold tracking-tight text-zinc-950">{title}</h1>
       <p className="mt-2 text-[13px] leading-relaxed text-zinc-600">{message}</p>
       <Link
-        href="/api-keys"
+        href="/assistants/connected-assistants"
         className="mt-5 inline-block rounded-md bg-[#ba3871] px-4 py-2 text-[13px] font-semibold text-white"
       >
         Go to Omentir

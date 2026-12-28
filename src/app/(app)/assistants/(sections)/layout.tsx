@@ -11,7 +11,7 @@ import { createPageMetadata } from "@/app/seo";
 export const metadata = createPageMetadata({
   title: "Assistants - Omentir",
   description: "See which AI assistants are connected to Omentir, connect a new one, or disconnect one.",
-  path: "/api-keys",
+  path: "/assistants",
   noIndex: true,
 });
 

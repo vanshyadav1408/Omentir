@@ -50,7 +50,7 @@ No API key is pasted into the chat app. The 401 challenge advertises protected-r
 
 Works with **Claude Code**, **Cursor**, **Codex**, scripts, and any HTTP client.
 
-1. User opens \`${siteUrl}/api-keys\` (or **Assistants** in the app) and creates a token.
+1. User opens \`${siteUrl}/assistants/keys\` (or **Assistants** in the app) and creates a token.
 2. Client sends on every request:
 
 \`\`\`text

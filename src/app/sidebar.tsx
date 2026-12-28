@@ -95,7 +95,7 @@ function getPageTitle(pathname: string) {
   if (pathname.startsWith("/leads")) return "Leads";
   if (pathname.startsWith("/workspace")) return "Workspace";
   if (pathname.startsWith("/my-product")) return "Workspace";
-  if (pathname.startsWith("/api-keys")) return "Assistants";
+  if (pathname.startsWith("/assistants")) return "Assistants";
   if (pathname.startsWith("/settings")) return "Settings";
   if (pathname.startsWith("/connect")) return "Connect";
   if (pathname.startsWith("/onboarding")) return "Get Started";
@@ -175,7 +175,7 @@ export default function Sidebar({
   };
 
   const workspaceActive = linkActive("/workspace") || linkActive("/my-product");
-  const apiActive = linkActive("/api-keys");
+  const apiActive = linkActive("/assistants");
   const settingsActive = linkActive("/settings");
 
   const workspaceControl = ({
@@ -220,7 +220,7 @@ export default function Sidebar({
       </WhatsNewButton>
       {!localMode && showApi ? (
         <Link
-          href="/api-keys/connected-assistants"
+          href="/assistants/connected-assistants"
           prefetch
           onClick={onClick}
           aria-current={apiActive ? "page" : undefined}
@@ -393,7 +393,7 @@ export default function Sidebar({
           </WhatsNewButton>
           {!localMode && showApi ? (
             <Link
-              href="/api-keys/connected-assistants"
+              href="/assistants/connected-assistants"
               prefetch
               title={isCollapsed ? "Assistants" : undefined}
               aria-current={apiActive ? "page" : undefined}

@@ -307,7 +307,7 @@ export default function ApiKeysView({
 
       {/* Tabs */}
       <div className="app-x shrink-0">
-        <SectionTabs basePath="/api-keys" sections={SECTIONS} active={tab} />
+        <SectionTabs basePath="/assistants" sections={SECTIONS} active={tab} />
       </div>
 
       {/* Scrollable content */}

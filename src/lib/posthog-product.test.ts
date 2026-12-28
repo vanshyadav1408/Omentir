@@ -123,10 +123,12 @@ describe("support widget greeting", () => {
 });
 
 describe("product app paths", () => {
-  test("includes workspace and api-keys so signed-in usage is not undercounted", () => {
+  test("includes workspace and assistants so signed-in usage is not undercounted", () => {
     expect(isProductAppPath("/agents")).toBe(true);
     expect(isProductAppPath("/my-product")).toBe(true);
     expect(isProductAppPath("/workspace")).toBe(true);
+    expect(isProductAppPath("/assistants")).toBe(true);
+    // Its address until 2026-12-28, still in older events.
     expect(isProductAppPath("/api-keys")).toBe(true);
     expect(isProductAppPath("/pricing")).toBe(false);
   });

@@ -40,7 +40,7 @@ function requestHostname(request: NextRequest) {
 
 const isProtectedRoute = createRouteMatcher([
   "/dashboard(.*)", "/overview(.*)", "/actions(.*)", "/activity(.*)", "/agents(.*)",
-  "/api-keys(.*)", "/campaigns(.*)", "/messages(.*)",
+  "/assistants(.*)", "/campaigns(.*)", "/messages(.*)",
   "/leads(.*)", "/my-product(.*)", "/workspace(.*)", "/new-user-experience(.*)",
   "/onboarding(.*)", "/setup(.*)", "/settings(.*)",
 ]);
