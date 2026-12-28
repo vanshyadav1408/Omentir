@@ -2,12 +2,15 @@
 
 import { unwrapAction, type ActionFailure } from "@/lib/action-result";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
 import { siteUrl } from "@/app/seo";
 import type { AgentApiKey } from "@/lib/server/types";
 import { useSidebarResource } from "@/app/use-sidebar-resource";
 import { ApiKeyRowsSkeleton, ContentReveal } from "@/app/app-skeletons";
+import { SectionTabs } from "@/app/ui/section-tabs";
 import { TextField } from "@/app/ui/text-field";
+import { ASSISTANT_SECTIONS, sectionFromPath } from "@/lib/app-sections";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
 import { formatZonedDate } from "@/lib/time-zone";
@@ -144,8 +147,7 @@ const DOCS = [
   },
 ];
 
-const TABS = ["Connected Assistants", "How to Connect", "API Keys", "Endpoints", "Documentation"] as const;
-type Tab = (typeof TABS)[number];
+const SECTIONS = Object.entries(ASSISTANT_SECTIONS);
 
 const selectAgentApiKeys = (data: Record<string, unknown>) =>
   (data.agentApiKeys as AgentApiKey[]) || [];
@@ -256,7 +258,7 @@ export default function ApiKeysView({
   const [modalCopied, setModalCopied] = useState(false);
   useBodyScrollLock(Boolean(createdKey));
   const [selectedMethod, setSelectedMethod] = useState(0);
-  const [tab, setTab] = useState<Tab>("Connected Assistants");
+  const tab = sectionFromPath(usePathname(), SECTIONS);
   const agentApiKeysResource = useSidebarResource(
     "agentApiKeys",
     agentApiKeys,
@@ -305,22 +307,7 @@ export default function ApiKeysView({
 
       {/* Tabs */}
       <div className="app-x shrink-0">
-        <div className="flex items-center gap-6 overflow-x-auto border-b border-zinc-200 pt-4 md:pt-0">
-          {TABS.map((label) => {
-            const active = tab === label;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setTab(label)}
-                aria-pressed={active}
-                className="app-tab rounded-none"
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        <SectionTabs basePath="/api-keys" sections={SECTIONS} active={tab} />
       </div>
 
       {/* Scrollable content */}

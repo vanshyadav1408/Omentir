@@ -1,5 +1,5 @@
 import { auth, currentUser } from "@/lib/server/auth";
-import SettingsView from "./settings-view";
+import SettingsView from "../settings-view";
 import {
   deleteLinkedInDataAction,
   deleteOmentirAccountAction,
@@ -46,7 +46,8 @@ function googleImageUrl(user: {
   return google?.imageUrl || user?.imageUrl || "";
 }
 
-export default async function SettingsPage() {
+// A layout, so moving between sections keeps the view and its unsaved edits.
+export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
   const { userId, sessionClaims } = await auth();
   if (!userId) {
     await auth.protect();
@@ -93,28 +94,31 @@ export default async function SettingsPage() {
     workspace.ownerImageUrl || googleImageUrl(user) || profile.image_url || profile.picture || "";
 
   return (
-    <SettingsView
-      workspace={workspace}
-      linkedInAccounts={[]}
-      user={{ name: userName, email: userEmail, imageUrl }}
-      saveAction={saveSettingsAction}
-      uploadImageAction={uploadProfileImageAction}
-      disconnectAction={disconnectLinkedInAccountAction}
-      deleteLinkedInDataAction={deleteLinkedInDataAction}
-      deleteAccountAction={deleteOmentirAccountAction}
-      subscriptionStillRenews={
-        billingRenewsOnWhop(ownWorkspace.billing) || billingRenewsOnWhop(ownerWorkspace.billing)
-      }
-      teammate={teammate}
-      backfeedStopped={backfeedStopped}
-      accountBilling={ownWorkspace.billing}
-      planBilling={planBilling}
-      seatBilling={seatBilling}
-      oldPlanStillRenews={oldPlanStillRenews}
-      localMode={isLocalMode()}
-      notificationsEnabled={
-        !isLocalMode() || Boolean(process.env.POSTHOG_PROJECT_SECRET_API_KEY && process.env.EMAIL_FROM)
-      }
-    />
+    <>
+      <SettingsView
+        workspace={workspace}
+        linkedInAccounts={[]}
+        user={{ name: userName, email: userEmail, imageUrl }}
+        saveAction={saveSettingsAction}
+        uploadImageAction={uploadProfileImageAction}
+        disconnectAction={disconnectLinkedInAccountAction}
+        deleteLinkedInDataAction={deleteLinkedInDataAction}
+        deleteAccountAction={deleteOmentirAccountAction}
+        subscriptionStillRenews={
+          billingRenewsOnWhop(ownWorkspace.billing) || billingRenewsOnWhop(ownerWorkspace.billing)
+        }
+        teammate={teammate}
+        backfeedStopped={backfeedStopped}
+        accountBilling={ownWorkspace.billing}
+        planBilling={planBilling}
+        seatBilling={seatBilling}
+        oldPlanStillRenews={oldPlanStillRenews}
+        localMode={isLocalMode()}
+        notificationsEnabled={
+          !isLocalMode() || Boolean(process.env.POSTHOG_PROJECT_SECRET_API_KEY && process.env.EMAIL_FROM)
+        }
+      />
+      {children}
+    </>
   );
 }

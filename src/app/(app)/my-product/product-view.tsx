@@ -2,14 +2,16 @@
 
 import { unwrapAction, type ActionFailure } from "@/lib/action-result";
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { ProductProfile, Workspace } from "@/lib/server/types";
 import DeleteWorkspaceCard from "@/app/delete-workspace-card";
 import OutreachSwitch from "@/app/outreach-switch";
 import AiLoadingOverlay from "@/app/ai-loading-overlay";
 import MobileHeaderPortal from "@/app/mobile-header-portal";
+import { SectionTabs, openSection } from "@/app/ui/section-tabs";
 import { SelectField } from "@/app/ui/select";
 import { TextAreaField, TextField } from "@/app/ui/text-field";
+import { WORKSPACE_SECTIONS, sectionFromPath, workspacePath } from "@/lib/app-sections";
 import {
   INVALID_SCHEDULING_LINK_MESSAGE,
   hasUsableBookingLink,
@@ -21,8 +23,7 @@ import TeamPanel, { type TeamPanelActions, type TeamPanelData } from "@/app/(app
 
 type SaveProductResult = { ok: true } | { ok: false; error: string };
 
-const TABS = ["Company", "Product", "Sales", "Outreach", "Team", "Delete Workspace"] as const;
-type Tab = (typeof TABS)[number];
+type WorkspaceSection = (typeof WORKSPACE_SECTIONS)[keyof typeof WORKSPACE_SECTIONS];
 
 function SectionHeader({
   title,
@@ -241,7 +242,13 @@ export default function ProductView({
   const { showError, showSuccess } = useToast();
   const [pending, startTransition] = useTransition();
   const [analyzing, startAnalyzing] = useTransition();
-  const [tab, setTab] = useState<Tab>("Company");
+  const sections = (Object.entries(WORKSPACE_SECTIONS) as [string, WorkspaceSection][]).filter(
+    ([, label]) =>
+      (label !== "Team" || (team && teamActions)) &&
+      // Only the owner can delete a workspace.
+      (label !== "Delete Workspace" || team?.role !== "member"),
+  );
+  const tab = sectionFromPath(usePathname(), sections);
 
   const [companyName, setCompanyName] = useState(profile?.companyName ?? "");
   const [websiteUrl, setWebsiteUrl] = useState(profile?.websiteUrl ?? "");
@@ -307,7 +314,7 @@ export default function ProductView({
     });
     if (normalizeSchedulingLink(String(formData.get("schedulingLink") || "")) === null) {
       setSchedulingError(INVALID_SCHEDULING_LINK_MESSAGE);
-      setTab("Sales");
+      openSection(workspacePath(workspace.id, "sales"));
       return;
     }
     startTransition(async () => {
@@ -315,7 +322,7 @@ export default function ProductView({
         const result = unwrapAction(await saveAction(formData));
         if (result && typeof result === "object" && result.ok === false) {
           setSchedulingError(result.error);
-          setTab("Sales");
+          openSection(workspacePath(workspace.id, "sales"));
           return;
         }
         showSuccess("Saved.");
@@ -350,7 +357,8 @@ export default function ProductView({
   // show the tab that holds it.
   function handleInvalid(event: React.FormEvent<HTMLFormElement>) {
     const owner = (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab;
-    if (owner) setTab(owner as Tab);
+    const section = sections.find(([, label]) => label === owner)?.[0];
+    if (section) openSection(workspacePath(workspace.id, section));
   }
 
   return (
@@ -408,27 +416,7 @@ export default function ProductView({
 
       {/* Tabs */}
       <div className="app-x shrink-0">
-        <div className="flex items-center gap-6 overflow-x-auto border-b border-zinc-200 pt-4 md:pt-0">
-          {TABS.filter(
-            (label) =>
-              (label !== "Team" || (team && teamActions)) &&
-              // Only the owner can delete a workspace.
-              (label !== "Delete Workspace" || team?.role !== "member"),
-          ).map((label) => {
-            const active = tab === label;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setTab(label)}
-                aria-pressed={active}
-                className="app-tab rounded-none"
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        <SectionTabs basePath={`/workspace/${workspace.id}`} sections={sections} active={tab} />
       </div>
 
       {/* Scrollable content */}

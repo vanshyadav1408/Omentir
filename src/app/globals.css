@@ -6767,11 +6767,11 @@ html:has(.dashboard-shell) .m3-dialog-btn {
 }
 
 .dashboard-shell .app-tab:hover,
-.dashboard-shell .app-tab[aria-pressed="true"] {
+.dashboard-shell .app-tab:is([aria-pressed="true"], [aria-current="page"]) {
   color: var(--site-text);
 }
 
-.dashboard-shell .app-tab[aria-pressed="true"] {
+.dashboard-shell .app-tab:is([aria-pressed="true"], [aria-current="page"]) {
   box-shadow: inset 0 -2px var(--site-primary);
 }
 
@@ -7935,7 +7935,7 @@ html.dark #ph-conversations-widget-container textarea:focus-visible,
   box-shadow: 0 1px 3px rgb(15 23 42 / 0.06) !important;
 }
 
-:root:has([data-app-theme="light"]) :is(.app-tab, .app-seg button)[aria-pressed="true"] {
+:root:has([data-app-theme="light"]) :is(.app-tab, .app-seg button):is([aria-pressed="true"], [aria-current="page"]) {
   color: var(--app-nav-active-ink);
   font-weight: 600;
 }

@@ -19,6 +19,7 @@ import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import { useHydrated } from "@/app/use-hydrated";
 import { TextField } from "@/app/ui/text-field";
 import { clearSidebarResourceCache } from "@/app/use-sidebar-resource";
+import { workspacePath } from "@/lib/app-sections";
 import { workspaceDisplayName } from "@/lib/workspace-ownership";
 
 export type WorkspaceSwitcherItem = {
@@ -177,7 +178,7 @@ export default function WorkspaceSwitcher({
   function switchTo(workspaceId: string) {
     if (workspaceId === activeWorkspaceId) {
       goToWorkspace();
-      router.push("/workspace");
+      router.push(workspacePath(activeWorkspaceId));
       return;
     }
     startTransition(async () => {
@@ -317,7 +318,7 @@ export default function WorkspaceSwitcher({
                 return (
                   <Link
                     key={workspace.id}
-                    href="/workspace"
+                    href={workspacePath(workspace.id)}
                     role="option"
                     aria-selected="true"
                     onClick={goToWorkspace}
@@ -367,7 +368,7 @@ export default function WorkspaceSwitcher({
 
   const identity = (
     <Link
-      href="/workspace"
+      href={workspacePath(activeWorkspace.id)}
       title={collapsed ? activeName : undefined}
       aria-label={collapsed ? activeName : undefined}
       aria-current={active ? "page" : undefined}

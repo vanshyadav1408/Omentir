@@ -11,6 +11,7 @@ import { hasActiveSubscription } from "@/lib/server/subscription";
 import { getWorkspaceSetup } from "@/lib/server/workspace-setup";
 import OverviewSetup from "./overview-setup";
 import OverviewView from "./overview-view";
+import { workspacePath } from "@/lib/app-sections";
 import { createPageMetadata } from "@/app/seo";
 
 export const metadata = createPageMetadata({
@@ -69,7 +70,7 @@ export default async function HomePage({
   }
 
   if (!setup.productProfile) {
-    redirect(workspace.onboarding ? "/workspace" : "/onboarding");
+    redirect(workspace.onboarding ? workspacePath(workspace.id) : "/onboarding");
   }
 
   if (!workspace.onboarding) {

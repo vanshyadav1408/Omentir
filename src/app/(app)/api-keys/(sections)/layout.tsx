@@ -1,6 +1,6 @@
 import { auth } from "@/lib/server/auth";
 import { redirect } from "next/navigation";
-import ApiKeysView from "./api-keys-view";
+import ApiKeysView from "../api-keys-view";
 import { createAgentApiKeyAction, revokeAgentApiKeyAction } from "@/app/actions";
 import { resolveActiveWorkspaceAccess } from "@/lib/server/active-workspace";
 import CompleteSetupPrompt from "@/app/(app)/complete-setup-prompt";
@@ -15,7 +15,8 @@ export const metadata = createPageMetadata({
   noIndex: true,
 });
 
-export default async function ApiKeysPage() {
+// A layout, so moving between sections keeps the view mounted.
+export default async function ApiKeysLayout({ children }: { children: React.ReactNode }) {
   const { userId } = await auth();
   if (!userId) {
     await auth.protect();
@@ -39,11 +40,14 @@ export default async function ApiKeysPage() {
   // section renders locked behind an upgrade prompt so the feature is visible
   // instead of silently missing. createAgentApiKey still refuses on the server.
   return (
-    <ApiKeysView
-      agentApiKeys={[]}
-      locked={!planHasApiAccess(workspace.billing?.plan)}
-      createAgentApiKeyAction={createAgentApiKeyAction}
-      revokeAgentApiKeyAction={revokeAgentApiKeyAction}
-    />
+    <>
+      <ApiKeysView
+        agentApiKeys={[]}
+        locked={!planHasApiAccess(workspace.billing?.plan)}
+        createAgentApiKeyAction={createAgentApiKeyAction}
+        revokeAgentApiKeyAction={revokeAgentApiKeyAction}
+      />
+      {children}
+    </>
   );
 }

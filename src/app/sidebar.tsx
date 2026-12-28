@@ -220,7 +220,7 @@ export default function Sidebar({
       </WhatsNewButton>
       {!localMode && showApi ? (
         <Link
-          href="/api-keys"
+          href="/api-keys/connected-assistants"
           prefetch
           onClick={onClick}
           aria-current={apiActive ? "page" : undefined}
@@ -231,7 +231,7 @@ export default function Sidebar({
         </Link>
       ) : null}
       <Link
-        href="/settings"
+        href="/settings/profile"
         prefetch
         onClick={onClick}
         aria-current={settingsActive ? "page" : undefined}
@@ -393,7 +393,7 @@ export default function Sidebar({
           </WhatsNewButton>
           {!localMode && showApi ? (
             <Link
-              href="/api-keys"
+              href="/api-keys/connected-assistants"
               prefetch
               title={isCollapsed ? "Assistants" : undefined}
               aria-current={apiActive ? "page" : undefined}
@@ -404,7 +404,7 @@ export default function Sidebar({
             </Link>
           ) : null}
           <Link
-            href="/settings"
+            href="/settings/profile"
             prefetch
             title={isCollapsed ? "Settings" : undefined}
             aria-current={settingsActive ? "page" : undefined}

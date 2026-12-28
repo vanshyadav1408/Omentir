@@ -12,6 +12,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { TextAreaField, TextField } from "@/app/ui/text-field";
+import { ASSISTANT_SECTIONS, SETTINGS_SECTIONS, WORKSPACE_SECTIONS } from "@/lib/app-sections";
 
 export function Skeleton({ className = "" }: { className?: string }) {
   // Default radius only when the caller sets none: Tailwind emits rounded-md
@@ -351,21 +352,23 @@ function SectionHeaderSkeleton({
 // app's button density rules size them the same.
 function TabRowSkeleton({
   tabs,
+  active = tabs[0],
   className,
   count,
 }: {
   tabs: string[];
+  active?: string;
   className: string;
   count?: boolean;
 }) {
   return (
     <div className={className}>
-      {tabs.map((label, index) => (
+      {tabs.map((label) => (
         <button
           key={label}
           type="button"
           tabIndex={-1}
-          aria-pressed={index === 0}
+          aria-pressed={label === active}
           className="app-tab rounded-none flex items-center gap-1.5"
         >
           {label}
@@ -633,12 +636,14 @@ function FormPageSkeleton({
   headerLead,
   action,
   tabs,
+  activeTab,
   children,
 }: {
   title: string;
   headerLead?: ReactNode;
   action?: string;
   tabs?: string[];
+  activeTab?: string;
   children: ReactNode;
 }) {
   return (
@@ -659,6 +664,7 @@ function FormPageSkeleton({
         <div className="app-x shrink-0">
           <TabRowSkeleton
             tabs={tabs}
+            active={activeTab}
             className="flex items-center gap-6 overflow-hidden border-b border-zinc-200 pt-4 md:pt-0"
           />
         </div>
@@ -672,19 +678,19 @@ function FormPageSkeleton({
   );
 }
 
-// Settings opens on its Profile tab.
-export function SettingsPageSkeleton() {
+// Profile is drawn in full. The other sections differ too much to mirror each
+// one here, so they show the right tab over plain blocks.
+export function SettingsPageSkeleton({ active }: { active: string }) {
+  const frame = { title: "Settings", tabs: Object.values(SETTINGS_SECTIONS), activeTab: active };
+  if (active !== "Profile") {
+    return (
+      <FormPageSkeleton {...frame} action={active === "Appearance" ? undefined : "Save settings"}>
+        <SectionBlocksSkeleton />
+      </FormPageSkeleton>
+    );
+  }
   return (
-    <FormPageSkeleton title="Settings" action="Save settings" tabs={[
-        "Profile",
-        "Appearance",
-        "Automations",
-        "Connected Accounts",
-        "Notifications",
-        "Restrictions",
-        "Subscription",
-        "Data Controls",
-      ]}>
+    <FormPageSkeleton {...frame} action="Save settings">
       <SectionHeaderSkeleton title="Profile" />
       <div className="m3-card m3-card-outlined flex min-w-0 items-center gap-3 p-3">
         <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
@@ -707,14 +713,23 @@ export function SettingsPageSkeleton() {
   );
 }
 
-export function WorkspacePageSkeleton() {
+export function WorkspacePageSkeleton({ active }: { active: string }) {
+  const frame = {
+    title: "Workspace",
+    action: "Save changes",
+    headerLead: <Skeleton className="h-7 w-7 shrink-0 rounded-md" />,
+    tabs: Object.values(WORKSPACE_SECTIONS),
+    activeTab: active,
+  };
+  if (active !== "Company") {
+    return (
+      <FormPageSkeleton {...frame}>
+        <SectionBlocksSkeleton />
+      </FormPageSkeleton>
+    );
+  }
   return (
-    <FormPageSkeleton
-      title="Workspace"
-      action="Save changes"
-      headerLead={<Skeleton className="h-7 w-7 shrink-0 rounded-md" />}
-      tabs={["Company", "Product", "Sales", "Outreach", "Delete Workspace"]}
-    >
+    <FormPageSkeleton {...frame}>
       <SectionHeaderSkeleton
         title="Company Information"
         className="mb-8"
@@ -742,17 +757,33 @@ export function WorkspacePageSkeleton() {
   );
 }
 
-export function ApiKeysPageSkeleton() {
+export function ApiKeysPageSkeleton({ active }: { active: string }) {
   return (
-    <FormPageSkeleton
-      title="Assistants"
-      tabs={["Connected Assistants", "How to Connect", "API Keys", "Endpoints", "Documentation"]}
-    >
-      <SectionHeaderSkeleton title="Connected assistants" />
-      <div className="rounded-md border border-zinc-200 bg-white">
-        <ApiKeyRowsSkeleton />
-      </div>
+    <FormPageSkeleton title="Assistants" tabs={Object.values(ASSISTANT_SECTIONS)} activeTab={active}>
+      {active === "Connected Assistants" ? (
+        <>
+          <SectionHeaderSkeleton title="Connected assistants" />
+          <div className="rounded-md border border-zinc-200 bg-white">
+            <ApiKeyRowsSkeleton />
+          </div>
+        </>
+      ) : (
+        <SectionBlocksSkeleton />
+      )}
     </FormPageSkeleton>
+  );
+}
+
+function SectionBlocksSkeleton() {
+  return (
+    <>
+      <Skeleton className="mb-5 h-7 w-44" />
+      <div className="grid gap-3">
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
+        <Skeleton className="h-14 w-full" />
+      </div>
+    </>
   );
 }
 

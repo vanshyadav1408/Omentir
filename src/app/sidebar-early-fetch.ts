@@ -57,6 +57,8 @@ export function buildEarlyFetchScript(routes: Record<string, string[]> = EARLY_F
     // Trailing slashes: Next canonicalises these away, but a hand-typed URL
     // should still match rather than silently skipping the optimisation.
     `var p=location.pathname.replace(/\\/+$/,"")||"/";` +
+    // Every section of Settings and Assistants reads the same data.
+    `p=p.replace(/^\\/(settings|api-keys)\\/[^/]+$/,"/$1");` +
     `var r=(${JSON.stringify(routes)})[p];if(!r)return;` +
     `var s=window[${key}]=window[${key}]||{};` +
     `for(var i=0;i<r.length;i++){if(s[r[i]])continue;` +

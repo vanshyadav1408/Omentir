@@ -2,6 +2,7 @@
 
 import { unwrapAction, type ActionFailure } from "@/lib/action-result";
 import { userFacingError, useToast } from "@/app/toast";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { LinkedInAccount, Workspace } from "@/lib/server/types";
 import { ContentReveal, LinkedInAccountsSkeleton } from "@/app/app-skeletons";
@@ -9,7 +10,9 @@ import MobileHeaderPortal from "@/app/mobile-header-portal";
 import { useSidebarResource } from "@/app/use-sidebar-resource";
 import SignOutButton from "./sign-out-button";
 import { SelectField } from "@/app/ui/select";
+import { SectionTabs } from "@/app/ui/section-tabs";
 import { TextField } from "@/app/ui/text-field";
+import { SETTINGS_SECTIONS, sectionFromPath } from "@/lib/app-sections";
 import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
 import { formatZonedDate } from "@/lib/time-zone";
 import { APPSUMO_PRODUCTS_URL, appSumoTierName, appSumoTierOf } from "@/lib/appsumo-tiers";
@@ -66,17 +69,7 @@ type SettingsViewProps = {
   backfeedStopped?: boolean;
 };
 
-const TABS = [
-  "Profile",
-  "Appearance",
-  "Automations",
-  "Connected Accounts",
-  "Notifications",
-  "Restrictions",
-  "Subscription",
-  "Data Controls",
-] as const;
-type Tab = (typeof TABS)[number];
+type SettingsSection = (typeof SETTINGS_SECTIONS)[keyof typeof SETTINGS_SECTIONS];
 
 const selectLinkedInAccounts = (data: Record<string, unknown>) =>
   (data.accounts as LinkedInAccount[]) || [];
@@ -470,7 +463,14 @@ export default function SettingsView({
   teammate = false,
   backfeedStopped = false,
 }: SettingsViewProps) {
-  const [tab, setTab] = useState<Tab>("Profile");
+  const sections = (Object.entries(SETTINGS_SECTIONS) as [string, SettingsSection][]).filter(
+    ([, label]) =>
+      (workspace.id !== "local" || label !== "Subscription") &&
+      (!localMode || label !== "Notifications") &&
+      // Lead emails go to the owner's address: the owner's setting.
+      (!teammate || label !== "Notifications"),
+  );
+  const tab = sectionFromPath(usePathname(), sections);
   const [pending, startTransition] = useTransition();
   const { showError } = useToast();
   const [uploadingPhoto, startUpload] = useTransition();
@@ -647,28 +647,7 @@ export default function SettingsView({
 
       {/* Tabs */}
       <div className="app-x shrink-0">
-        <div className="flex items-center gap-6 overflow-x-auto border-b border-zinc-200 pt-4 md:pt-0">
-          {TABS.filter(
-            (label) =>
-              (workspace.id !== "local" || label !== "Subscription") &&
-              (!localMode || label !== "Notifications") &&
-              // Lead emails go to the owner's address: the owner's setting.
-              (!teammate || label !== "Notifications"),
-          ).map((label) => {
-            const active = tab === label;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setTab(label)}
-                aria-pressed={active}
-                className="app-tab rounded-none"
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+        <SectionTabs basePath="/settings" sections={sections} active={tab} />
       </div>
 
       {/* Scrollable content */}

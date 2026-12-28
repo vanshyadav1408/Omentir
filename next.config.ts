@@ -155,6 +155,8 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       { source: "/dashboard", destination: "/overview", permanent: true },
+      { source: "/settings", destination: "/settings/profile", permanent: false },
+      { source: "/api-keys", destination: "/api-keys/connected-assistants", permanent: false },
       { source: "/my-product", destination: "/workspace", permanent: true },
       { source: "/my-product/:path*", destination: "/workspace/:path*", permanent: true },
       { source: "/features/my-product", destination: "/features/workspace", permanent: true },

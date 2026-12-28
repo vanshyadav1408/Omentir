@@ -7,6 +7,7 @@ import { cookies, headers } from "next/headers";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { workspacePath } from "@/lib/app-sections";
 import { isAppTheme, type AppTheme } from "@/lib/app-theme";
 import { normalizeInviteWithdrawAfterDays } from "@/lib/linkedin-health";
 import { buildCampaignSteps, replyRulesFromForm } from "@/lib/server/campaign-sequence";
@@ -222,7 +223,7 @@ async function createWorkspaceActionImpl(formData: FormData) {
   });
   await setActiveWorkspaceCookie(workspace.id);
   revalidateWorkspacePages();
-  redirect("/workspace");
+  redirect(workspacePath(workspace.id));
 }
 
 export async function createWorkspaceAction(...args: Parameters<typeof createWorkspaceActionImpl>) {
@@ -236,13 +237,15 @@ async function deleteWorkspaceActionImpl(workspaceId: string) {
   if (!id) throw new Error("Workspace not found.");
   const current = await resolveActiveWorkspace(userId);
   await deleteWorkspaceAndTeam(userId, id);
+  let openId = current.id;
   if (current.id === id) {
     const remaining = await listWorkspacesForOwner(userId);
     const next = remaining.find((workspace) => workspace.id !== id) || remaining[0];
-    await setActiveWorkspaceCookie(next?.id || userId);
+    openId = next?.id || userId;
+    await setActiveWorkspaceCookie(openId);
   }
   revalidateWorkspacePages();
-  redirect("/workspace");
+  redirect(workspacePath(openId));
 }
 
 export async function deleteWorkspaceAction(...args: Parameters<typeof deleteWorkspaceActionImpl>) {
