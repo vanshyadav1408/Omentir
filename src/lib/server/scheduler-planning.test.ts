@@ -129,6 +129,20 @@ describe("free places in the queue", () => {
     expect(waiting().map((row) => row.id)).toEqual(people.map((person) => `c-${person}`));
   });
 
+  test("a wider send window reaches the messages that waited for office hours too", async () => {
+    startWorld(MONDAY - 3 * DAY);
+    workspace("w");
+    account("sender", "w");
+    agent("a", "w");
+    campaign("c", "w", { groupId: "group-a", sendWindow: "business" });
+    // Accepted on Friday evening, so the first message waits for Monday at nine.
+    lead("ada", "c", { status: "connected", currentStepIndex: 2, updatedAt: iso(-HOUR), nextActionAt: iso(3 * DAY) }, { outreachStatus: "connected" });
+
+    expect(await data.setSendWindowForGroup("w", "group-a", "always")).toBe(1);
+
+    expect(rowOf("c", "ada").nextActionAt < iso(HOUR)).toBe(true);
+  });
+
   test("campaigns that share an account keep their own hours, on each person's own clock", async () => {
     workspace("w", { settings: { dailyInviteLimit: 4 } });
     account("sender", "w");
@@ -622,6 +636,38 @@ describe("a resumed agent", () => {
 
     expect(marked()).toHaveLength(0);
     for (const time of times("ca", ["asks", "connected"])) expect(time < iso(MINUTE)).toBe(true);
+  });
+
+  test("sends the messages that came due during the pause first, however many others are queued", async () => {
+    workspace("w", { settings: { dailyMessageLimit: 20 } });
+    account("sender", "w");
+    for (const id of ["a", "b"]) {
+      agent(id, "w");
+      campaign(`c${id}`, "w", { groupId: `group-${id}` });
+    }
+    // Four days of follow-ups of the other agent, as many a day as the account may send.
+    const others = Array.from({ length: 80 }, (_, index) => `b${String(index).padStart(2, "0")}x`);
+    others.forEach((person, index) =>
+      lead(person, "cb", {
+        status: "message_sent", currentStepIndex: 4, updatedAt: iso(-DAY),
+        nextActionAt: iso(MIDNIGHT + (1 + Math.floor(index / 20)) * DAY + (index % 20) * 6 * MINUTE),
+      }, { sourceAgentId: "b", outreachStatus: "messaged" }));
+    const accepted = ["a0x", "a1x", "a2x"];
+    accepted.forEach((person, index) =>
+      lead(person, "ca", { status: "connected", currentStepIndex: 2, nextActionAt: iso((10 + index * 6) * MINUTE) }, { sourceAgentId: "a", outreachStatus: "connected" }));
+    seed("usageDays", `sender-sender-${today()}`, { messages: 18 });
+    const before = new Map(others.map((person) => [person, rowOf("cb", person).nextActionAt]));
+
+    await data.pauseAgent("w", "a");
+    await runFor(HOUR);
+    expect(marked()).toHaveLength(3);
+    await data.resumeAgent("w", "a");
+
+    // Two still fit today, the third is the first of tomorrow.
+    expect(daysOf("ca", accepted)).toEqual([today(), today(), today(1)]);
+    expect(Object.values(count([...times("ca", accepted), ...times("cb", others)].map(day)))).toEqual([2, 20, 20, 20, 20, 1]);
+    // The others make room, and none of them goes ahead of its wait step.
+    for (const person of others) expect(rowOf("cb", person).nextActionAt >= before.get(person)!).toBe(true);
   });
 
   test("does not wake the people of a campaign that is paused itself", async () => {

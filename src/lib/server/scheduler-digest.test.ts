@@ -192,6 +192,23 @@ describe("what the daily digest counts", () => {
     expect(digestStats().newLeads).toBe(3);
   });
 
+  // Tried every hour, their lines filled the 2,000 the summary reads, and it
+  // told an owner whose other account sent all day that it sent nothing.
+  test("leads of a disconnected sender do not crowd out what the other one sent", async () => {
+    workspaceWithDigest();
+    account("good", "w");
+    account("bad", "w", { status: "disconnected" });
+    campaign("c", "w", { linkedInAccountId: "good", senderAccountIds: ["good", "bad"] });
+    lead("ada", "c", { linkedInAccountId: "good", nextActionAt: iso(HOUR) });
+    for (let index = 0; index < 90; index += 1) {
+      lead(`b${index}x`, "c", { linkedInAccountId: "bad", nextActionAt: iso(-HOUR) });
+    }
+    await run(DAY);
+    expect(linkedin.invites).toHaveLength(1);
+    expect(logged().filter((line) => line.includes("missing-account")).length).toBeLessThanOrEqual(3);
+    expect(digestStats().invitesSent).toBe(1);
+  });
+
   test("the digest still goes out while the index behind the new lead count is being built", async () => {
     workspaceWithDigest();
     seed("leads", "ada", { id: "ada", workspaceId: "w", groupIds: ["g"], createdAt: iso(-HOUR), updatedAt: iso(-HOUR) });

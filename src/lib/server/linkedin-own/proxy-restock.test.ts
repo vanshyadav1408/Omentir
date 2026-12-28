@@ -5,7 +5,7 @@ mock.module("server-only", () => ({}));
 const DELETE = Symbol("delete");
 mock.module("firebase-admin/firestore", () => ({ FieldValue: { delete: () => DELETE } }));
 
-// Just enough Firestore: equality queries, merge writes, updates with field
+// Just enough Firestore: equality and "in" queries, merge writes, updates with field
 // deletes, and deletes.
 type Row = Record<string, unknown>;
 const rows = new Map<string, Row>();
@@ -30,7 +30,7 @@ class Query {
   where(field: string, _op: string, value: unknown) { return new Query(this.name, [...this.filters, [field, value]]); }
   limit() { return this; }
   async get() {
-    const docs = [...rows].filter(([path, row]) => path.startsWith(`${this.name}/`) && this.filters.every(([field, value]) => row[field] === value))
+    const docs = [...rows].filter(([path, row]) => path.startsWith(`${this.name}/`) && this.filters.every(([field, value]) => (Array.isArray(value) ? value.includes(row[field]) : row[field] === value)))
       .map(([path]) => ({ id: path.split("/").at(-1)!, ref: new Ref(path), data: () => structuredClone(rows.get(path)) }));
     return { docs, empty: !docs.length };
   }
@@ -157,6 +157,22 @@ test("restocking never goes over the monthly budget", async () => {
   await run({ ...ENV, LINKEDIN_PROXY_MONTHLY_BUDGET_USD: "6" });
   // $3 already spent; one more $3 IP fits, a second would make $9.
   expect(bought).toEqual(["US"]);
+});
+
+// Each late order was forgotten and bought again, hour after hour.
+test("IPs that were paid for and have not arrived count against the monthly budget", async () => {
+  for (const [id, age] of [["one", 90], ["two", 200]] as const) {
+    rows.set(`linkedinProxyPurchases/svc-${id}`, { serviceId: `svc-${id}`, country: "US", monthlyCents: 300, status: "pending", createdAt: minutesAgo(age) });
+  }
+  const env = { ...ENV, LINKEDIN_PROXY_MONTHLY_BUDGET_USD: "8" };
+  await run(env);
+  await run(env);
+  expect(bought).toEqual([]);
+  // One that arrives after all keeps its price, or the budget forgets it again.
+  live = [proxy("x", "203.0.113.5", "us", "svc-one")];
+  await run(env);
+  expect(rows.get("linkedinProxyPool/byteful-x")).toMatchObject({ monthlyCents: 300 });
+  expect(bought).toEqual([]);
 });
 
 test("restocking only spends credit already on the Byteful account", async () => {

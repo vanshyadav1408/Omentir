@@ -1277,3 +1277,51 @@ test("a dry run changes nothing, also when a read fails", async () => {
   expect(JSON.stringify([rows("campaignEnrollments"), rows("leads"), rows("usageDays"), rows("actionSpacing")])).toBe(before);
   expect([linkedin.calls, events, emails]).toEqual([[], [], []]);
 });
+
+// Someone with a second Omentir login, or a teammate who connects the same
+// LinkedIn to their own. LinkedIn sees one person sending twice their limit.
+test("one LinkedIn account under two logins keeps one daily limit and one gap between sends", async () => {
+  startWorld(Date.parse("2026-12-28T00:00:00Z"));
+  for (const login of ["one", "two"]) {
+    workspace(login, { settings: { dailyInviteLimit: 6, dailyMessageLimit: 6 } });
+    account(`row-${login}`, login, { accountId: ownAccountId("sender") });
+    campaign(`c-${login}`, login, { linkedInAccountId: `row-${login}`, steps: STEPS });
+    for (let index = 0; index < 8; index += 1) {
+      lead(`${login}p${index}x`, `c-${login}`, { nextActionAt: iso(index * 6 * MINUTE) });
+    }
+  }
+  await run(20 * HOUR);
+  const sentAt = linkedin.invites.map(({ at }) => at).sort((a, b) => a - b);
+  expect(sentAt).toHaveLength(6);
+  expect(Math.min(...sentAt.slice(1).map((at, index) => at - sentAt[index]))).toBeGreaterThanOrEqual(5 * MINUTE);
+
+  // The next day has a full allowance again, for both together.
+  await run(24 * HOUR);
+  expect(linkedin.invites).toHaveLength(12);
+});
+
+test("one LinkedIn account cannot spend its last invite twice when the two local dates differ", async () => {
+  const { consumeDailyQuota, hasDailyQuotaRemaining } = await import("./data");
+  startWorld(Date.parse("2026-12-28T02:00:00Z"));
+  for (const [id, timezone] of [["east", "UTC"], ["west", "America/New_York"]]) {
+    workspace(id, { timezone, settings: { dailyInviteLimit: 1 } });
+    account(`row-${id}`, id, { accountId: ownAccountId("one") });
+  }
+  expect(await consumeDailyQuota("east", "invites", 1, "UTC", "row-east")).toBe(true);
+  advance(10 * MINUTE);
+  expect(await hasDailyQuotaRemaining("west", "invites", 1, "America/New_York", "row-west")).toBe(false);
+});
+
+for (const moment of ["before", "after"] as const) {
+  test(`a timeout ${moment} delivery cannot spend the last message twice or lose its place`, async () => {
+    due("written message");
+    workspace("w", { settings: { dailyMessageLimit: 1 } });
+    answerIsLost("written message", moment);
+    await tick();
+    expect(counted("messages")).toBe(1);
+    acceptedLead("grace");
+    await run(HOUR);
+    expect(linkedin.messages).toHaveLength(1);
+    expect(counted("messages")).toBe(1);
+  });
+}

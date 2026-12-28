@@ -40,6 +40,8 @@ import {
   claimSystemTask,
   createConversationMessage,
   consumeDailyQuota,
+  countUnconfirmedSend,
+  clearUndeliveredSend,
   deferAgentRun,
   getInviteCooldown,
   getInviteCooldownRecord,
@@ -1216,6 +1218,9 @@ async function runEnrollment(
         },
       }));
     } catch (error) {
+      if (error instanceof UnconfirmedProviderSendError) {
+        await countUnconfirmedSend(enrollment, workspace.timezone, account.id);
+      }
       if (!(error instanceof LinkedInMessageSendBlocked)) throw error;
       await releaseClaim();
       return blocked;
@@ -1272,7 +1277,7 @@ async function runEnrollment(
       body: sent.note || "", noteMode: sent.note ? noteMode : "none",
       noteDropped: Boolean(sent.noteDropped),
     });
-    const counted = await consumeDailyQuota(
+    const counted = enrollment.pendingAction?.quotaId || await consumeDailyQuota(
       enrollment.workspaceId,
       "invites",
       workspace.settings.dailyInviteLimit,
@@ -1345,7 +1350,7 @@ async function runEnrollment(
       providerMessageId: sent.id,
       sentAt: sent.sentAt,
     });
-    await consumeDailyQuota(
+    if (!enrollment.pendingAction?.quotaId) await consumeDailyQuota(
       enrollment.workspaceId,
       "messages",
       workspace.settings.dailyMessageLimit,
@@ -1431,7 +1436,7 @@ async function runEnrollment(
     // An AI reply is a LinkedIn message like any other, so it counts against
     // the daily message budget. It previously did not, which meant the planner
     // reserved capacity for replies that reality never spent.
-    await consumeDailyQuota(
+    if (!enrollment.pendingAction?.quotaId) await consumeDailyQuota(
       enrollment.workspaceId,
       "messages",
       workspace.settings.dailyMessageLimit,
@@ -1519,15 +1524,7 @@ async function runEnrollment(
       return "message";
     }
     // Another tick may have sent it again by now, and its claim has to stay.
-    const sameClaim = (stored: CampaignEnrollment) => stored.pendingAction?.startedAt === lost.startedAt;
-    const cleared = await updateEnrollment(
-      enrollment.workspaceId, enrollment.id, { pendingAction: undefined, lastError: undefined },
-      (stored) => unchanged(stored) && sameClaim(stored),
-    );
-    if (cleared === false) {
-      await updateEnrollment(enrollment.workspaceId, enrollment.id, { pendingAction: undefined }, sameClaim);
-      return "action-claimed";
-    }
+    if (!(await clearUndeliveredSend(enrollment))) return "action-claimed";
     enrollment = { ...enrollment, pendingAction: undefined, lastError: undefined };
   }
 
@@ -2280,6 +2277,9 @@ async function runEnrollment(
         },
       });
     } catch (error) {
+      if (error instanceof UnconfirmedProviderSendError) {
+        await countUnconfirmedSend(enrollment, workspace.timezone, account.id);
+      }
       if (error instanceof LinkedInMessageSendBlocked) {
         await releaseClaim();
         return "send-cancelled";
@@ -2966,6 +2966,7 @@ async function runCampaigns(mode: AutomationSafetyMode) {
     (campaigns || []).map((campaign) => [campaign.id, campaign]),
   );
   const workspaceActiveCache = new Map<string, boolean>();
+  const senderlessCampaigns = new Set<string>();
   const sourceAgentBlock = newSourceAgentBlockLookup();
   const exclusionCheck = newExclusionCheck();
   // Per-LinkedIn-account send budget for this tick, so one connected account
@@ -3101,8 +3102,15 @@ async function runCampaigns(mode: AutomationSafetyMode) {
       }
       if (result !== "stopped") actions += 1;
       // A parked invite is not news: the breaker logs once when it arms, and a
-      // row per parked lead buried the Activity feed in thousands of repeats.
-      if (result !== "invite-cooldown") await safeLogAutomationRun({
+      // row per parked lead buried the Activity feed in thousands of repeats. The
+      // same goes for leads whose sender is disconnected, who are tried hourly:
+      // their lines also pushed the real sends out of the daily summary.
+      const isRepeat =
+        result === "invite-cooldown" ||
+        (result === "missing-account" &&
+          (enrollment.lastError === MISSING_ACCOUNT_ERROR || senderlessCampaigns.has(campaign.id)));
+      if (result === "missing-account") senderlessCampaigns.add(campaign.id);
+      if (!isRepeat) await safeLogAutomationRun({
         workspaceId: enrollment.workspaceId,
         kind: "campaign",
         status: "completed",
