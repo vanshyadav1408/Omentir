@@ -628,7 +628,7 @@ export default function ProductView({
                   title="Team"
                   description={
                     team.role === "owner"
-                      ? "Teammates share your LinkedIn accounts and inbox, not your billing."
+                      ? "Teammates can use LinkedIn accounts connected in this workspace."
                       : undefined
                   }
                   className="mb-5"

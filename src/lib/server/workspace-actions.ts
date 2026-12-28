@@ -186,13 +186,14 @@ export async function resolveSenderAccountIds(
   workspaceId: string,
   primaryId: string | undefined,
   picked: string[],
+  viewerId?: string,
 ) {
   const ids = [
     ...new Set([primaryId || "", ...picked].map((value) => value.trim()).filter(Boolean)),
   ];
   if (ids.length < 2) return [];
   for (const id of ids) {
-    if (!(await getLinkedInAccountForWorkspace(workspaceId, id))) {
+    if (!(await getLinkedInAccountForWorkspace(workspaceId, id, { viewerId }))) {
       throw new Error("One of the LinkedIn accounts picked to send from is not connected.");
     }
   }
@@ -206,7 +207,7 @@ const SEARCH_IMPORT_LIMIT = 100;
 // Runs a LinkedIn people search the user copied from their browser and returns
 // the people as CSV text for the outreach import step. Nothing is saved here:
 // the people are only imported when the agent launches, like an uploaded CSV.
-export async function findLinkedInSearchLeads(workspaceId: string, rawUrl: string) {
+export async function findLinkedInSearchLeads(workspaceId: string, rawUrl: string, viewerId?: string) {
   const url = rawUrl.trim();
   const parsed = parseLinkedInSearchUrl(url);
   if (parsed?.kind === "search" && !parsed.pageUrl) {
@@ -222,7 +223,7 @@ export async function findLinkedInSearchLeads(workspaceId: string, rawUrl: strin
       "Paste a LinkedIn people search link. It looks like linkedin.com/search/results/people/?keywords=...",
     );
   }
-  const account = await getLinkedInAccount(workspaceId);
+  const account = await getLinkedInAccount(workspaceId, viewerId);
   if (!account) throw new Error("Connect a LinkedIn account in Settings first. The search runs on it.");
   const outcome = { shown: 0, ended: false };
   const profiles = await searchLinkedInProfilesByUrl({
@@ -268,11 +269,11 @@ export async function listLeadMessages(workspaceId: string, leadId: string) {
 // A stored conversation older than the inbox page has no chat id on the client.
 // Find the lead's live chat on one of the workspace's accounts so Messages
 // shows LinkedIn's thread, not Omentir's partial copy of it.
-export async function findLeadChat(workspaceId: string, leadId: string) {
+export async function findLeadChat(workspaceId: string, leadId: string, viewerId?: string) {
   const lead = await findLeadForWorkspace({ workspaceId, leadId });
   const providerProfileId = lead?.providerProfileId?.trim();
   if (!providerProfileId) return null;
-  for (const account of await listLinkedInAccounts(workspaceId)) {
+  for (const account of await listLinkedInAccounts(workspaceId, viewerId)) {
     try {
       const chatId = await findLinkedInChatWithAttendee({
         accountId: account.accountId,

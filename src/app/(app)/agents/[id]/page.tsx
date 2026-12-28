@@ -108,8 +108,8 @@ export default async function AgentPage(props: {
 
   const path = `/agents/${agent.id}`;
   const panel = tab === "overview" || tab === "actions"
-    ? { tab, live: readStatus(workspace, agent) }
-    : { tab, details: readSender(workspace, agent) };
+    ? { tab, live: readStatus(workspace, agent, userId) }
+    : { tab, details: readSender(workspace, agent, userId) };
   return (
     <div className={styles.page}>
       <AgentStartedToast />
@@ -153,15 +153,15 @@ export default async function AgentPage(props: {
 
 type AgentProps = { agent: Agent; workspace: Workspace };
 
-async function readStatus(workspace: Workspace, agent: Agent) {
-  const accountsRead = listLinkedInAccounts(workspace);
+async function readStatus(workspace: Workspace, agent: Agent, userId: string) {
+  const accountsRead = listLinkedInAccounts(workspace, userId);
   const statuses = await loadAgentStatusFacts(workspace, agent, accountsRead);
   return { facts: statuses[agent.id], accounts: await accountsRead };
 }
 
 // The other tabs only need the sender and pause state, without reading the send queue.
-async function readSender(workspace: Workspace, agent: Agent) {
-  const [accounts, campaigns] = await Promise.all([listLinkedInAccounts(workspace), listCampaigns(workspace.id)]);
+async function readSender(workspace: Workspace, agent: Agent, userId: string) {
+  const [accounts, campaigns] = await Promise.all([listLinkedInAccounts(workspace, userId), listCampaigns(workspace.id)]);
   const campaign = contactingCampaign(agent, campaigns, []);
   const senderId = campaign ? campaign.linkedInAccountId : agent.linkedInAccountId;
   const account = await sendingAccount(workspace.id, accounts, senderId);

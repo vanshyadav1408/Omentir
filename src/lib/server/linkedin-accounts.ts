@@ -31,9 +31,9 @@ function errorMessage(error: unknown) {
 
 export async function listVerifiedLinkedInAccounts(
   workspaceId: string,
-  options: { refreshProfiles?: boolean } = {},
+  options: { refreshProfiles?: boolean; viewerId?: string } = {},
 ): Promise<VerifiedLinkedInAccounts> {
-  const accounts = await listLinkedInAccounts(workspaceId);
+  const accounts = await listLinkedInAccounts(workspaceId, options.viewerId);
   if (!accounts.length) {
     return { accounts: [], staleAccounts: [] };
   }
@@ -137,8 +137,8 @@ export async function deleteOwnerLinkedInData(workspaceId: string) {
   return rows.length;
 }
 
-export async function getVerifiedLinkedInAccount(workspaceId: string) {
-  const result = await listVerifiedLinkedInAccounts(workspaceId);
+export async function getVerifiedLinkedInAccount(workspaceId: string, viewerId?: string) {
+  const result = await listVerifiedLinkedInAccounts(workspaceId, { viewerId });
   return result.accounts[0] || null;
 }
 

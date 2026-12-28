@@ -29,6 +29,7 @@ import {
   listLeadEnrollments,
   getCampaign,
   getCampaignEnrollment,
+  getLinkedInAccountForWorkspace,
   updateEnrollment,
   type OutreachConversationFacts,
 } from "./data";
@@ -354,6 +355,7 @@ export async function saveScheduledMessageEdit(
   enrollmentId: string,
   stepId: string,
   body: string,
+  viewerId?: string,
 ) {
   const enrollment = await getCampaignEnrollment(workspaceId, enrollmentId);
   if (
@@ -373,6 +375,11 @@ export async function saveScheduledMessageEdit(
     enrollment.pendingAction?.stepIndex === stepIndex
   ) {
     throw new Error("This message has already been sent.");
+  }
+  if (viewerId && !(await getLinkedInAccountForWorkspace(
+    workspaceId, enrollmentSenderId(campaign, enrollment), { viewerId, fallbackToDefault: true },
+  ))) {
+    throw new Error("This sender is unavailable in this workspace.");
   }
   const messageEdits = { ...enrollment.messageEdits };
   if (body) messageEdits[stepId] = body;

@@ -44,6 +44,7 @@ mock.module("./data", () => ({
   },
   getCampaign: async () => null,
   getCampaignEnrollment: async () => null,
+  getLinkedInAccountForWorkspace: async () => null,
   updateEnrollment: async () => undefined,
 }));
 

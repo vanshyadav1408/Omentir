@@ -19,7 +19,7 @@ function leadAvatarLockId(leadId: string) {
   return `lead-avatar-${leadId}`;
 }
 
-async function refreshLeadAvatar(lead: Lead) {
+async function refreshLeadAvatar(lead: Lead, viewerId: string) {
   if ((failedAt.get(lead.id) || 0) + FAIL_TTL_MS > Date.now()) return false;
 
   const identifiers = leadAvatarRefreshIdentifiers(lead);
@@ -28,7 +28,7 @@ async function refreshLeadAvatar(lead: Lead) {
     return false;
   }
 
-  const account = await getLinkedInAccount(lead.workspaceId);
+  const account = await getLinkedInAccount(lead.workspaceId, viewerId);
   if (!account?.accountId || account.status !== "connected") {
     console.error(`[lead-avatar] no connected LinkedIn account for ${lead.id}`);
     return false;
@@ -89,11 +89,11 @@ export function leadAvatarUrlIsLive(rawUrl: string | undefined, nowMs = Date.now
   return !isExpiredLinkedInMediaUrl(url, nowMs);
 }
 
-export function refreshLeadAvatarIfNeeded(lead: Lead) {
+export function refreshLeadAvatarIfNeeded(lead: Lead, viewerId: string) {
   const existing = inflight.get(lead.id);
   if (existing) return existing;
 
-  const work = refreshLeadAvatar(lead).finally(() => {
+  const work = refreshLeadAvatar(lead, viewerId).finally(() => {
     inflight.delete(lead.id);
   });
   inflight.set(lead.id, work);

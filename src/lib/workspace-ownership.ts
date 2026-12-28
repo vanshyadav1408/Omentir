@@ -7,7 +7,8 @@ export const ACTIVE_WORKSPACE_COOKIE = "omentir_workspace_id";
  * without what the owner pays, with which address, or told us at sign-up.
  */
 export function workspaceForTeammate(workspace: Workspace): Workspace {
-  const { billing, onboarding: _onboarding, ...rest } = workspace;
+  const { billing, ...rest } = workspace;
+  delete rest.onboarding;
   if (!billing) return rest;
   const { provider, plan, status, extraLinkedInSeats, appsumoTier, updatedAt } = billing;
   return { ...rest, billing: { provider, plan, status, extraLinkedInSeats, appsumoTier, updatedAt } };

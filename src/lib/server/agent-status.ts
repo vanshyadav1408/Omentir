@@ -79,10 +79,10 @@ async function countAwaitingAcceptance(workspaceId: string, campaignId: string) 
 // row is the same person or the campaign waits for its own seat.
 export async function sendingAccount(workspaceId: string, connected: LinkedInAccount[], linkedInAccountId?: string) {
   if (!linkedInAccountId) return connected[0] ?? null;
-  return (
-    connected.find((account) => account.id === linkedInAccountId) ??
-    (await getLinkedInAccountForWorkspace(workspaceId, linkedInAccountId, { fallbackToDefault: true }))
-  );
+  const match = connected.find((account) => account.id === linkedInAccountId);
+  if (match) return match;
+  const fallback = await getLinkedInAccountForWorkspace(workspaceId, linkedInAccountId, { fallbackToDefault: true });
+  return connected.find((account) => account.accountId === fallback?.accountId) ?? null;
 }
 
 async function campaignFacts(

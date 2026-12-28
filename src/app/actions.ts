@@ -55,7 +55,7 @@ import {
   takeBackAgent,
 } from "@/lib/server/data";
 import { MAX_WRITING_INSTRUCTIONS_CHARS, parseAgentMessageTone } from "@/lib/agent-setup-defaults";
-import { accountAfterAgentEdit } from "@/lib/sender-rotation";
+import { accountAfterAgentEdit, campaignSenderIds } from "@/lib/sender-rotation";
 import { parseLinkedInLeadCsv } from "@/lib/linkedin-csv";
 import { assertNewPeople, importLeads } from "@/lib/server/lead-import";
 import {
@@ -138,6 +138,7 @@ import {
 import { withActionErrors } from "@/lib/server/action-errors";
 import { buildLeadsCsv } from "@/lib/leads-csv";
 import { resolveTimeZone } from "@/lib/time-zone";
+import { workspaceBelongsToOwner } from "@/lib/workspace-ownership";
 import { invalidateWorkspaceLists } from "@/lib/server/workspace-list-cache";
 
 async function requireWorkspace() {
@@ -425,12 +426,12 @@ async function assertCampaignCanRun(
   workspaceId: string,
   groupId: string,
   steps: CampaignStep[],
-  options: { requireLeads?: boolean; linkedInAccountId?: string } = {},
+  options: { requireLeads?: boolean; linkedInAccountId: string; viewerId: string },
 ) {
   const requireLeads = options.requireLeads ?? true;
   const [account, leads, profile] = await Promise.all([
     getLinkedInAccountForWorkspace(workspaceId, options.linkedInAccountId, {
-      fallbackToDefault: true,
+      viewerId: options.viewerId,
     }),
     groupId ? listLeads(workspaceId, groupId) : Promise.resolve([]),
     getProductProfile(workspaceId),
@@ -450,17 +451,19 @@ async function senderAccountIdsFromForm(
   workspaceId: string,
   formData: FormData,
   primaryId: string | undefined,
+  viewerId: string,
 ) {
   return resolveSenderAccountIds(
     workspaceId,
     primaryId,
     formData.getAll("senderAccountIds").map((value) => String(value)),
+    viewerId,
   );
 }
 
-async function requireSelectedLinkedInAccount(workspaceId: string, formData: FormData) {
+async function requireSelectedLinkedInAccount(workspaceId: string, formData: FormData, viewerId: string) {
   const linkedInAccountId = String(formData.get("linkedInAccountId") || "").trim();
-  const account = await getLinkedInAccountForWorkspace(workspaceId, linkedInAccountId);
+  const account = await getLinkedInAccountForWorkspace(workspaceId, linkedInAccountId, { viewerId });
   if (!account) throw new Error("Choose a connected LinkedIn account.");
   return account;
 }
@@ -1013,12 +1016,12 @@ export async function saveWorkspaceTimeZoneAction(...args: Parameters<typeof sav
 }
 
 async function runScheduledActionNowActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
   const enrollmentId = String(formData.get("enrollmentId") || "").trim();
   if (!enrollmentId) throw new Error("Scheduled action id is required.");
 
-  const result = await executeScheduledActionNow(workspace.id, enrollmentId);
+  const result = await executeScheduledActionNow(workspace.id, enrollmentId, userId);
   invalidateWorkspaceLists(workspace.id);
   revalidatePath("/actions");
   revalidatePath("/agents");
@@ -1031,7 +1034,7 @@ export async function runScheduledActionNowAction(...args: Parameters<typeof run
 }
 
 async function saveScheduledMessageActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
   const enrollmentId = String(formData.get("enrollmentId") || "").trim();
   const stepId = String(formData.get("stepId") || "").trim();
@@ -1039,7 +1042,7 @@ async function saveScheduledMessageActionImpl(formData: FormData) {
   const body = String(formData.get("body") || "").trim();
   if (!enrollmentId || !stepId) throw new Error("Scheduled message id is required.");
   if (body.length > 1900) throw new Error("Message is too long.");
-  await saveScheduledMessageEdit(workspace.id, enrollmentId, stepId, body);
+  await saveScheduledMessageEdit(workspace.id, enrollmentId, stepId, body, userId);
   revalidatePath("/actions");
   revalidatePath("/agents");
   revalidatePath("/leads");
@@ -1145,18 +1148,19 @@ export async function revokeAgentApiKeyAction(...args: Parameters<typeof revokeA
 }
 
 async function disconnectLinkedInAccountActionImpl(formData?: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   const linkedInAccountId = String(formData?.get("linkedInAccountId") || "").trim();
   const account = await getLinkedInAccountForWorkspace(
     workspace.id,
     linkedInAccountId || undefined,
+    { viewerId: userId },
   );
   if (!account) return;
 
   // Delete the stored session first so a local "disconnected" record never
   // hides a still-live LinkedIn connection.
   await forgetLinkedInSession(account);
-  await disconnectLinkedInAccount(workspace.id, account.id);
+  await disconnectLinkedInAccount(workspace.id, account.id, userId);
   revalidatePath("/settings");
   revalidatePath("/connect");
   revalidatePath("/overview");
@@ -1332,6 +1336,7 @@ function signalSourcesFromForm(formData: FormData): AgentSignalSources {
 async function createAgentFromForm(
   workspace: Awaited<ReturnType<typeof requireWorkspace>>,
   formData: FormData,
+  userId: string,
 ) {
   const groupName = String(formData.get("groupName") || "").trim();
   const { mode, competitorUrls, founderUrls } = resolveAgentModeFromForm(formData);
@@ -1340,7 +1345,7 @@ async function createAgentFromForm(
   if (mode === "steal_customers" && !competitorUrls.length && !founderUrls.length) {
     throw new Error("Add at least one competitor LinkedIn URL for Steal Customers.");
   }
-  const account = await requireSelectedLinkedInAccount(workspace.id, formData);
+  const account = await requireSelectedLinkedInAccount(workspace.id, formData, userId);
 
   // Steal customers has no ICP step: My Product defines who is likely to buy.
   if (mode === "steal_customers") {
@@ -1383,9 +1388,9 @@ async function createAgentFromForm(
 }
 
 async function createAgentForSetupActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
-  const agent = await createAgentFromForm(workspace, formData);
+  const agent = await createAgentFromForm(workspace, formData, userId);
 
   revalidateWorkspaceDataPages();
   return { agentId: agent.id, groupId: agent.targetGroupId };
@@ -1421,18 +1426,33 @@ export async function importLinkedInCsvLeadsAction(...args: Parameters<typeof im
 }
 
 async function findLinkedInSearchLeadsActionImpl(rawUrl: string) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
-  return findLinkedInSearchLeads(workspace.id, String(rawUrl || ""));
+  return findLinkedInSearchLeads(workspace.id, String(rawUrl || ""), userId);
 }
 
 export async function findLinkedInSearchLeadsAction(...args: Parameters<typeof findLinkedInSearchLeadsActionImpl>) {
   return withActionErrors(() => findLinkedInSearchLeadsActionImpl(...args));
 }
 
+// A teammate cannot turn on or rewrite an existing sequence that sends from
+// another client's account, even if the form supplies a local replacement.
+async function checkAgentSenders(workspace: WorkspaceAccess["workspace"], userId: string, agentId: string) {
+  if (workspaceBelongsToOwner(workspace, userId)) return;
+  const agent = await getAgent(workspace.id, agentId);
+  if (!agent) throw new Error("Agent not found.");
+  const campaigns = (await listCampaigns(workspace.id)).filter((item) => item.groupId === agent.targetGroupId);
+  const senders = [agent.linkedInAccountId, ...campaigns.flatMap(campaignSenderIds)];
+  const local = await listLinkedInAccounts(workspace, userId);
+  if (!local.length || senders.some((id) => id && !local.some((account) => account.id === id))) {
+    throw new Error("Ask the owner to update this agent’s LinkedIn accounts.");
+  }
+}
+
 async function updateAgentFromForm(
   workspace: Awaited<ReturnType<typeof requireWorkspace>>,
   formData: FormData,
+  userId: string,
 ) {
   const agentId = String(formData.get("agentId") || "").trim();
   const groupName = String(formData.get("groupName") || "").trim();
@@ -1443,7 +1463,8 @@ async function updateAgentFromForm(
   if (mode === "steal_customers" && !competitorUrls.length && !founderUrls.length) {
     throw new Error("Add at least one competitor LinkedIn URL for Steal Customers.");
   }
-  const account = await requireSelectedLinkedInAccount(workspace.id, formData);
+  await checkAgentSenders(workspace, userId, agentId);
+  const account = await requireSelectedLinkedInAccount(workspace.id, formData, userId);
 
   if (mode === "steal_customers") {
     const productProfile = await getProductProfile(workspace.id);
@@ -1485,9 +1506,9 @@ async function updateAgentFromForm(
 }
 
 async function updateAgentForSetupActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
-  const agent = await updateAgentFromForm(workspace, formData);
+  const agent = await updateAgentFromForm(workspace, formData, userId);
 
   revalidateWorkspaceDataPages();
   revalidatePath("/leads");
@@ -1510,10 +1531,10 @@ function writingInstructionsFromForm(formData: FormData) {
 }
 
 async function updateAgentActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
   const agentsBefore = await listAgents(workspace.id);
-  const agent = await updateAgentFromForm(workspace, formData);
+  const agent = await updateAgentFromForm(workspace, formData, userId);
   const replyHandling = parseReplyHandling(formData);
   const bookingLink = await bookingLinkFromForm(formData, replyHandling, workspace.id);
   const messageTone = parseAgentMessageTone(String(formData.get("messageTone") || ""));
@@ -1558,6 +1579,7 @@ async function updateAgentActionImpl(formData: FormData) {
           workspace.id,
           formData,
           accountAfterAgentEdit(campaign, agent, agentsBefore),
+          userId,
         ),
       );
     }
@@ -1614,10 +1636,11 @@ export async function suggestCompetitorPagesAction() {
 }
 
 async function createAgentAndDiscoverLeadsActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
   const groupName = String(formData.get("groupName") || "").trim();
   const preparedAgentId = String(formData.get("preparedAgentId") || "").trim();
+  if (preparedAgentId) await checkAgentSenders(workspace, userId, preparedAgentId);
   const mode = parseAgentMode(String(formData.get("mode") || ""));
 
   if (!groupName) throw new Error("Group name is required.");
@@ -1626,7 +1649,7 @@ async function createAgentAndDiscoverLeadsActionImpl(formData: FormData) {
     throw new Error("Steal Customers agents always include AI outreach.");
   }
 
-  const account = await requireSelectedLinkedInAccount(workspace.id, formData);
+  const account = await requireSelectedLinkedInAccount(workspace.id, formData, userId);
 
   const agentInput = {
     name: String(formData.get("name") || groupName).trim(),
@@ -1686,12 +1709,13 @@ export async function pauseAgentAction(...args: Parameters<typeof pauseAgentActi
 }
 
 async function resumeAgentActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
   const agentId = String(formData.get("agentId") || "").trim();
 
   if (!agentId) throw new Error("Agent id is required.");
 
+  await checkAgentSenders(workspace, userId, agentId);
   await resumeAgent(workspace.id, agentId);
   revalidateWorkspaceDataPages();
 }
@@ -1701,12 +1725,13 @@ export async function resumeAgentAction(...args: Parameters<typeof resumeAgentAc
 }
 
 async function setAgentLeadsOnlyActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   const agentId = String(formData.get("agentId") || "").trim();
   const leadsOnly = formData.get("leadsOnly") === "true";
 
   if (!agentId) throw new Error("Agent id is required.");
 
+  if (!leadsOnly) await checkAgentSenders(workspace, userId, agentId);
   await setAgentLeadsOnly(workspace.id, agentId, leadsOnly);
   revalidateWorkspaceDataPages();
 }
@@ -1780,7 +1805,7 @@ async function bookingLinkFromForm(
 }
 
 async function createCampaignActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
   const steps = buildCampaignSteps(formData, workspace.settings.firstMessageDelayMinutes);
 
@@ -1794,12 +1819,13 @@ async function createCampaignActionImpl(formData: FormData) {
       ? (await createOrGetGroup(workspace.id, newGroupName, "Created during campaign setup")).id
       : rawGroupId;
   const status = formData.get("status") === "draft" ? "draft" : "active";
-  const account = await requireSelectedLinkedInAccount(workspace.id, formData);
+  const account = await requireSelectedLinkedInAccount(workspace.id, formData, userId);
   const replyHandling = parseReplyHandling(formData);
   const bookingLink = await bookingLinkFromForm(formData, replyHandling, workspace.id);
 
   if (status === "active") {
     await assertCampaignCanRun(workspace.id, groupId, steps, {
+      viewerId: userId,
       requireLeads: formData.get("allowEmptyLeadGroup") !== "on",
       linkedInAccountId: account.id,
     });
@@ -1815,7 +1841,7 @@ async function createCampaignActionImpl(formData: FormData) {
   const skipExistingConnections = formData.has("skipExistingConnections")
     ? formData.get("skipExistingConnections") === "on"
     : undefined;
-  const senderAccountIds = await senderAccountIdsFromForm(workspace.id, formData, account.id);
+  const senderAccountIds = await senderAccountIdsFromForm(workspace.id, formData, account.id, userId);
   const campaign = await createCampaign(workspace.id, {
     name: String(formData.get("name") || "LinkedIn campaign").trim(),
     groupId,
@@ -1942,7 +1968,7 @@ export async function launchExistingAgentFromSetupAction(...args: Parameters<typ
 // Threads that are not in the live LinkedIn inbox list have no chat id, so the
 // reply goes to the lead directly (LinkedIn reuses the existing 1:1 chat).
 async function sendLeadReplyActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
   const leadId = String(formData.get("leadId") || "").trim();
   const body = String(formData.get("body") || "").trim();
@@ -1950,7 +1976,7 @@ async function sendLeadReplyActionImpl(formData: FormData) {
   if (!body) throw new Error("Message cannot be empty.");
   if (body.length > 4000) throw new Error("Message is too long.");
   const { sendReplyToLead } = await import("@/lib/server/agent-api-operations");
-  await sendReplyToLead(workspace, leadId, body, { manual: true });
+  await sendReplyToLead(workspace, leadId, body, { manual: true, viewerId: userId });
   revalidatePath("/actions");
   revalidatePath("/agents");
   revalidatePath("/leads");
@@ -1963,18 +1989,17 @@ export async function sendLeadReplyAction(...args: Parameters<typeof sendLeadRep
 }
 
 async function sendLinkedInChatMessageActionImpl(formData: FormData) {
-  const workspace = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspaceAccess();
   requireActiveSubscription(workspace);
   const chatId = String(formData.get("chatId") || "").trim();
   const body = String(formData.get("body") || "").trim();
   // Reply from the account that owns the chat - with multiple connected
   // accounts, defaulting to the first would send from the wrong identity. The
-  // inbox also lists accounts shared from the owner's other workspaces, so any
-  // account this workspace can use is accepted; an unknown one is an error.
+  // owner can also use accounts from their other workspaces.
   const requestedAccountId = String(formData.get("accountId") || "").trim();
   let linkedInAccount;
   if (requestedAccountId) {
-    const requestedAccount = (await listLinkedInAccounts(workspace.id)).find(
+    const requestedAccount = (await listLinkedInAccounts(workspace, userId)).find(
       (account) => account.accountId === requestedAccountId,
     );
     if (!requestedAccount) {
@@ -1982,7 +2007,7 @@ async function sendLinkedInChatMessageActionImpl(formData: FormData) {
     }
     linkedInAccount = requestedAccount;
   } else {
-    linkedInAccount = await getLinkedInAccount(workspace.id);
+    linkedInAccount = await getLinkedInAccount(workspace.id, userId);
   }
 
   const attachments = formData

@@ -98,6 +98,12 @@ export function cachedLeadPreviews(workspaceId: string): Promise<LeadPreview[]> 
   return cached(`leads:${workspaceId}`, () => listLeadPreviews(workspaceId));
 }
 
+// Searching the next page needs the same summaries. Keep them separate so
+// the regular list and inbox never receive the extra text.
+export function cachedSearchableLeads(workspaceId: string) {
+  return cached(`lead-search:${workspaceId}`, () => listLeadPreviews(workspaceId, undefined, undefined, true));
+}
+
 // Messages polls every five seconds. Keep its five-minute lead refresh, with
 // a short window to refresh in the background. Other pages still refresh the
 // same entry sooner, and user changes invalidate it immediately.
@@ -117,5 +123,6 @@ export function cachedEnrollmentPreviews(
 
 export function invalidateWorkspaceLists(workspaceId: string) {
   entries.delete(`leads:${workspaceId}`);
+  entries.delete(`lead-search:${workspaceId}`);
   entries.delete(`enrollments:${workspaceId}`);
 }

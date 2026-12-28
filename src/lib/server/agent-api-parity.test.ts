@@ -82,10 +82,11 @@ mock.module("./data", () => ({
     record("allLeads")("");
     return leads;
   },
-  listLeadPreviews: async () => {
-    record("leadPreviews")("");
+  listLeadPreviews: async (_ws: string, _group?: string, _limit?: number, includeSummary?: boolean) => {
+    record(includeSummary ? "searchPreviews" : "leadPreviews")("");
+    if (includeSummary) return leads;
     // The preview leaves out what makes a lead large.
-    return leads.map(({ summary: _summary, ...preview }) => preview);
+    return leads.map((lead) => ({ ...lead, summary: undefined }));
   },
   getLeadsByIds: async (_ws: string, ids: string[]) => ids.map((id) => leads.find((lead) => lead.id === id)),
   getDailyQuotaUsage: async () => ({}),
@@ -381,7 +382,11 @@ test("an assistant pages through leads without reading all of them whole", async
 
   // A search still looks in the summaries.
   expect(names(await list({ query: "hotels" }))).toEqual(["b"]);
+  expect(names(await list({ query: "founder", groupId: "g", offset: 1 }))).toEqual(["c", "a"]);
+  expect(calls).toEqual([["leadPreviews", ""], ["searchPreviews", ""]]);
   leads = [];
+  invalidateWorkspaceLists("ws");
+  expect(names(await list({ query: "hotels" }))).toEqual([]);
   invalidateWorkspaceLists("ws");
 });
 

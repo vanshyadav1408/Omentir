@@ -23,7 +23,7 @@ export async function GET(request: Request) {
 
   if (leadId) {
     try {
-      const chat = await findLeadChat(workspace.id, leadId);
+      const chat = await findLeadChat(workspace.id, leadId, userId);
       if (!chat) return NextResponse.json({ chatId: null, messages: [] });
       const page = await listLinkedInChatMessagesPage({ chatId: chat.chatId, limit: 30, cursor });
       return NextResponse.json({ ...chat, ...page });
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
   const chatId = url.searchParams.get("chatId")?.trim() || "";
   const accountId = url.searchParams.get("accountId")?.trim() || "";
   const account = accountId
-    ? (await listLinkedInAccounts(workspace.id)).find((item) => item.accountId === accountId)
+    ? (await listLinkedInAccounts(workspace, userId)).find((item) => item.accountId === accountId)
     : null;
 
   if (!chatId || !account) {

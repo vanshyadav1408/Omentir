@@ -37,7 +37,6 @@ import {
   listConversations,
   listGroups,
   getLeadsByIds,
-  listLeads,
   pauseAgent,
   resumeAgent,
   setAgentLeadsOnly,
@@ -87,7 +86,7 @@ import {
 import { findLinkedInChatWithAttendee, sendLinkedInMessage } from "./linkedin";
 import { isValidTimeZone, resolveTimeZone } from "@/lib/time-zone";
 import type { AgentApiContext } from "./agent-api";
-import { cachedEnrollmentPreviews, cachedLeadPreviews } from "./workspace-list-cache";
+import { cachedEnrollmentPreviews, cachedLeadPreviews, cachedSearchableLeads } from "./workspace-list-cache";
 import type {
   Agent, Campaign, CampaignEnrollmentPreview, CampaignReplyHandling, CampaignStep, LeadPreview, SendWindow,
 } from "./types";
@@ -1540,20 +1539,16 @@ export async function listLeadResources(context: AgentApiContext, payload: unkno
   const { groupId, query, minFitScore, outreachStatus, signal, sortBy, limit, offset } = parsed.data;
   const normalizedQuery = query?.toLocaleLowerCase();
   // No 500 cap: the Leads page loads every row, and agents need the same set.
-  // Only a search needs the leads whole, for their summaries. The rest picks its
-  // page from the list the app keeps ready: reading thousands of leads for each
-  // page of 50 took minutes.
-  let leads: LeadPreview[];
-  if (normalizedQuery) {
-    leads = (await listLeads(context.workspace.id, groupId)).filter((lead) =>
-      [lead.name, lead.title, lead.company, lead.location, lead.summary]
-        .some((value) => value.toLocaleLowerCase().includes(normalizedQuery)),
-    );
-  } else {
-    leads = (await cachedLeadPreviews(context.workspace.id)).filter(
-      (lead) => !groupId || lead.groupIds?.includes(groupId),
-    );
-  }
+  // Always filter into a new array before sorting a cached list.
+  const rows: (LeadPreview & { summary?: string })[] = normalizedQuery
+    ? await cachedSearchableLeads(context.workspace.id)
+    : await cachedLeadPreviews(context.workspace.id);
+  let leads = rows.filter((lead) => {
+    if (groupId && !lead.groupIds?.includes(groupId)) return false;
+    if (!normalizedQuery) return true;
+    return [lead.name, lead.title, lead.company, lead.location, lead.summary]
+      .some((value) => value?.toLocaleLowerCase().includes(normalizedQuery));
+  });
   if (minFitScore !== undefined) leads = leads.filter((lead) => lead.fitScore >= minFitScore);
   if (outreachStatus) leads = leads.filter((lead) => lead.outreachStatus === outreachStatus);
   if (signal) leads = leads.filter((lead) => leadHasSignal(lead.signalType, signal));
@@ -1802,7 +1797,7 @@ export async function sendReplyToLead(
   // Set by the /messages composer. A person typing a reply is not held to the
   // automation's spacing gate or daily cap; the send is still counted so
   // automation backs off. Agent API callers keep both limits.
-  options: { manual?: boolean } = {},
+  options: { manual?: boolean; viewerId?: string } = {},
 ) {
   const lead = await findLeadForWorkspace({ workspaceId: workspace.id, leadId });
   if (!lead) throw new AgentApiOperationError("Lead not found.", 404);
@@ -1826,7 +1821,7 @@ export async function sendReplyToLead(
   const account = await getLinkedInAccountForWorkspace(
     workspace.id,
     campaign ? enrollmentSenderId(campaign, enrollment ?? {}) : undefined,
-    { fallbackToDefault: true },
+    { fallbackToDefault: true, viewerId: options.viewerId },
   );
   if (!account) {
     throw new AgentApiOperationError("No connected LinkedIn account.", 409);

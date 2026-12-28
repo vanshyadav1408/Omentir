@@ -31,7 +31,7 @@ export default async function MessagesPage() {
   const workspace = await resolveActiveWorkspace(userId);
   // Stored connection state is enough for this gate; the inbox fetch itself
   // talks to LinkedIn, so verifying here only delayed the page.
-  const linkedInAccounts = await listLinkedInAccounts(workspace);
+  const linkedInAccounts = await listLinkedInAccounts(workspace, userId);
   if (!linkedInAccounts.length) {
     return (
       <CompleteSetupPrompt message="Connect LinkedIn on Overview to see messages." />

@@ -45,12 +45,12 @@ function sendingAccountId(connected: LinkedInAccount[], rows: LinkedInAccount[],
   return connected.find((account) => account.accountId === sender?.accountId)?.id;
 }
 
-export async function loadLinkedInHealth(workspace: Workspace): Promise<LinkedInAccountHealth[]> {
+export async function loadLinkedInHealth(workspace: Workspace, viewerId?: string): Promise<LinkedInAccountHealth[]> {
   // The enrollment and lead reads are the same full-workspace projections the
   // Overview page loads; this only runs when Settings shows the accounts tab.
   const [accounts, accountRows, campaigns, enrollments, leads] = await Promise.all([
-    listLinkedInAccounts(workspace.id),
-    listOwnerLinkedInAccountRows(workspace),
+    listLinkedInAccounts(workspace, viewerId),
+    listOwnerLinkedInAccountRows(workspace, viewerId),
     listCampaigns(workspace.id),
     listCampaignEnrollmentPreviews(workspace.id).then((list) =>
       enrollmentsBeforeTakeover(workspace.id, list),

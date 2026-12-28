@@ -37,7 +37,7 @@ export async function GET(request: Request) {
   const attachmentId = url.searchParams.get("attachmentId")?.trim() || "";
   const accountId = url.searchParams.get("accountId")?.trim() || "";
   const account = accountId
-    ? (await listLinkedInAccounts(workspace.id)).find((item) => item.accountId === accountId)
+    ? (await listLinkedInAccounts(workspace, userId)).find((item) => item.accountId === accountId)
     : null;
 
   if (!messageId || !attachmentId || !account) {

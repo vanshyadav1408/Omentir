@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
   if (linkedInAccountId) {
     if (linkedInAccountId.includes("/")) return emptyImage(400);
     const workspace = await resolveActiveWorkspace(userId);
-    const account = await getLinkedInAccountForWorkspace(workspace.id, linkedInAccountId);
+    const account = await getLinkedInAccountForWorkspace(workspace.id, linkedInAccountId, { viewerId: userId });
     if (!account) return emptyImage(404);
 
     const url = await accountPhotoUrl(account.accountId);
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
     // Expired CDN tokens 404. Pull a fresh headshot from LinkedIn in the
     // background; wait a beat so the first rows can paint without a 404 that
     // the <img> would never retry.
-    const refresh = refreshLeadAvatarIfNeeded(lead);
+    const refresh = refreshLeadAvatarIfNeeded(lead, userId);
     let settled = false;
     const tracked = refresh.finally(() => {
       settled = true;

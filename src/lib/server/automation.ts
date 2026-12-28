@@ -1072,6 +1072,7 @@ async function runEnrollment(
   // cooldown. The per-account spacing still applies: that one protects the
   // LinkedIn account, not the recipient's evening.
   options: {
+    viewerId?: string;
     ignoreSendWindow?: boolean;
     ignoreInviteCooldown?: boolean;
     exclusionCheck?: ExclusionCheck;
@@ -1096,7 +1097,7 @@ async function runEnrollment(
   const account = await getLinkedInAccountForWorkspace(
     enrollment.workspaceId,
     enrollmentSenderId(campaign, enrollment),
-    { fallbackToDefault: true },
+    { fallbackToDefault: true, viewerId: options.viewerId },
   );
   if (!account) {
     await updateCurrentEnrollment({
@@ -2520,7 +2521,7 @@ async function recordLostSend(enrollment: CampaignEnrollment, message: string) {
   }, (stored) => Boolean(stored.pendingAction) && stored.status !== "stopped");
 }
 
-export async function executeScheduledActionNow(workspaceId: string, enrollmentId: string) {
+export async function executeScheduledActionNow(workspaceId: string, enrollmentId: string, viewerId?: string) {
   const mode = getAutomationSafetyMode();
   if (mode.disabled || mode.dryRun || isWorkspaceAutomationPaused(mode, workspaceId)) {
     throw new Error("Outreach is paused by the workspace safety settings.");
@@ -2566,12 +2567,16 @@ export async function executeScheduledActionNow(workspaceId: string, enrollmentI
     ) {
       throw new Error("Outreach for this lead was stopped.");
     }
-    if (step?.type === "message" && !canSendCampaignMessage(enrollment, lead)) {
-      const account = await getLinkedInAccountForWorkspace(
+    const checkConnection = step?.type === "message" && !canSendCampaignMessage(enrollment, lead);
+    const account = viewerId || checkConnection
+      ? await getLinkedInAccountForWorkspace(
         workspaceId,
         enrollmentSenderId(campaign, enrollment),
-        { fallbackToDefault: true },
-      );
+        { fallbackToDefault: true, viewerId },
+      )
+      : null;
+    if (viewerId && !account) throw new Error("This sender is unavailable in this workspace.");
+    if (checkConnection) {
       const identifier = lead.providerProfileId || lead.linkedInUrl;
       const accepted =
         account && identifier
@@ -2624,7 +2629,7 @@ export async function executeScheduledActionNow(workspaceId: string, enrollmentI
         () => manualBudget,
         // Send connection now skips the window and the invite breaker: the user
         // is doing what they can already do in the LinkedIn app.
-        { ignoreSendWindow: true, ignoreInviteCooldown: true },
+        { ignoreSendWindow: true, ignoreInviteCooldown: true, viewerId },
       );
       await recordDecision(prepared, result, true);
       await safeLogAutomationRun({

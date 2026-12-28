@@ -23,11 +23,12 @@ export type WorkspaceSetup = {
 // check.
 export const getWorkspaceSetup = cache(async function getWorkspaceSetup(
   workspace: Workspace,
+  viewerId?: string,
 ): Promise<WorkspaceSetup> {
   const workspaceId = workspace.id;
   const [productProfile, storedAccounts, hasAgent] = await Promise.all([
     getProductProfile(workspaceId),
-    listOwnerLinkedInAccountRows(workspace),
+    listOwnerLinkedInAccountRows(workspace, viewerId),
     hasAnyAgent(workspaceId),
   ]);
   // Check every row before deduplication: an older disconnected row and a
@@ -35,7 +36,7 @@ export const getWorkspaceSetup = cache(async function getWorkspaceSetup(
   const linkedInConnected = storedAccounts.some((account) => account.status === "connected");
   if (linkedInConnected) {
     after(() =>
-      listVerifiedLinkedInAccounts(workspaceId).catch((error) => {
+      listVerifiedLinkedInAccounts(workspaceId, { viewerId }).catch((error) => {
         console.error(
           "[workspace-setup] LinkedIn verification failed:",
           error instanceof Error ? error.message : error,

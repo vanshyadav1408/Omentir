@@ -62,7 +62,7 @@ import {
   enrollmentSenderId,
   rotatesSenders,
 } from "@/lib/sender-rotation";
-import { isOriginalWorkspace, ownerBillingWorkspaceIds } from "@/lib/workspace-ownership";
+import { isOriginalWorkspace, ownerBillingWorkspaceIds, workspaceBelongsToOwner } from "@/lib/workspace-ownership";
 import {
   extraLinkedInSeatsCount,
   mergeLinkedInSeatFields,
@@ -396,12 +396,15 @@ function chunkIds(ids: string[]) {
   return chunks;
 }
 
-export async function listWorkspaceIdsSharingLinkedIn(source: string | Workspace) {
+// Owner operations and background work share the owner's pool. A teammate
+// acting through the app gets only connections made in the invited workspace.
+export async function listWorkspaceIdsSharingLinkedIn(source: string | Workspace, viewerId?: string) {
   if (typeof source === "string") {
     const workspace = await findWorkspace(source);
     if (!workspace) return [source];
     source = workspace;
   }
+  if (viewerId !== undefined && !workspaceBelongsToOwner(source, viewerId)) return [source.id];
   return workspaceIdsForOwner(source.ownerId || source.id, source.id);
 }
 
@@ -1189,14 +1192,14 @@ export async function setAverageTicketSize(workspaceId: string, value: number) {
     );
 }
 
-export async function getLinkedInAccount(workspaceId: string) {
-  const accounts = await listLinkedInAccounts(workspaceId);
+export async function getLinkedInAccount(workspaceId: string, viewerId?: string) {
+  const accounts = await listLinkedInAccounts(workspaceId, viewerId);
   return accounts[0] || null;
 }
 
-export async function listLinkedInAccounts(workspace: string | Workspace) {
+export async function listLinkedInAccounts(workspace: string | Workspace, viewerId?: string) {
   return canonicalLinkedInAccountsByProvider(
-    await listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspace), true),
+    await listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspace, viewerId), true),
   );
 }
 
@@ -1210,8 +1213,8 @@ export async function listAllLinkedInAccounts(workspaceId: string) {
 // Every LinkedIn account row this login owns, connected or not, across all of
 // its workspaces. Unlike listAllOwnedLinkedInAccounts, one row per document,
 // so a deletion can reach each of them.
-export async function listOwnerLinkedInAccountRows(workspace: string | Workspace) {
-  return listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspace), false);
+export async function listOwnerLinkedInAccountRows(workspace: string | Workspace, viewerId?: string) {
+  return listLinkedInAccountDocs(await listWorkspaceIdsSharingLinkedIn(workspace, viewerId), false);
 }
 
 // Deletes account rows and the send-spacing doc keyed by each row id. Rows
@@ -1255,11 +1258,11 @@ export async function getLatestLinkedInAccount(workspaceId: string) {
   );
 }
 
-async function linkedInAccountAllowedInWorkspace(account: LinkedInAccount, workspaceId: string) {
+async function linkedInAccountAllowedInWorkspace(account: LinkedInAccount, workspaceId: string, viewerId?: string) {
   if (account.workspaceId === workspaceId) return true;
   return linkedInAccountIsOnOwnedWorkspace(
     account.workspaceId,
-    await listWorkspaceIdsSharingLinkedIn(workspaceId),
+    await listWorkspaceIdsSharingLinkedIn(workspaceId, viewerId),
   );
 }
 
@@ -1290,18 +1293,19 @@ export async function hasOtherLinkedInConnection(account: Pick<LinkedInAccount, 
 export async function getLinkedInAccountForWorkspace(
   workspaceId: string,
   linkedInAccountId?: string,
-  options?: { fallbackToDefault?: boolean },
+  options?: { fallbackToDefault?: boolean; viewerId?: string },
 ) {
-  if (!linkedInAccountId) return getLinkedInAccount(workspaceId);
+  if (!linkedInAccountId) return getLinkedInAccount(workspaceId, options?.viewerId);
 
   const ref = collection<LinkedInAccount>("linkedinAccounts").doc(linkedInAccountId);
   const snap = await ref.get();
   const account = snap.data();
   const requested =
-    account && (await linkedInAccountAllowedInWorkspace(account, workspaceId)) ? account : null;
+    account && (await linkedInAccountAllowedInWorkspace(account, workspaceId, options?.viewerId)) ? account : null;
   if (requested?.status === "connected") return requested;
+  if (options?.viewerId !== undefined && !requested) return null;
   if (!options?.fallbackToDefault) return null;
-  return resolveUsableLinkedInAccount(requested, await listLinkedInAccounts(workspaceId));
+  return resolveUsableLinkedInAccount(requested, await listLinkedInAccounts(workspaceId, options.viewerId));
 }
 
 export async function saveLinkedInAccount(
@@ -1325,6 +1329,10 @@ export async function saveLinkedInAccount(
       .map((doc) => doc.data())
       .filter((row) => linkedInAccountIsOnOwnedWorkspace(row.workspaceId, allowedWorkspaceIds)),
   )[0] || null;
+  if (existingAccount && existingAccount.workspaceId !== workspaceId &&
+      input.connectedByUserId && !workspaceBelongsToOwner(workspace, input.connectedByUserId)) {
+    throw new Error("This LinkedIn account belongs to another workspace.");
+  }
   const id = existingAccount?.id || `${workspaceId}-${cleanId(input.accountId) || "linkedin"}`;
   const homeWorkspaceId = existingAccount?.workspaceId || workspaceId;
   const accountRef = collection<LinkedInAccount>("linkedinAccounts").doc(id);
@@ -1387,8 +1395,8 @@ export async function saveLinkedInAccount(
   return account;
 }
 
-export async function disconnectLinkedInAccount(workspaceId: string, linkedInAccountId?: string) {
-  const account = await getLinkedInAccountForWorkspace(workspaceId, linkedInAccountId);
+export async function disconnectLinkedInAccount(workspaceId: string, linkedInAccountId?: string, viewerId?: string) {
+  const account = await getLinkedInAccountForWorkspace(workspaceId, linkedInAccountId, { viewerId });
   if (!account) return null;
 
   const timestamp = nowIso();
@@ -2388,7 +2396,8 @@ export async function listLeadPreviews(
   // No default cap. A 500-page left Steal Customers groups half-empty on
   // Leads once a workspace grew large; load every preview for the UI.
   limit?: number,
-): Promise<LeadPreview[]> {
+  includeSummary = false,
+): Promise<(LeadPreview & { summary?: string })[]> {
   let query: FirebaseFirestore.Query<Lead> = collection<Lead>("leads").where(
     "workspaceId",
     "==",
@@ -2404,8 +2413,8 @@ export async function listLeadPreviews(
     "title",
     "company",
     "location",
-    // summary and scoreReasons stay off the list: they were ~40% of its bytes
-    // and only the CSV export reads them (exportLeadGroupCsvAction).
+    // Summaries stay off ordinary lists. Assistant text searches include them.
+    ...(includeSummary ? ["summary"] : []),
     "fitScore",
     "intent",
     "signalType",

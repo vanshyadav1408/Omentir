@@ -54,7 +54,7 @@ export default async function HomePage({
     return null;
   }) : null;
   const [setup, workspace] = await Promise.all([
-    getWorkspaceSetup(loadedWorkspace),
+    getWorkspaceSetup(loadedWorkspace, userId),
     ownsWorkspace ? syncWorkspaceBillingIfInactive(loadedWorkspace) : loadedWorkspace,
   ]);
   if (seatUser) {

@@ -142,7 +142,7 @@ async function loadFirestoreResource(
   const query = queryAt === -1 ? "" : item.slice(queryAt + 1);
 
   if (resource === "agents") return { agents: await requestAgents(workspaceId, cache) };
-  if (resource === "agentStatus") return { agentStatus: await loadAgentStatusFacts(workspace) };
+  if (resource === "agentStatus") return { agentStatus: await loadAgentStatusFacts(workspace, undefined, listLinkedInAccounts(workspace, userId)) };
   // The Assistants page is the owner's, but every page load asks for this.
   if (resource === "agentApiKeys") {
     return { agentApiKeys: workspaceBelongsToOwner(workspace, userId) ? await listAgentApiKeys(workspaceId) : [] };
@@ -214,7 +214,7 @@ async function loadFirestoreResource(
     });
   }
   if (resource === "linkedinConnected") {
-    return { connected: Boolean(await getVerifiedLinkedInAccount(workspaceId)) };
+    return { connected: Boolean(await getVerifiedLinkedInAccount(workspaceId, userId)) };
   }
   return null;
 }
@@ -249,7 +249,7 @@ export async function GET(request: Request) {
   // Before the plan check: LinkedIn is connected before buying, and whoever has
   // no plan must still see the account and be able to disconnect it.
   if (resource === "linkedinAccounts") {
-    const { accounts } = await listVerifiedLinkedInAccounts((await workspacePromise).id);
+    const { accounts } = await listVerifiedLinkedInAccounts((await workspacePromise).id, { viewerId: userId });
     return NextResponse.json({ accounts });
   }
 
@@ -415,7 +415,7 @@ export async function GET(request: Request) {
   if (resource === "linkedinHealth") {
     const workspace = await workspacePromise;
     if (!(await subscribedPromise)) return subscriptionRequired();
-    return NextResponse.json({ health: await loadLinkedInHealth(workspace) });
+    return NextResponse.json({ health: await loadLinkedInHealth(workspace, userId) });
   }
   if (resource === "linkedinInbox") {
     // Use the workspace's connected accounts straight from Firestore - the
@@ -425,7 +425,7 @@ export async function GET(request: Request) {
     const workspace = await workspacePromise;
     if (!(await subscribedPromise)) return subscriptionRequired();
     const leads = loadInboxLeads(workspace.id);
-    const accounts = await listLinkedInAccounts(workspace);
+    const accounts = await listLinkedInAccounts(workspace, userId);
     const seenAccountIds = new Set<string>();
     const uniqueAccounts = accounts.filter((account) => {
       if (seenAccountIds.has(account.accountId)) return false;
