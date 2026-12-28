@@ -2,6 +2,7 @@
 
 import { unwrapAction, type ActionFailure } from "@/lib/action-result";
 import { userFacingError, useToast } from "@/app/toast";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { LinkedInAccount, Workspace } from "@/lib/server/types";
@@ -988,8 +989,11 @@ export default function SettingsView({
                 ) : (
                   <p className="mt-3 text-[13px] font-medium text-zinc-700">
                     You are using all {linkedInLimit} connected account
-                    {linkedInAccountCap === 1 ? "" : "s"}. Add extra LinkedIn
-                    accounts below to connect more.
+                    {linkedInAccountCap === 1 ? "" : "s"}. Add more in{" "}
+                    <Link href="/settings/subscription" className="font-semibold text-zinc-950 underline">
+                      Subscription
+                    </Link>
+                    .
                   </p>
                 )}
 
@@ -1032,17 +1036,6 @@ export default function SettingsView({
                     </div>
                   </>
                 ) : null}
-
-                {localMode || linkedInIsUnlimited || teammate ? null : (
-                  <div className="mt-8">
-                    <LinkedInSeatsCard
-                      includedAccounts={includedLinkedInAccounts}
-                      currentSeats={extraLinkedInSeats}
-                      monthlyUsd={seatBilling?.monthlyUsd ?? ownBilling?.extraSeatMonthlyUsd}
-                      subscribed={subscriptionActive}
-                    />
-                  </div>
-                )}
               </>
             )}
 
@@ -1109,6 +1102,13 @@ export default function SettingsView({
                       onCancel: () => setCancelSeatsOpen(true),
                     } : undefined}
                   />
+                  {localMode || linkedInIsUnlimited || teammate || !subscriptionActive ? null : (
+                    <LinkedInSeatsCard
+                      includedAccounts={includedLinkedInAccounts}
+                      currentSeats={extraLinkedInSeats}
+                      monthlyUsd={seatBilling?.monthlyUsd ?? ownBilling?.extraSeatMonthlyUsd}
+                    />
+                  )}
                 </div>
 
                 <div className="my-8 h-px bg-zinc-200" />

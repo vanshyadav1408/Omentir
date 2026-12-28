@@ -177,9 +177,9 @@ test("different Whop destinations remain available and a cancelled purchase drop
 });
 
 test("seat checkout uses the regular price and never invites a duplicate purchase", () => {
-  const props = { includedAccounts: 1, currentSeats: 0, subscribed: true };
+  const props = { includedAccounts: 1, currentSeats: 0 };
   const html = renderToStaticMarkup(createElement(LinkedInSeatsCard, props));
-  expect(html).toContain("New subscription");
+  expect(html).toContain("Extra Seats");
   expect(html).toContain("2 accounts in total");
   expect(html).toContain("$40/month");
   expect(html).toContain('href="/checkout/seats?count=1"');
@@ -187,6 +187,4 @@ test("seat checkout uses the regular price and never invites a duplicate purchas
   const existing = renderToStaticMarkup(createElement(LinkedInSeatsCard, { ...props, currentSeats: 2, monthlyUsd: 65 }));
   expect(existing).toContain("$65/month");
   expect(existing).not.toMatch(/checkout\/seats|\$80/);
-  const inactive = renderToStaticMarkup(createElement(LinkedInSeatsCard, { ...props, subscribed: false }));
-  expect(inactive).not.toContain("checkout/seats");
 });

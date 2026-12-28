@@ -9,7 +9,7 @@ const WHOP_ORDERS = "https://whop.com/@me/settings/orders/";
 
 type Summary = { name: string; renewal?: string; price: string | null; detail: ReactNode };
 
-export function SubscriptionSummary({ items, isNew = false }: { items: Summary[]; isNew?: boolean }) {
+function SubscriptionSummary({ items }: { items: Summary[] }) {
   const grouped = items.length > 1;
   return (
     <>
@@ -17,7 +17,7 @@ export function SubscriptionSummary({ items, isNew = false }: { items: Summary[]
         style={{ fontFamily: "var(--font-varta)" }}
         className="mb-2 text-xl font-semibold tracking-tight text-zinc-950"
       >
-        {isNew ? "New subscription" : grouped ? "Current subscriptions" : "Current subscription"}
+        {grouped ? "Current subscriptions" : "Current subscription"}
       </h2>
       <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200 bg-white px-4">
         {items.map(({ name, renewal, price, detail }) => (
@@ -40,14 +40,14 @@ export function SubscriptionSummary({ items, isNew = false }: { items: Summary[]
   );
 }
 
-export function BillingPanel({ children }: { children: ReactNode }) {
+export function BillingPanel({ title = "Billing", children }: { title?: string; children: ReactNode }) {
   return (
     <>
       <h3
         style={{ fontFamily: "var(--font-varta)" }}
         className="mb-2 mt-4 text-xl font-semibold tracking-tight text-zinc-950"
       >
-        Billing
+        {title}
       </h3>
       <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200 bg-white px-4">
         {children}
