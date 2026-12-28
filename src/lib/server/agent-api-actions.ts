@@ -43,9 +43,11 @@ import { resultMessage } from "@/lib/run-now-result";
 import {
   listLinkedInChatMessagesPage,
   linkedInChatBelongsToAccount,
+  LinkedInRecipientUnresolved,
   listLinkedInInbox,
   sendLinkedInChatMessage,
 } from "./linkedin";
+import { LinkedInResponseError } from "./linkedin-errors";
 import { matchInboxLeads } from "./inbox-leads";
 import { cachedInboxLeads, invalidateWorkspaceLists } from "./workspace-list-cache";
 import { findLeadChat, refreshWorkspaceIdentity } from "./workspace-actions";
@@ -424,6 +426,49 @@ export async function getChatMessagesResource(context: AgentApiContext, payload:
   });
 }
 
+// An assistant sends the same text again when it did not hear that the first
+// time worked. Our own message at the end of the chat with the same words means
+// that it did. A chat that cannot be read right now does not stop a reply.
+export async function refuseRepeatedReply(findChatId: () => Promise<string | null> | string, body: string) {
+  const words = (text: string) => text.replace(/\s+/g, " ").trim();
+  let last;
+  try {
+    const chatId = await findChatId();
+    last = chatId ? (await listLinkedInChatMessagesPage({ chatId })).messages.at(-1) : undefined;
+  } catch (error) {
+    console.error("[agent-api] could not check the chat for a repeated reply:", error);
+    return;
+  }
+  if (last?.direction === "outbound" && words(last.body) === words(body)) {
+    throw new AgentApiOperationError(
+      `Not sent again: this exact message is already the last one in the chat, sent ${last.createdAt}.`,
+      409,
+    );
+  }
+}
+
+/** Sends an assistant's reply and says in words it can act on when that did not clearly work. */
+export async function sendAssistantReply<T>(send: () => Promise<T>, countSend: () => Promise<unknown>) {
+  let result: T;
+  try {
+    result = await send();
+  } catch (error) {
+    console.error("[agent-api] LinkedIn reply failed:", error);
+    // Only a refusal proves that nothing went out.
+    if (error instanceof LinkedInResponseError || error instanceof LinkedInRecipientUnresolved) {
+      throw new AgentApiOperationError("LinkedIn refused this message, so it was not sent.", 502);
+    }
+    await countSend();
+    throw new AgentApiOperationError(
+      "LinkedIn did not confirm this message, so it may already have been sent. Read the chat before you send it again.",
+      502,
+    );
+  }
+  // Count only after LinkedIn accepts so rejected sends don't burn the budget.
+  await countSend();
+  return result;
+}
+
 export async function replyToChatResource(context: AgentApiContext, payload: unknown) {
   const parsed = z
     .object({
@@ -460,6 +505,7 @@ export async function replyToChatResource(context: AgentApiContext, payload: unk
   ) {
     throw new AgentApiOperationError("Daily message limit reached. Try again tomorrow.", 429);
   }
+  if (body && !files.length) await refuseRepeatedReply(() => parsed.data.chatId, body);
   const nextSlotAllowedAt = await claimActionSlot(context.workspace.id, account.id);
   if (nextSlotAllowedAt) {
     throw new AgentApiOperationError(
@@ -468,18 +514,22 @@ export async function replyToChatResource(context: AgentApiContext, payload: unk
     );
   }
 
-  const result = await sendLinkedInChatMessage({
-    chatId: parsed.data.chatId,
-    accountId: account.accountId,
-    body,
-    attachments: files,
-  });
-  await consumeDailyQuota(
-    context.workspace.id,
-    "messages",
-    context.workspace.settings.dailyMessageLimit,
-    context.workspace.timezone,
-    account.id,
+  const result = await sendAssistantReply(
+    () =>
+      sendLinkedInChatMessage({
+        chatId: parsed.data.chatId,
+        accountId: account.accountId,
+        body,
+        attachments: files,
+      }),
+    () =>
+      consumeDailyQuota(
+        context.workspace.id,
+        "messages",
+        context.workspace.settings.dailyMessageLimit,
+        context.workspace.timezone,
+        account.id,
+      ),
   );
   if (parsed.data.leadId && body) {
     await createConversationMessage({

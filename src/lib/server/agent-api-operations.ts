@@ -83,7 +83,7 @@ import {
   normalizeSchedulingLink,
   resolveBookingLink,
 } from "@/lib/scheduling-link";
-import { sendLinkedInMessage } from "./linkedin";
+import { findLinkedInChatWithAttendee, sendLinkedInMessage } from "./linkedin";
 import { isValidTimeZone, resolveTimeZone } from "@/lib/time-zone";
 import type { AgentApiContext } from "./agent-api";
 import type { Agent, Campaign, CampaignReplyHandling, CampaignStep, SendWindow } from "./types";
@@ -107,7 +107,9 @@ import {
   importCsvLeadsResource,
   listInboxResource,
   listWorkspaceResources,
+  refuseRepeatedReply,
   replyToChatResource,
+  sendAssistantReply,
   runScheduledActionNowResource,
   stopLeadOutreachResource,
   switchWorkspaceResource,
@@ -1825,6 +1827,13 @@ export async function sendReplyToLead(
     ) {
       throw new AgentApiOperationError("Daily message limit reached. Try again tomorrow.", 429);
     }
+    const { providerProfileId } = lead;
+    if (providerProfileId) {
+      await refuseRepeatedReply(
+        () => findLinkedInChatWithAttendee({ accountId: account.accountId, providerProfileId }),
+        message,
+      );
+    }
     const nextSlotAllowedAt = await claimActionSlot(workspace.id, account.id);
     if (nextSlotAllowedAt) {
       throw new AgentApiOperationError(
@@ -1834,20 +1843,29 @@ export async function sendReplyToLead(
     }
   }
 
-  const sendResult = await sendLinkedInMessage({
-    accountId: account.accountId,
-    providerProfileId: lead.providerProfileId,
-    linkedInUrl: lead.linkedInUrl,
-    body: message,
-  });
-  // Count only after LinkedIn accepts so rejected sends don't burn the budget.
-  await consumeDailyQuota(
-    workspace.id,
-    "messages",
-    workspace.settings.dailyMessageLimit,
-    workspace.timezone,
-    account.id,
-  );
+  const send = () =>
+    sendLinkedInMessage({
+      accountId: account.accountId,
+      providerProfileId: lead.providerProfileId,
+      linkedInUrl: lead.linkedInUrl,
+      body: message,
+    });
+  const countSend = () =>
+    consumeDailyQuota(
+      workspace.id,
+      "messages",
+      workspace.settings.dailyMessageLimit,
+      workspace.timezone,
+      account.id,
+    );
+  let sendResult: Awaited<ReturnType<typeof send>>;
+  if (options.manual) {
+    sendResult = await send();
+    // Count only after LinkedIn accepts so rejected sends don't burn the budget.
+    await countSend();
+  } else {
+    sendResult = await sendAssistantReply(send, countSend);
+  }
   await createConversationMessage({
     workspaceId: workspace.id,
     leadId: lead.id,
