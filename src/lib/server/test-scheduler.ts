@@ -241,9 +241,17 @@ async function answerRequest(account: string, path: string, init?: RequestInit) 
       return { items: [{ id: chatId(account, person), account_id: account, timestamp: new Date(last.at).toISOString() }] };
     });
   }
+  if (/^\/api\/v1\/chats\/[^/]+$/.test(pathname)) return { account_id: account };
   const history = pathname.match(/^\/api\/v1\/chats\/([^/]+)\/messages$/);
   if (history) {
     const person = decodeURIComponent(history[1]).split("~")[2];
+    if (method === "POST") {
+      const text = String((init?.body as FormData).get("text"));
+      return answer({ operation: "message", account, person, text }, () => {
+        linkedin.messages.push({ account, to: person, text, at: clock });
+        return { id: addMessage(account, person, text, true) };
+      });
+    }
     return answer({ operation: "history", account, person }, () =>
       page(chatMessages(account, person).reverse(), query));
   }

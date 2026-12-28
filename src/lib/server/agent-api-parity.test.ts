@@ -31,6 +31,7 @@ let agent: Record<string, unknown>;
 let profile: { description: string; schedulingLink?: string };
 let savedSignalSources: unknown;
 let backfeedMode: string;
+let leads: Array<{ id: string; summary: string }> = [];
 const accounts = [
   { id: "acc-1", accountId: "li-1", status: "connected" },
   { id: "acc-2", accountId: "li-2", status: "connected" },
@@ -77,7 +78,16 @@ mock.module("./data", () => ({
   },
   updateOwnerAppTheme: async (owner: string, theme: string) => record("theme")(owner, theme),
   listGroups: async () => [],
-  listLeads: async () => [],
+  listLeads: async () => {
+    record("allLeads")("");
+    return leads;
+  },
+  listLeadPreviews: async () => {
+    record("leadPreviews")("");
+    // The preview leaves out what makes a lead large.
+    return leads.map(({ summary: _summary, ...preview }) => preview);
+  },
+  getLeadsByIds: async (_ws: string, ids: string[]) => ids.map((id) => leads.find((lead) => lead.id === id)),
   getDailyQuotaUsage: async () => ({}),
   getBackfeedMode: async (workspaceId: string) => {
     record("backfeedMode")(workspaceId);
@@ -123,6 +133,7 @@ const mcp = await import("../../app/api/agent/v1/mcp/route");
 const spec = await import("../../app/api/agent/v1/openapi.json/route");
 const attachment = await import("../../app/api/agent/v1/inbox/attachment/route");
 const { agentMcpTools } = await import("../agent-tools");
+const { invalidateWorkspaceLists } = await import("./workspace-list-cache");
 
 beforeEach(() => {
   calls.length = 0;
@@ -348,6 +359,30 @@ test("an assistant can see that Backfeed stopped itself, which the setting alone
   } finally {
     delete (workspace as { settings?: unknown }).settings;
   }
+});
+
+// Reading every lead whole for each page of 50 took up to three minutes in a
+// workspace with thousands of them, and the assistant gave up.
+test("an assistant pages through leads without reading all of them whole", async () => {
+  invalidateWorkspaceLists("ws");
+  const person = (id: string, fitScore: number, group: string, summary = "") => ({
+    id, workspaceId: "ws", name: id, title: "Founder", company: "Acme", location: "", summary, fitScore,
+    groupIds: [group], outreachStatus: "new", createdAt: "2026-12-01",
+  });
+  leads = [person("a", 60, "g"), person("b", 90, "g", "Runs hotels"), person("c", 80, "g"), person("d", 99, "other")];
+  const list = async (args: object) => (await call("omentir_list_leads", args)).structuredContent;
+  const names = (page: { leads: Array<{ id: string }> }) => page.leads.map(({ id }) => id);
+
+  const first = await list({ groupId: "g", limit: 2 });
+  expect([names(first), first.totalMatched]).toEqual([["b", "c"], 3]);
+  expect(first.leads[0].summary).toBe("Runs hotels");
+  expect(names(await list({ groupId: "g", limit: 2, offset: 2 }))).toEqual(["a"]);
+  expect(calls).toEqual([["leadPreviews", ""]]);
+
+  // A search still looks in the summaries.
+  expect(names(await list({ query: "hotels" }))).toEqual(["b"]);
+  leads = [];
+  invalidateWorkspaceLists("ws");
 });
 
 test("chat files are limited to the workspace's own accounts and never run in a browser", async () => {

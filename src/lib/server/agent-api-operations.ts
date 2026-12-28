@@ -31,12 +31,12 @@ import {
   listAgents,
   listActivityDays,
   listAutomationRuns,
-  listCampaignEnrollments,
   listCampaigns,
   listLinkedInAccounts,
   listAnsweredConversations,
   listConversations,
   listGroups,
+  getLeadsByIds,
   listLeads,
   pauseAgent,
   resumeAgent,
@@ -84,10 +84,13 @@ import {
   normalizeSchedulingLink,
   resolveBookingLink,
 } from "@/lib/scheduling-link";
-import { sendLinkedInMessage } from "./linkedin";
+import { findLinkedInChatWithAttendee, sendLinkedInMessage } from "./linkedin";
 import { isValidTimeZone, resolveTimeZone } from "@/lib/time-zone";
 import type { AgentApiContext } from "./agent-api";
-import type { Agent, Campaign, CampaignReplyHandling, CampaignStep, SendWindow } from "./types";
+import { cachedEnrollmentPreviews, cachedLeadPreviews } from "./workspace-list-cache";
+import type {
+  Agent, Campaign, CampaignEnrollmentPreview, CampaignReplyHandling, CampaignStep, LeadPreview, SendWindow,
+} from "./types";
 import {
   conversationCategory,
   conversationHasMeetingBooked,
@@ -109,7 +112,9 @@ import {
   importCsvLeadsResource,
   listInboxResource,
   listWorkspaceResources,
+  refuseRepeatedReply,
   replyToChatResource,
+  sendAssistantReply,
   runScheduledActionNowResource,
   stopLeadOutreachResource,
   switchWorkspaceResource,
@@ -433,7 +438,7 @@ export async function getAgentWorkspaceContext(context: AgentApiContext) {
       listLinkedInAccounts(workspaceId),
       listAgents(workspaceId),
       listGroups(workspaceId),
-      listLeads(workspaceId),
+      cachedLeadPreviews(workspaceId),
       getDailyQuotaUsage(workspaceId, context.workspace.timezone),
       listWorkspaceResources(context),
       // Read only while the switch is on: "paused" is the one state the
@@ -569,8 +574,8 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
   const rangeStart = statsRangeStartMs(parsed.data.range, timeZone);
   const [profile, leads, enrollments, agents, groups] = await Promise.all([
     getProductProfile(workspaceId),
-    listLeads(workspaceId),
-    listCampaignEnrollments(workspaceId).then((list) => enrollmentsBeforeTakeover(workspaceId, list)),
+    cachedLeadPreviews(workspaceId),
+    cachedEnrollmentPreviews(workspaceId).then((list) => enrollmentsBeforeTakeover(workspaceId, list)),
     listAgents(workspaceId),
     listGroups(workspaceId),
   ]);
@@ -618,8 +623,8 @@ export async function getWorkspaceStatsResource(context: AgentApiContext, payloa
 // day. Stored days keep the work of agents that were deleted since.
 async function dailyActivity(
   workspaceId: string,
-  leads: Awaited<ReturnType<typeof listLeads>>,
-  enrollments: Awaited<ReturnType<typeof listCampaignEnrollments>>,
+  leads: LeadPreview[],
+  enrollments: CampaignEnrollmentPreview[],
   rangeStart: number | null,
 ) {
   const [conversations, days] = await Promise.all([
@@ -939,9 +944,10 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
     isOutreachOnly ||
     input.setupOutreach === true ||
     customSteps !== undefined ||
-    input.replyHandling !== undefined ||
-    input.bookingLink !== undefined ||
-    input.notifyOnReply !== undefined;
+    input.replyHandling !== undefined;
+  if (wantsOutreach && input.setupOutreach === false) {
+    throw new AgentApiOperationError("This mode or sequence requires outreach. Remove setupOutreach false.", 400);
+  }
 
   if (!wantsOutreach && (input.replyWritingRules !== undefined || input.writingRulesEnabled !== undefined)) {
     throw new AgentApiOperationError("Set up outreach before changing AI writing rules.", 400);
@@ -951,6 +957,14 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
   }
   const senderAccountIds = await senderIdsFor(context.workspace.id, account.id, input.senderAccountIds ?? []);
   if (input.csvContents) await checkCsvLeads(context, input.csvContents);
+  // Settled before the agent is made: a missing booking link used to fail the
+  // call after that, and every retry left another agent behind.
+  const replyHandling =
+    input.replyHandling ??
+    (await defaultReplyHandling(context.workspace.id, input.bookingLink, customSteps));
+  const bookingLink = wantsOutreach
+    ? await resolveBookingLinkForMode(context.workspace.id, replyHandling, input.bookingLink)
+    : "";
 
   const agent = await createAgent(context.workspace.id, {
     name: input.name || input.groupName,
@@ -1011,14 +1025,6 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
   } | null = null;
 
   if (wantsOutreach) {
-    const replyHandling =
-      input.replyHandling ??
-      (await defaultReplyHandling(context.workspace.id, input.bookingLink, customSteps));
-    const bookingLink = await resolveBookingLinkForMode(
-      context.workspace.id,
-      replyHandling,
-      input.bookingLink,
-    );
     const notifyOnReply = input.notifyOnReply ?? true;
     const sendWindow = sendWindowForOutreachAttach(input.sendWindow, undefined);
     try {
@@ -1170,8 +1176,29 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   }
   const editsSenders =
     input.senderAccountIds !== undefined || input.skipExistingConnections !== undefined;
+  // Only these ask for outreach. Any other outreach option changes a sequence
+  // that is already there: a new tone must not start sending invites.
+  const asksForOutreach =
+    input.setupOutreach === true ||
+    input.steps !== undefined ||
+    input.replyHandling !== undefined ||
+    (nextMode === "steal_customers" && agent.mode !== nextMode && !input.leadsOnly);
+  if (asksForOutreach && input.setupOutreach === false) {
+    throw new AgentApiOperationError("This mode or sequence requires outreach. Remove setupOutreach false.", 400);
+  }
+  const editsSequence =
+    editsSenders ||
+    [
+      input.bookingLink,
+      input.notifyOnReply,
+      input.messageTone,
+      input.campaignGoal,
+      input.writingRulesEnabled,
+      input.writingInstructions,
+      input.replyWritingRules,
+    ].some((value) => value !== undefined);
   const groupCampaigns =
-    input.linkedInAccountId || editsSenders
+    input.linkedInAccountId || editsSequence
       ? (await listCampaigns(context.workspace.id)).filter(
           (campaign) => campaign.groupId === agent.targetGroupId,
         )
@@ -1182,15 +1209,15 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     agents
       ? accountAfterAgentEdit(campaign, { ...agent, linkedInAccountId }, agents)
       : campaign.linkedInAccountId;
+  if (editsSequence && !asksForOutreach && !groupCampaigns.length) {
+    throw new AgentApiOperationError(
+      "This agent has no outreach yet, so there is nothing to change. Send setupOutreach true in the same call to start it.",
+      400,
+    );
+  }
   const sendersByCampaign = new Map<string, string[]>();
   let newSequenceSenderIds: string[] = [];
   if (editsSenders) {
-    if (
-      !groupCampaigns.length &&
-      !input.setupOutreach && !input.steps && !input.replyHandling && nextMode !== "steal_customers"
-    ) {
-      throw new AgentApiOperationError("Set up outreach before choosing who sends it or who it skips.", 400);
-    }
     if (input.senderAccountIds !== undefined) {
       for (const campaign of groupCampaigns) {
         sendersByCampaign.set(
@@ -1298,20 +1325,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   // Reply mode, calendar link, sequence, and tone. If the agent has no sequence
   // yet and the caller asks for outreach, attach one. A leads-only finder can
   // gain outreach when the caller asks for it (same as launching outreach in UI).
-  const wantsOutreachPolicy =
-    (updated.mode === "steal_customers" && !input.leadsOnly) ||
-    input.setupOutreach === true ||
-    customSteps !== undefined ||
-    input.replyHandling !== undefined ||
-    input.bookingLink !== undefined ||
-    input.notifyOnReply !== undefined ||
-    input.messageTone !== undefined ||
-    input.campaignGoal !== undefined ||
-    input.writingRulesEnabled !== undefined ||
-    input.writingInstructions !== undefined ||
-    input.replyWritingRules !== undefined ||
-    input.senderAccountIds !== undefined ||
-    input.skipExistingConnections !== undefined;
+  const wantsOutreachPolicy = asksForOutreach || editsSequence;
 
   let outreach: {
     configured: boolean;
@@ -1335,12 +1349,6 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       (campaign) => campaign.groupId === updated.targetGroupId,
     );
     const existing = campaigns.find((campaign) => campaign.status === "active") ?? campaigns[0];
-    if (
-      !existing && (input.replyWritingRules !== undefined || input.writingRulesEnabled !== undefined) &&
-      !input.setupOutreach && !customSteps && !input.replyHandling && updated.mode !== "steal_customers"
-    ) {
-      throw new AgentApiOperationError("Set up outreach before changing AI writing rules.", 400);
-    }
     // An agent that already has outreach keeps the mode it runs on.
     const replyHandling =
       input.replyHandling ??
@@ -1418,6 +1426,11 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       created = true;
       sequencesUpdated = 1;
     } else {
+      // The sequence is kept while an agent is leads only. Without this the
+      // call reported outreach as on and nothing was ever sent.
+      if (updated.leadsOnly && input.setupOutreach) {
+        updated = await allowOutreachOnAgent(context.workspace.id, updated.id);
+      }
       sequencesUpdated = await setOutreachPolicyForGroup(
         context.workspace.id,
         updated.targetGroupId,
@@ -1442,7 +1455,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     }
 
     outreach = {
-      configured: true,
+      configured: !updated.leadsOnly,
       sequencesUpdated,
       created,
       replyHandling,
@@ -1525,14 +1538,20 @@ export async function listLeadResources(context: AgentApiContext, payload: unkno
   }
 
   const { groupId, query, minFitScore, outreachStatus, signal, sortBy, limit, offset } = parsed.data;
-  // No 500 cap: the Leads page loads every row, and agents need the same set.
-  let leads = await listLeads(context.workspace.id, groupId);
   const normalizedQuery = query?.toLocaleLowerCase();
-
+  // No 500 cap: the Leads page loads every row, and agents need the same set.
+  // Only a search needs the leads whole, for their summaries. The rest picks its
+  // page from the list the app keeps ready: reading thousands of leads for each
+  // page of 50 took minutes.
+  let leads: LeadPreview[];
   if (normalizedQuery) {
-    leads = leads.filter((lead) =>
+    leads = (await listLeads(context.workspace.id, groupId)).filter((lead) =>
       [lead.name, lead.title, lead.company, lead.location, lead.summary]
         .some((value) => value.toLocaleLowerCase().includes(normalizedQuery)),
+    );
+  } else {
+    leads = (await cachedLeadPreviews(context.workspace.id)).filter(
+      (lead) => !groupId || lead.groupIds?.includes(groupId),
     );
   }
   if (minFitScore !== undefined) leads = leads.filter((lead) => lead.fitScore >= minFitScore);
@@ -1546,7 +1565,10 @@ export async function listLeadResources(context: AgentApiContext, payload: unkno
     return b.fitScore - a.fitScore;
   });
 
-  const page = leads.slice(offset, offset + limit);
+  const page = await getLeadsByIds(
+    context.workspace.id,
+    leads.slice(offset, offset + limit).map((lead) => lead.id),
+  );
   return {
     leads: page,
     totalMatched: leads.length,
@@ -1833,20 +1855,35 @@ export async function sendReplyToLead(
     }
   }
 
-  const sendResult = await sendLinkedInMessage({
-    accountId: account.accountId,
-    providerProfileId: lead.providerProfileId,
-    linkedInUrl: lead.linkedInUrl,
-    body: message,
-  });
-  // Count only after LinkedIn accepts so rejected sends don't burn the budget.
-  await consumeDailyQuota(
-    workspace.id,
-    "messages",
-    workspace.settings.dailyMessageLimit,
-    workspace.timezone,
-    account.id,
-  );
+  const send = () =>
+    sendLinkedInMessage({
+      accountId: account.accountId,
+      providerProfileId: lead.providerProfileId,
+      linkedInUrl: lead.linkedInUrl,
+      body: message,
+      beforeSend: options.manual
+        ? undefined
+        : (providerProfileId) => refuseRepeatedReply(
+            () => findLinkedInChatWithAttendee({ accountId: account.accountId, providerProfileId }),
+            message,
+          ),
+    });
+  const countSend = () =>
+    consumeDailyQuota(
+      workspace.id,
+      "messages",
+      workspace.settings.dailyMessageLimit,
+      workspace.timezone,
+      account.id,
+    );
+  let sendResult: Awaited<ReturnType<typeof send>>;
+  if (options.manual) {
+    sendResult = await send();
+    // Count only after LinkedIn accepts so rejected sends don't burn the budget.
+    await countSend();
+  } else {
+    sendResult = await sendAssistantReply(send, countSend);
+  }
   await createConversationMessage({
     workspaceId: workspace.id,
     leadId: lead.id,
