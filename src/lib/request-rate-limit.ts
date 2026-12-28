@@ -91,7 +91,8 @@ export async function rateLimitRequestShared(
       db.collection("rateLimits").doc(rateLimitDocId(key)),
     );
 
-    return db.runTransaction(async (transaction) => {
+    // Awaited here, or a failure would skip the catch below.
+    return await db.runTransaction(async (transaction) => {
       const snapshots = [];
       for (const ref of refs) snapshots.push(await transaction.get(ref));
 

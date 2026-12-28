@@ -723,7 +723,7 @@ Keep all pricing information in pricingDetails. Do not place it in any other fie
 Do not include or infer the LinkedIn company page.`;
 
 const WEBSITE_ANALYSIS_FALLBACK = {
-  productOverview: "Website analysis is pending. Configure Claude to generate this automatically.",
+  productOverview: "",
   companyName: "",
   industry: "",
   companySize: "",
@@ -744,9 +744,7 @@ const WEBSITE_ANALYSIS_FALLBACK = {
 
 function normalizeWebsiteAnalysis(analysis: typeof WEBSITE_ANALYSIS_FALLBACK) {
   return {
-    productOverview: String(
-      analysis.productOverview || WEBSITE_ANALYSIS_FALLBACK.productOverview,
-    ).trim(),
+    productOverview: String(analysis.productOverview || "").trim(),
     companyName: String(analysis.companyName || "").trim(),
     industry: String(analysis.industry || "").trim(),
     companySize: String(analysis.companySize || "").trim(),
@@ -789,6 +787,13 @@ export async function analyzeWebsite(input: {
     WEBSITE_ANALYSIS_FALLBACK,
   );
 
+  // Callers save this as the product description, so an answer that could not be
+  // read is an error, not a placeholder.
+  if (!String(analysis.productOverview || "").trim()) {
+    throw new Error(
+      "We couldn't analyze this website. Try again, or type your product overview manually.",
+    );
+  }
   return normalizeWebsiteAnalysis(analysis);
 }
 
@@ -809,7 +814,7 @@ export async function analyzeWebsiteOrSearch(websiteUrl: string) {
 
 export async function analyzeWebsiteFromSearch(websiteUrl: string) {
   if (!getSearchConfig()) throw new Error("AI is not configured for website analysis.");
-  const fallback = { ...WEBSITE_ANALYSIS_FALLBACK, productOverview: "", notFound: false };
+  const fallback = { ...WEBSITE_ANALYSIS_FALLBACK, notFound: false };
   const prompt = `Research this website for B2B outbound prospecting. Its pages could not be fetched directly (bot protection or an unreachable server), so use web search to learn what the company does: search for the domain, the product or company name, reviews, directories, social pages, and press coverage.
 
 ${WEBSITE_ANALYSIS_FIELD_SPEC}

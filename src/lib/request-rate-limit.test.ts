@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { rateLimitRequest } from "./request-rate-limit";
+import { afterAll, describe, expect, mock, test } from "bun:test";
+import { rateLimitRequest, rateLimitRequestShared } from "./request-rate-limit";
 
 function from(ip: string) {
   return new Request("https://omentir.com/api/test", { headers: { "cf-connecting-ip": ip } });
@@ -25,5 +25,25 @@ describe("rateLimitRequest", () => {
       rateLimitRequest(from(`198.51.100.${index + 1}`), scope, options),
     );
     expect(results.filter(Boolean).length).toBe(5);
+  });
+});
+
+describe("rateLimitRequestShared", () => {
+  afterAll(() => mock.restore());
+
+  // The shared counter guards sign-up and setup pages. This process already
+  // counted the request, so a database hiccup lets it through.
+  test("a failing database does not fail the request", async () => {
+    mock.module("@/lib/server/firebase", () => ({
+      getDb: () => ({
+        collection: () => ({ doc: () => ({}) }),
+        runTransaction: async () => {
+          throw new Error("UNAVAILABLE");
+        },
+      }),
+    }));
+    const options = { perSource: 1, global: 5, windowMs: 60_000 };
+    expect(await rateLimitRequestShared(from("203.0.113.9"), "test-outage", options)).toBe(true);
+    expect(await rateLimitRequestShared(from("203.0.113.9"), "test-outage", options)).toBe(false);
   });
 });

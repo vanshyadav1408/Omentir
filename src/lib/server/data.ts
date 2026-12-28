@@ -29,6 +29,7 @@ import {
   type PlannedAction,
 } from "./send-schedule";
 import { remapStepIndex } from "./enrollment-remap";
+import { unreadablePlaces } from "./geo";
 import { sendWindowTimeZoneForLead } from "./lead-time-zone";
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { OUTREACH_COLLECTION, outreachLeadKey, recordOutreach, type MessageContext, type OutreachInput } from "./outreach-events";
@@ -1482,6 +1483,11 @@ async function assertAgentSetupComplete(workspaceId: string, input: CreateAgentI
     throw new Error(
       `Agent setup is incomplete. Fill in: ${missing.join(", ")}. Every field is required before an agent can start.`,
     );
+  }
+
+  const unreadable = unreadablePlaces(input.filters?.locations ?? []);
+  if (unreadable.length) {
+    throw new Error(`Write these target locations in English, such as "Tokyo": ${unreadable.join(", ")}.`);
   }
 
   // A ticked signal with nothing to look for would run every day and find nobody.
