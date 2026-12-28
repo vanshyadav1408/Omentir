@@ -68,7 +68,11 @@ export const resolveActiveWorkspaceAccess = cache(async function resolveActiveWo
   if (shared.ok) return { workspace: shared.workspace, role: "member", primary };
   // A teammate waiting on a plan keeps the cookie, so they land in the shared
   // workspace once they pay. Anyone else was removed or never invited.
-  if (shared.reason === "not_member") await clearActiveWorkspaceCookie();
+  if (shared.reason === "not_member") {
+    // A page render may not change cookies and Next throws. The stale cookie is
+    // harmless until the next server action or route clears it.
+    await clearActiveWorkspaceCookie().catch(() => {});
+  }
   return own(primary);
 });
 

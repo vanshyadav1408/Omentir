@@ -1,7 +1,8 @@
 "use client";
 
 import { unwrapAction } from "@/lib/action-result";
-import { useEffect, useRef, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { usePostHog } from "posthog-js/react";
 import { completeOnboardingQuestionsAction } from "../actions";
 import {
@@ -83,7 +84,8 @@ function ChoiceGroup({
 
 export default function StepQuestions() {
   const posthog = usePostHog();
-  const [pending, setPending] = useState(false);
+  const [pending, startSaving] = useTransition();
+  const [error, setError] = useState("");
   const [submissionId] = useState(() => crypto.randomUUID());
   const shown = useRef(false);
 
@@ -94,8 +96,6 @@ export default function StepQuestions() {
   }, [posthog]);
 
   async function submit(formData: FormData) {
-    if (pending) return;
-    setPending(true);
     const answers = {
       source: String(formData.get("source") || "").trim(),
       role: String(formData.get("role") || "").trim(),
@@ -116,14 +116,27 @@ export default function StepQuestions() {
     try {
       unwrapAction(await completeOnboardingQuestionsAction(formData));
     } catch (error) {
-      setPending(false);
-      throw error;
+      // The redirect to the next step arrives as an error too.
+      unstable_rethrow(error);
+      setError("Your answers could not be saved. Please try again.");
     }
   }
 
   return (
     <div className="w-full">
-      <form action={submit} className="cal-onboard-form">
+      {/* React empties a form once its action returns, and a failed save has to
+          keep the answers. The action covers a submit before the page is ready. */}
+      <form
+        action={submit}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (pending) return;
+          const formData = new FormData(event.currentTarget);
+          setError("");
+          startSaving(() => submit(formData));
+        }}
+        className="cal-onboard-form"
+      >
         <input type="hidden" name="surveySubmissionId" value={submissionId} />
         <ChoiceGroup
           title="What is your job?"
@@ -149,6 +162,8 @@ export default function StepQuestions() {
             />
           </div>
         </div>
+
+        {error ? <p role="alert" className="auth-error">{error}</p> : null}
 
         <div className="cal-onboard-actions">
           <button type="submit" className="cal-onboard-next" disabled={pending}>
