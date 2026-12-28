@@ -1972,8 +1972,9 @@ async function wakeAgentPausedEnrollments(workspaceId: string, agentId: string) 
 // every lead it sourced stops (in whatever campaign it sits), and its lead
 // group plus the campaigns contacting that group are deleted. If another
 // agent still feeds the same group, the group and its campaigns belong to
-// that agent and are kept. Otherwise deleteGroup permanently removes the
-// group's leads and related outreach rows.
+// that agent and are kept. Otherwise removeGroup permanently removes the
+// group's leads and related outreach rows. The agent goes last: a delete that
+// is cut short leaves it paused in the list, and deleting it again finishes.
 export async function deleteAgent(workspaceId: string, agentId: string, keepsGroup = false) {
   const ref = collection<Agent>("agents").doc(agentId);
   const snap = await ref.get();
@@ -1993,22 +1994,25 @@ export async function deleteAgent(workspaceId: string, agentId: string, keepsGro
   await stopEnrollmentsForAgentLeads(
     workspaceId, agentId, "The agent that sourced this lead was deleted; outreach stopped.",
   );
-  await ref.delete();
-  await collection("discoveryBacklog").doc(agentId).delete();
-  await replanQueuedInvites(workspaceId);
 
   const groupStillFed = (await listAgents(workspaceId)).some(
     (other) => other.id !== agentId && other.targetGroupId === agent.targetGroupId,
   );
-  if (groupStillFed || keepsGroup) return;
+  if (!groupStillFed && !keepsGroup) await removeGroup(workspaceId, agent.targetGroupId);
 
-  const campaigns = await listCampaigns(workspaceId);
-  for (const campaign of campaigns) {
-    if (campaign.groupId === agent.targetGroupId) {
-      await deleteCampaign(workspaceId, campaign.id);
-    }
+  await collection("discoveryBacklog").doc(agentId).delete();
+  await ref.delete();
+  await replanQueuedInvites(workspaceId);
+}
+
+// A group with the sequences that write to it and its people. What an earlier,
+// interrupted try already removed is skipped.
+async function removeGroup(workspaceId: string, groupId: string) {
+  for (const campaign of await listCampaigns(workspaceId)) {
+    if (campaign.groupId === groupId) await deleteCampaign(workspaceId, campaign.id);
   }
-  await deleteGroup(workspaceId, agent.targetGroupId);
+  await deleteLeadsBelongingToGroup(workspaceId, groupId);
+  await collection<Group>("groups").doc(groupId).delete();
 }
 
 // A later message or acceptance from the lead wakes a finished sequence, an
@@ -2259,19 +2263,12 @@ export async function deleteGroup(workspaceId: string, groupId: string) {
     throw new Error("Lead group not found.");
   }
 
-  const [agents, campaigns] = await Promise.all([
-    listAgents(workspaceId),
-    listCampaigns(workspaceId),
-  ]);
-  if (agents.some((agent) => agent.targetGroupId === groupId)) {
+  if ((await listAgents(workspaceId)).some((agent) => agent.targetGroupId === groupId)) {
     throw new Error("Delete or reassign the agent connected to this lead group first.");
   }
-  if (campaigns.some((campaign) => campaign.groupId === groupId)) {
-    throw new Error("Delete or reassign the campaign connected to this lead group first.");
-  }
-
-  await deleteLeadsBelongingToGroup(workspaceId, groupId);
-  await ref.delete();
+  // Sequences only exist beside an agent. One without it is left over from a
+  // delete that was cut short, and nothing in the app could remove it.
+  await removeGroup(workspaceId, groupId);
 }
 
 export async function listLeads(workspaceId: string, groupId?: string, limit?: number) {
@@ -2944,6 +2941,14 @@ async function assertAgentMayUseGroup(
     return;
   }
   await assertGroupAllowsOutreach(workspaceId, group.id);
+  // Two agents that write to one group mix their messages: either sequence can
+  // take a lead of the other, and editing one agent's text edits both.
+  const other = (await listAgents(workspaceId)).find((agent) => agent.targetGroupId === group.id);
+  if (other) {
+    throw new Error(
+      `"${other.name}" already uses the lead group "${group.name}". Pick a different group name.`,
+    );
+  }
 }
 
 // True when a leads-only agent sourced this lead: those people must never enter
