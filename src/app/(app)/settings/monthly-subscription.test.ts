@@ -15,7 +15,7 @@ const billing = {
   updatedAt: "2026-12-03T02:00:00Z",
 } as const;
 
-const plan = { membership: null, justCancelled: null, onCancel() {} };
+const plan = { membership: null, onCancel() {}, onResume() {} };
 const seats = { ...plan, count: 2 };
 
 beforeAll(() => setSystemTime(new Date("2026-12-28T00:00:00Z")));
@@ -174,6 +174,27 @@ test("different Whop destinations remain available and a cancelled purchase drop
   expect(remaining).toContain(extra.membership.manageUrl);
   expect(remaining).toContain("Cancel seats");
   expect(remaining).not.toMatch(/billing@example.com|manage\/pro|Cancel plan|aria-expanded/);
+});
+
+// They could only come back by buying again once the paid period was over.
+test("a cancelled purchase can be kept, and says from when it charges again", () => {
+  const ended = { ...plan, membership: { cancellation: { endsAt: billing.currentPeriodEnd } } };
+  const html = render({ plan: ended });
+  expect(html).toContain("Cancelled. You keep access until Jan 2, 2027.");
+  expect(html).toContain("Monthly payments continue from Jan 2, 2027.");
+  expect(html).toMatch(/<button type="button"[^>]*>Keep plan<\/button>/);
+  expect(html).not.toContain("Cancel plan");
+  const kept = render({ plan: { ...ended, justCancelled: null } });
+  expect(kept).toContain("Cancel plan");
+  expect(kept).not.toMatch(/Cancelled|Keep plan/);
+  // Nothing is left to keep once access has ended.
+  expect(render({ billing: { ...billing, status: "cancelled" }, plan: ended })).not.toContain("Keep plan");
+  const seatsEnded = render({
+    billing: { ...billing, seatMembershipId: "seats" },
+    seats: { ...seats, justCancelled: { endsAt: null } },
+  });
+  expect(seatsEnded).toContain("Keep seats");
+  expect(seatsEnded).toContain("Cancel plan");
 });
 
 test("seat checkout uses the regular price and never invites a duplicate purchase", () => {

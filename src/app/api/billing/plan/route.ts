@@ -26,12 +26,14 @@ export async function GET() {
   }
 
   // Only plans with a card on the pricing page can be marked. Legacy Startup
-  // workspaces report null and see the default CTAs.
+  // workspaces report null and see the default CTAs, at the regular price that
+  // checkout charges every subscriber.
   const plan = workspace.billing?.plan;
   return NextResponse.json({
     plan:
       plan === "solo" || plan === "lifetime" || plan === "enterprise"
         ? plan
         : null,
+    paidBefore: true,
   });
 }

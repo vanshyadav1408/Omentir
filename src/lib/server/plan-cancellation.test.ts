@@ -28,6 +28,8 @@ let promoResponse: Record<string, unknown>;
 let savedOffer: unknown;
 let otherBilling: Record<string, unknown> = {};
 let saveOfferFails = false;
+let uncancelWorks = true;
+let whopDown = false;
 const writes: Array<{ method: string; path: string; body: unknown }> = [];
 let writeApiVersion: string | null = null;
 
@@ -65,6 +67,7 @@ Object.assign(process.env, env);
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (whopDown) return Response.json({ error: "Unavailable" }, { status: 404 });
   const url = new URL(input instanceof Request ? input.url : String(input));
   const method = (init?.method || "GET").toUpperCase();
   const page = { end_cursor: null, start_cursor: null, has_next_page: false, has_previous_page: false };
@@ -73,6 +76,14 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     writes.push({ method, path: url.pathname, body: JSON.parse(String(init?.body ?? "null")) });
     if (url.pathname.endsWith("/promo_codes")) return Response.json(promoResponse);
     if (url.pathname.endsWith("/apply_promo_code")) return applyResponse();
+    if (url.pathname.endsWith("/uncancel")) {
+      if (uncancelWorks) {
+        for (const item of memberships) {
+          if (item.id === url.pathname.split("/").at(-2)) item.details = { ...item.details, cancel_at_period_end: false };
+        }
+      }
+      return Response.json({});
+    }
     return patchResponse(url.pathname.split("/").pop()!);
   }
   if (/\/memberships\/[^/]+$/.test(url.pathname)) {
@@ -117,6 +128,8 @@ const {
   getExtraSeatBilling,
   getPlanBilling,
   hasRenewingMonthlyPlan,
+  resumeOwnExtraSeats,
+  resumeOwnPlan,
 } = await import("./plan-cancellation");
 
 afterAll(() => {
@@ -135,6 +148,8 @@ beforeEach(() => {
   savedOffer = undefined;
   otherBilling = {};
   saveOfferFails = false;
+  uncancelWorks = true;
+  whopDown = false;
   renewal = {
     status: "active",
     cancel_at_period_end: false,
@@ -540,5 +555,49 @@ describe("everything that charges can be stopped from Settings", () => {
 
     memberships = [{ ...memberships[0], cancelAtPeriodEnd: true }];
     expect(await hasRenewingMonthlyPlan("me")).toBe(false);
+  });
+
+  // Settings asks this of every AppSumo buyer now. One who never had a plan
+  // must not read that it still renews because Whop is down.
+  test("Whop being down says nothing about a buyer with no sign of an old plan", async () => {
+    otherBilling = { provider: "appsumo" };
+    whopDown = true;
+    expect(await hasRenewingMonthlyPlan("me", false)).toBe(false);
+    expect(await hasRenewingMonthlyPlan("me")).toBe(true);
+  });
+});
+
+describe("taking a cancellation back", () => {
+  const ending = (id: string, endsAt: string): FakeMembership => ({
+    id, planId: solo, email: "me@example.com", cancelAtPeriodEnd: true,
+    details: { status: "active", cancel_at_period_end: true, current_period_end: endsAt },
+  });
+  const resumed = () => writes.map(({ path }) => path.match(/memberships\/(\w+)\/uncancel$/)?.[1]);
+
+  test("only the plan that lasts longest comes back, or two would charge", async () => {
+    memberships = [ending("first", "2027-01-05T00:00:00Z"), ending("second", "2027-01-20T00:00:00Z")];
+    await resumeOwnPlan("me");
+    expect(resumed()).toEqual(["second"]);
+  });
+
+  test("nothing is restarted beside a plan that still renews, or on someone else's plan", async () => {
+    memberships = [ending("old", "2027-01-05T00:00:00Z"), { id: "current", planId: solo, email: "me@example.com" }];
+    await resumeOwnPlan("me");
+    memberships = [{ ...ending("theirs", "2027-01-05T00:00:00Z"), metadata: { workspaceId: "someone-else" } }];
+    await expect(resumeOwnPlan("me")).rejects.toThrow("This plan has ended");
+    expect(writes).toEqual([]);
+  });
+
+  test("the plan is not reported kept while Whop is still going to end it", async () => {
+    memberships = [ending("mine", "2027-01-05T00:00:00Z")];
+    uncancelWorks = false;
+    await expect(resumeOwnPlan("me")).rejects.toThrow("did not take back");
+  });
+
+  test("extra seats come back on their own membership", async () => {
+    otherBilling = { seatMembershipId: "seats" };
+    memberships = [ending("plan", "2027-01-05T00:00:00Z"), { ...ending("seats", "2027-01-05T00:00:00Z") }];
+    await resumeOwnExtraSeats("me");
+    expect(resumed()).toEqual(["seats"]);
   });
 });

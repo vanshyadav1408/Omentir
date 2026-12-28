@@ -297,6 +297,15 @@ export async function cancelWhopMembershipAtPeriodEnd(membershipId: string) {
   return membership.current_period_end || undefined;
 }
 
+/** Take back a cancellation scheduled for the end of the paid period. */
+export async function resumeWhopMembership(membershipId: string) {
+  await getWhopClient().memberships.uncancel(membershipId);
+  // Read back, so nobody is told a plan continues that Whop is about to end.
+  if ((await getWhopRenewal(membershipId)).cancel_at_period_end) {
+    throw new Error(`Whop did not take back the cancellation of ${membershipId}.`);
+  }
+}
+
 // SDK 0.0.42 predates promo_code_id, renewal_price and apply_promo_code.
 const WHOP_PROMO_API_VERSION = { "Api-Version-Date": "2026-12-23" };
 

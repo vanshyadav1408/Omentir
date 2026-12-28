@@ -40,7 +40,12 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
     <>
       <ProductView
         profile={profile ?? undefined}
-        workspace={workspace}
+        workspace={{
+          id: workspace.id,
+          ownerId: workspace.ownerId,
+          name: workspace.name,
+          settings: workspace.settings,
+        }}
         faviconUrl={workspace.faviconUrl}
         workspaceName={workspace.name}
         saveAction={saveProductProfileAction}

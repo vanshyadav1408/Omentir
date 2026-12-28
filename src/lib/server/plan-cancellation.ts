@@ -11,6 +11,7 @@ import {
   discountNextSeatPayment,
   getWhopRenewal,
   listActiveWhopMembershipsByEmail,
+  resumeWhopMembership,
   type WhopActiveMembership,
   type WhopRenewal,
 } from "./whop";
@@ -144,14 +145,46 @@ export async function getPlanBilling(userId: string): Promise<MembershipBilling 
  * Whether a monthly plan still charges someone who now holds an AppSumo
  * license. Buying the license does not stop it.
  */
-export async function hasRenewingMonthlyPlan(userId: string) {
+export async function hasRenewingMonthlyPlan(userId: string, ifUnknown = true) {
   try {
     return (await ownMonthlyMemberships(userId)).memberships.some((membership) => !membership.cancelAtPeriodEnd);
   } catch (error) {
     console.error("[plan cancellation] Whop check failed:", error instanceof Error ? error.message : error);
     // Better to show a Cancel button with nothing behind it than hide a charge.
-    return true;
+    return ifUnknown;
   }
+}
+
+/**
+ * Take back a cancellation while the paid period still runs. With two plans
+ * ending, only the one that lasts longest comes back, or both would charge.
+ */
+export async function resumeOwnPlan(userId: string) {
+  const { memberships } = await ownMonthlyMemberships(userId, { includeEnding: true });
+  if (memberships.some((membership) => !membership.cancelAtPeriodEnd)) return;
+  const ending = await Promise.all(
+    memberships.map(async ({ membershipId }) => ({ membershipId, renewal: await getWhopRenewal(membershipId) })),
+  );
+  const [last] = ending.sort((a, b) =>
+    (b.renewal.current_period_end ?? "").localeCompare(a.renewal.current_period_end ?? ""));
+  if (!last) throw new Error("This plan has ended. Subscribe again from the Upgrade page.");
+  await resumeMembership(userId, last.membershipId, "plan");
+}
+
+export async function resumeOwnExtraSeats(userId: string) {
+  const seat = await ownSeatRenewal(userId);
+  if (!seat) throw new Error("No extra seats found for this account.");
+  if (seat.renewal.cancel_at_period_end) await resumeMembership(userId, seat.id, "extra seats");
+}
+
+async function resumeMembership(userId: string, membershipId: string, what: string) {
+  await resumeWhopMembership(membershipId);
+  await logAutomationRun({
+    workspaceId: userId,
+    kind: "webhook",
+    status: "completed",
+    message: `Took back the cancellation of Whop ${what} ${membershipId} from Settings.`,
+  });
 }
 
 /** Stop this login's extra LinkedIn seats from renewing. Pro is not touched. */

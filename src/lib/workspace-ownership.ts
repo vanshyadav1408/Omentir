@@ -1,4 +1,17 @@
+import type { Workspace } from "@/lib/server/types";
+
 export const ACTIVE_WORKSPACE_COOKIE = "omentir_workspace_id";
+
+/**
+ * A workspace as a teammate's browser may have it: what the plan includes,
+ * without what the owner pays, with which address, or told us at sign-up.
+ */
+export function workspaceForTeammate(workspace: Workspace): Workspace {
+  const { billing, onboarding: _onboarding, ...rest } = workspace;
+  if (!billing) return rest;
+  const { provider, plan, status, extraLinkedInSeats, appsumoTier, updatedAt } = billing;
+  return { ...rest, billing: { provider, plan, status, extraLinkedInSeats, appsumoTier, updatedAt } };
+}
 
 export function workspaceBelongsToOwner(
   workspace: { id: string; ownerId?: string },

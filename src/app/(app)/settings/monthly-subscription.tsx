@@ -59,8 +59,10 @@ export function BillingPanel({ title = "Billing", children }: { title?: string; 
 type Subscription = {
   membership: MembershipBilling | null;
   discount?: { price: string; fullPrice?: string; renewsAt: string } | null;
-  justCancelled: { endsAt: string | null } | null;
+  /** Null once they took the cancellation back on this page. */
+  justCancelled?: { endsAt: string | null } | null;
   onCancel: () => void;
+  onResume: () => void;
 };
 
 function renewalLabel(endsAt: string | null | undefined, price: string | undefined, timeZone: string) {
@@ -72,7 +74,7 @@ function renewalLabel(endsAt: string | null | undefined, price: string | undefin
 }
 
 function describeSubscription(
-  { membership, discount, justCancelled, onCancel }: Subscription,
+  { membership, discount, justCancelled, onCancel, onResume }: Subscription,
   billing: WorkspaceBilling | undefined,
   timeZone: string,
   email: string,
@@ -85,7 +87,7 @@ function describeSubscription(
   const price = monthlyPrice ? `${monthlyPrice}/month` : seats
     ? extraSeatMonthlyPriceLabel(membership?.monthlyUsd ?? billing?.extraSeatMonthlyUsd, extraSeats)
     : legacy ? null : "$49/month";
-  const cancelled = justCancelled ?? membership?.cancellation;
+  const cancelled = justCancelled === undefined ? membership?.cancellation : justCancelled;
   const renews = seats ? Boolean(billing?.seatMembershipId) : planRenewsOnWhop(billing);
   const periodEnd = membership?.currentPeriodEnd === undefined && !seats
     ? billing?.currentPeriodEnd
@@ -116,8 +118,10 @@ function describeSubscription(
     accessUntil,
     payerEmail,
     onCancel,
+    onResume,
     manageUrl: membership?.manageUrl || WHOP_ORDERS,
     canManage: renews && !cancelled,
+    canResume: renews && Boolean(cancelled),
   };
 }
 
@@ -205,18 +209,21 @@ export default function MonthlySubscriptions({
   timeZone,
   plan,
   seats,
+  resuming = false,
 }: {
   billing: WorkspaceBilling | undefined;
   email: string;
   timeZone: string;
   plan?: Subscription;
   seats?: Subscription & { count: number };
+  resuming?: boolean;
 }) {
   const items: BillingItem[] = [];
   if (plan) items.push(describeSubscription(plan, billing, timeZone, email));
   if (seats) items.push(describeSubscription(seats, billing, timeZone, email, seats.count));
   if (!items.length) return null;
   const renewing = items.filter((item) => item.canManage);
+  const ending = items.filter((item) => item.canResume);
   const cancelPlanLabel = items.length === 1
     ? "Cancel subscription"
     : billing?.plan === "startup" ? "Cancel monthly plan" : "Cancel Pro";
@@ -224,9 +231,22 @@ export default function MonthlySubscriptions({
   return (
     <section aria-label="Subscriptions" style={{ fontFamily: "var(--font-varta)" }}>
       <SubscriptionSummary items={items} />
-      {renewing.length ? (
+      {renewing.length || ending.length ? (
         <BillingPanel>
-          <ManageBilling items={renewing} />
+          {renewing.length ? <ManageBilling items={renewing} /> : null}
+          {ending.map(({ name, seats, accessUntil, onResume }) => (
+            <div key={name} className="flex items-center justify-between gap-4 py-4">
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-zinc-950">{seats ? "Keep extra seats" : `Keep ${name}`}</p>
+                <p className="mt-0.5 text-[13px] font-medium text-zinc-700">
+                  Monthly payments continue from {accessUntil}.
+                </p>
+              </div>
+              <button type="button" onClick={onResume} disabled={resuming} className="m3-btn m3-btn-filled h-8 shrink-0">
+                {seats ? "Keep seats" : "Keep plan"}
+              </button>
+            </div>
+          ))}
           {renewing.map(({ name, seats, accessUntil, onCancel }) => (
             <div key={name} className="flex items-center justify-between gap-4 py-4">
               <div className="min-w-0">
