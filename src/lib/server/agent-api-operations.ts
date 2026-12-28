@@ -948,6 +948,14 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
   }
   const senderAccountIds = await senderIdsFor(context.workspace.id, account.id, input.senderAccountIds ?? []);
   if (input.csvContents) await checkCsvLeads(context, input.csvContents);
+  // Settled before the agent is made: a missing booking link used to fail the
+  // call after that, and every retry left another agent behind.
+  const replyHandling =
+    input.replyHandling ??
+    (await defaultReplyHandling(context.workspace.id, input.bookingLink, customSteps));
+  const bookingLink = wantsOutreach
+    ? await resolveBookingLinkForMode(context.workspace.id, replyHandling, input.bookingLink)
+    : "";
 
   const agent = await createAgent(context.workspace.id, {
     name: input.name || input.groupName,
@@ -1008,14 +1016,6 @@ export async function createAgentResource(context: AgentApiContext, payload: unk
   } | null = null;
 
   if (wantsOutreach) {
-    const replyHandling =
-      input.replyHandling ??
-      (await defaultReplyHandling(context.workspace.id, input.bookingLink, customSteps));
-    const bookingLink = await resolveBookingLinkForMode(
-      context.workspace.id,
-      replyHandling,
-      input.bookingLink,
-    );
     const notifyOnReply = input.notifyOnReply ?? true;
     const sendWindow = sendWindowForOutreachAttach(input.sendWindow, undefined);
     try {
@@ -1165,8 +1165,26 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
   }
   const editsSenders =
     input.senderAccountIds !== undefined || input.skipExistingConnections !== undefined;
+  // Only these ask for outreach. Any other outreach option changes a sequence
+  // that is already there: a new tone must not start sending invites.
+  const asksForOutreach =
+    input.setupOutreach === true ||
+    input.steps !== undefined ||
+    input.replyHandling !== undefined ||
+    nextMode === "steal_customers";
+  const editsSequence =
+    editsSenders ||
+    [
+      input.bookingLink,
+      input.notifyOnReply,
+      input.messageTone,
+      input.campaignGoal,
+      input.writingRulesEnabled,
+      input.writingInstructions,
+      input.replyWritingRules,
+    ].some((value) => value !== undefined);
   const groupCampaigns =
-    input.linkedInAccountId || editsSenders
+    input.linkedInAccountId || editsSequence
       ? (await listCampaigns(context.workspace.id)).filter(
           (campaign) => campaign.groupId === agent.targetGroupId,
         )
@@ -1177,15 +1195,15 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     agents
       ? accountAfterAgentEdit(campaign, { ...agent, linkedInAccountId }, agents)
       : campaign.linkedInAccountId;
+  if (editsSequence && !asksForOutreach && !groupCampaigns.length) {
+    throw new AgentApiOperationError(
+      "This agent has no outreach yet, so there is nothing to change. Send setupOutreach true in the same call to start it.",
+      400,
+    );
+  }
   const sendersByCampaign = new Map<string, string[]>();
   let newSequenceSenderIds: string[] = [];
   if (editsSenders) {
-    if (
-      !groupCampaigns.length &&
-      !input.setupOutreach && !input.steps && !input.replyHandling && nextMode !== "steal_customers"
-    ) {
-      throw new AgentApiOperationError("Set up outreach before choosing who sends it or who it skips.", 400);
-    }
     if (input.senderAccountIds !== undefined) {
       for (const campaign of groupCampaigns) {
         sendersByCampaign.set(
@@ -1299,15 +1317,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     input.setupOutreach === true ||
     customSteps !== undefined ||
     input.replyHandling !== undefined ||
-    input.bookingLink !== undefined ||
-    input.notifyOnReply !== undefined ||
-    input.messageTone !== undefined ||
-    input.campaignGoal !== undefined ||
-    input.writingRulesEnabled !== undefined ||
-    input.writingInstructions !== undefined ||
-    input.replyWritingRules !== undefined ||
-    input.senderAccountIds !== undefined ||
-    input.skipExistingConnections !== undefined;
+    editsSequence;
 
   let outreach: {
     configured: boolean;
@@ -1331,12 +1341,6 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       (campaign) => campaign.groupId === updated.targetGroupId,
     );
     const existing = campaigns.find((campaign) => campaign.status === "active") ?? campaigns[0];
-    if (
-      !existing && (input.replyWritingRules !== undefined || input.writingRulesEnabled !== undefined) &&
-      !input.setupOutreach && !customSteps && !input.replyHandling && updated.mode !== "steal_customers"
-    ) {
-      throw new AgentApiOperationError("Set up outreach before changing AI writing rules.", 400);
-    }
     // An agent that already has outreach keeps the mode it runs on.
     const replyHandling =
       input.replyHandling ??
@@ -1414,6 +1418,11 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
       created = true;
       sequencesUpdated = 1;
     } else {
+      // The sequence is kept while an agent is leads only. Without this the
+      // call reported outreach as on and nothing was ever sent.
+      if (updated.leadsOnly && input.setupOutreach) {
+        updated = await allowOutreachOnAgent(context.workspace.id, updated.id);
+      }
       sequencesUpdated = await setOutreachPolicyForGroup(
         context.workspace.id,
         updated.targetGroupId,
@@ -1438,7 +1447,7 @@ export async function updateAgentResource(context: AgentApiContext, payload: unk
     }
 
     outreach = {
-      configured: true,
+      configured: !updated.leadsOnly,
       sequencesUpdated,
       created,
       replyHandling,
