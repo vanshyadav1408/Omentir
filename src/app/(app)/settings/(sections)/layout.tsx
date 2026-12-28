@@ -13,6 +13,7 @@ import { createPageMetadata } from "@/app/seo";
 import { isLocalMode } from "@/lib/runtime-mode";
 import { getBackfeedMode, ownerWorkspaceForBilling } from "@/lib/server/data";
 import { billingRenewsOnWhop, planRenewsOnWhop } from "@/lib/account-deletion";
+import { workspaceForTeammate } from "@/lib/workspace-ownership";
 import {
   getExtraSeatBilling,
   getPlanBilling,
@@ -63,9 +64,10 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     syncHostedWorkspaceBilling(billedWorkspace),
     !isLocalMode() && planRenewsOnWhop(billedWorkspace.billing) ? getPlanBilling(userId) : null,
     // Only Whop writes a period end, so one on an AppSumo license means this
-    // account had a monthly plan.
-    !isLocalMode() && billedWorkspace.billing?.provider === "appsumo" && billedWorkspace.billing.currentPeriodEnd
-      ? hasRenewingMonthlyPlan(userId)
+    // account had a monthly plan. Many plans never got one, so Whop is asked
+    // either way, and it only counts for an answer when Whop has none.
+    !isLocalMode() && billedWorkspace.billing?.provider === "appsumo"
+      ? hasRenewingMonthlyPlan(userId, Boolean(billedWorkspace.billing.currentPeriodEnd))
       : false,
   ]);
   const workspace = teammate ? access.workspace : ownWorkspace;
@@ -96,7 +98,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
   return (
     <>
       <SettingsView
-        workspace={workspace}
+        workspace={teammate ? workspaceForTeammate(workspace) : workspace}
         linkedInAccounts={[]}
         user={{ name: userName, email: userEmail, imageUrl }}
         saveAction={saveSettingsAction}

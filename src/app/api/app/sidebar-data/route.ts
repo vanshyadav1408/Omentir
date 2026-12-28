@@ -35,6 +35,7 @@ import {
   listVerifiedLinkedInAccounts,
 } from "@/lib/server/linkedin-accounts";
 import { hasActiveSubscription } from "@/lib/server/subscription";
+import { workspaceBelongsToOwner } from "@/lib/workspace-ownership";
 import { loadAgentStatusFacts } from "@/lib/server/agent-status";
 import { loadLinkedInHealth } from "@/lib/server/linkedin-health";
 import { listLinkedInInbox } from "@/lib/server/linkedin";
@@ -131,6 +132,7 @@ async function reconcileActivityForSidebar(workspaceId: string) {
 async function loadFirestoreResource(
   item: string,
   workspace: Workspace,
+  userId: string,
   cache: SidebarFetchCache,
 ) {
   const workspaceId = workspace.id;
@@ -141,7 +143,10 @@ async function loadFirestoreResource(
 
   if (resource === "agents") return { agents: await requestAgents(workspaceId, cache) };
   if (resource === "agentStatus") return { agentStatus: await loadAgentStatusFacts(workspace) };
-  if (resource === "agentApiKeys") return { agentApiKeys: await listAgentApiKeys(workspaceId) };
+  // The Assistants page is the owner's, but every page load asks for this.
+  if (resource === "agentApiKeys") {
+    return { agentApiKeys: workspaceBelongsToOwner(workspace, userId) ? await listAgentApiKeys(workspaceId) : [] };
+  }
   if (resource === "groups") return { groups: await requestGroups(workspaceId, cache) };
   if (resource === "leadPage") {
     const [leads, groups] = await Promise.all([
@@ -254,7 +259,7 @@ export async function GET(request: Request) {
     if (!subscribed) return subscriptionRequired();
     const cache: SidebarFetchCache = {};
     const results = await Promise.all(
-      requestedResources.map((item) => loadFirestoreResource(item, workspace, cache)),
+      requestedResources.map((item) => loadFirestoreResource(item, workspace, userId, cache)),
     );
     if (results.every((result) => result !== null)) {
       return NextResponse.json(Object.assign({}, ...results));

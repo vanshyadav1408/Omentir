@@ -1,9 +1,11 @@
+import type { Workspace } from "./server/types";
 import { describe, expect, test } from "bun:test";
 import {
   isOriginalWorkspace,
   ownerBillingWorkspaceIds,
   workspaceBelongsToOwner,
   workspaceDisplayName,
+  workspaceForTeammate,
   workspaceIsRemovedOnDelete,
 } from "./workspace-ownership";
 
@@ -49,4 +51,25 @@ describe("ownerBillingWorkspaceIds", () => {
     expect(ownerBillingWorkspaceIds("user_1", "ws_extra").sort()).toEqual(["user_1", "ws_extra"]);
     expect(ownerBillingWorkspaceIds("user_1")).toEqual(["user_1"]);
   });
+});
+
+// Settings hands the workspace to the browser, where a teammate can read it.
+test("a teammate gets what the plan includes, not what the owner pays or told us", () => {
+  const workspace = {
+    id: "w", ownerId: "owner", name: "Acme", settings: { dailyInviteLimit: 10 },
+    onboarding: { source: "Google", role: "Founder", companySize: "2-10", goal: "sell" },
+    billing: {
+      provider: "appsumo", plan: "lifetime", status: "active", updatedAt: "2026-12-01",
+      extraLinkedInSeats: 2, appsumoTier: 3, appsumoLicenseKey: "key", payerEmail: "owner@example.com",
+      seatMembershipId: "mem", extraSeatMonthlyUsd: 80, currentPeriodEnd: "2027-01-01",
+      cancelOffer: { price: "$24.50", fullPrice: "$49", renewsAt: "2027-01-01", usedAt: "2026-12-01" },
+    },
+  } as unknown as Workspace;
+  expect(workspaceForTeammate(workspace)).toEqual({
+    id: "w", ownerId: "owner", name: "Acme", settings: workspace.settings,
+    billing: {
+      provider: "appsumo", plan: "lifetime", status: "active", updatedAt: "2026-12-01",
+      extraLinkedInSeats: 2, appsumoTier: 3,
+    },
+  } as Workspace);
 });

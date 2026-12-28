@@ -100,6 +100,9 @@ import {
   cancelOwnExtraSeats,
   cancelOwnPlan,
   getCancelOffer,
+  hasRenewingMonthlyPlan,
+  resumeOwnExtraSeats,
+  resumeOwnPlan,
 } from "@/lib/server/plan-cancellation";
 import { addExclusions, listExclusions, removeExclusion } from "@/lib/server/blacklist";
 import {
@@ -1201,6 +1204,24 @@ export async function cancelExtraSeatsAction() {
   });
 }
 
+export async function resumePlanAction() {
+  return withActionErrors(async () => {
+    const { userId } = await auth();
+    if (!userId) throw new Error("Unauthorized");
+    if (isLocalMode()) throw new Error("A self-hosted Omentir has no plan to resume.");
+    await resumeOwnPlan(userId);
+  });
+}
+
+export async function resumeExtraSeatsAction() {
+  return withActionErrors(async () => {
+    const { userId } = await auth();
+    if (!userId) throw new Error("Unauthorized");
+    if (isLocalMode()) throw new Error("A self-hosted Omentir has no seats to resume.");
+    await resumeOwnExtraSeats(userId);
+  });
+}
+
 export async function getCancelOfferAction() {
   return withActionErrors(async () => {
     const { userId } = await auth();
@@ -1234,7 +1255,12 @@ async function deleteOmentirAccountActionImpl() {
   if (!userId) throw new Error("Unauthorized");
   if (isLocalMode()) throw new Error("A self-hosted Omentir has no account to delete.");
   const workspaces = await listWorkspacesForOwner(userId);
-  if (workspaces.some((workspace) => billingRenewsOnWhop(workspace.billing))) {
+  const hasAppSumoLicense = workspaces.some(({ billing }) => billing?.provider === "appsumo");
+  if (
+    workspaces.some((workspace) => billingRenewsOnWhop(workspace.billing)) ||
+    // The license hides an earlier monthly plan that may still charge.
+    (hasAppSumoLicense && (await hasRenewingMonthlyPlan(userId)))
+  ) {
     throw new Error(
       "You still have an active Whop subscription. Cancel it in the Subscription tab. Once the paid period ends, you can delete your account here.",
     );

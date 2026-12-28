@@ -45,7 +45,7 @@ export default async function UpgradePage() {
           : undefined
       }
       subscribeCta={subscribed ? undefined : "Subscribe"}
-      pastCustomer={isPastCustomerStatus(workspace.billing?.status)}
+      regular={subscribed || isPastCustomerStatus(workspace.billing?.status)}
     />
   );
 }

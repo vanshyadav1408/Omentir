@@ -1,6 +1,7 @@
 "use client";
 
 import { unwrapAction, type ActionFailure } from "@/lib/action-result";
+import { resumeExtraSeatsAction, resumePlanAction } from "@/app/actions";
 import { userFacingError, useToast } from "@/app/toast";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -541,15 +542,28 @@ export default function SettingsView({
     localMode || workspace.billing?.status === "active" || workspace.billing?.status === "bypassed";
   const [cancelPlanOpen, setCancelPlanOpen] = useState(false);
   // Stored billing keeps saying active until Whop ends the paid period.
-  const [justCancelled, setJustCancelled] = useState<{ endsAt: string | null } | null>(null);
+  // Null once they took a cancellation back on this page.
+  const [justCancelled, setJustCancelled] = useState<{ endsAt: string | null } | null>();
   const [cancelSeatsOpen, setCancelSeatsOpen] = useState(false);
-  const [justCancelledSeats, setJustCancelledSeats] = useState<{ endsAt: string | null } | null>(null);
+  const [justCancelledSeats, setJustCancelledSeats] = useState<{ endsAt: string | null } | null>();
+  const [resuming, startResuming] = useTransition();
   const [acceptedOffer, setAcceptedOffer] = useState<{ price: string; renewsAt: string } | null>(null);
   const [acceptedSeatOffer, setAcceptedSeatOffer] = useState<CancelOffer | null>(null);
   const savedOffer = acceptedOffer ?? ownBilling?.cancelOffer;
   // It covers one payment, so it stops counting once that payment is due.
   const discount = savedOffer && new Date(savedOffer.renewsAt) > new Date() ? savedOffer : null;
   const [notifFlags, setNotifFlags] = useState({ campaign: true, product: true });
+
+  function keepRenewing(resume: () => Promise<void | ActionFailure>, onResumed: () => void) {
+    startResuming(async () => {
+      try {
+        unwrapAction(await resume());
+        onResumed();
+      } catch (error) {
+        showError(userFacingError(error, "The cancellation could not be taken back."));
+      }
+    });
+  }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1089,6 +1103,7 @@ export default function SettingsView({
                       discount,
                       justCancelled,
                       onCancel: () => setCancelPlanOpen(true),
+                      onResume: () => keepRenewing(resumePlanAction, () => setJustCancelled(null)),
                     } : undefined}
                     seats={extraLinkedInSeats > 0 ? {
                       count: extraLinkedInSeats,
@@ -1096,7 +1111,9 @@ export default function SettingsView({
                       discount: acceptedSeatOffer ?? seatBilling?.discount,
                       justCancelled: justCancelledSeats,
                       onCancel: () => setCancelSeatsOpen(true),
+                      onResume: () => keepRenewing(resumeExtraSeatsAction, () => setJustCancelledSeats(null)),
                     } : undefined}
+                    resuming={resuming}
                   />
                 </div>
 
@@ -1149,7 +1166,7 @@ export default function SettingsView({
                   deleteAccountAction={deleteAccountAction}
                   onLinkedInDataDeleted={linkedInAccountsResource.reload}
                   showAccountDeletion={!localMode}
-                  subscriptionStillRenews={subscriptionStillRenews}
+                  subscriptionStillRenews={subscriptionStillRenews || (oldPlanStillRenews && !justCancelled)}
                   hasAppSumoLicense={Boolean(appSumoTier)}
                 />
               </>
