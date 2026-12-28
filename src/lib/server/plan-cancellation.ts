@@ -21,15 +21,18 @@ function ownsMembership(membership: WhopActiveMembership, userId: string, verifi
   return buyer ? buyer === userId : verifiedEmails.includes(membership.payerEmail);
 }
 
-async function ownMonthlyMemberships(userId: string, options?: { includeEnding: boolean }) {
+async function ownMonthlyMemberships(userId: string, { includeEnding = false } = {}) {
   const [workspace, user] = await Promise.all([getWorkspace(userId), currentUser()]);
   const verifiedEmails = verifiedUserEmails(user);
   const payerEmail = workspace.billing?.payerEmail?.trim().toLowerCase();
   const emails = new Set([...(payerEmail ? [payerEmail] : []), ...verifiedEmails]);
 
+  // A plan with a failed payment is still being charged, and this is the only
+  // place to stop it.
+  const statuses = ["past_due" as const, ...(includeEnding ? (["canceling"] as const) : [])];
   const memberships = new Map<string, WhopActiveMembership>();
   for (const email of emails) {
-    for (const membership of await listActiveWhopMembershipsByEmail(email, options)) {
+    for (const membership of await listActiveWhopMembershipsByEmail(email, statuses)) {
       if (membership.plan === "lifetime" || !ownsMembership(membership, userId, verifiedEmails)) continue;
       memberships.set(membership.membershipId, membership);
     }
@@ -39,8 +42,8 @@ async function ownMonthlyMemberships(userId: string, options?: { includeEnding: 
 
 /**
  * Stop this login's own monthly plan from renewing, without sending them to
- * Whop. Throws when no plan could be proven theirs, so the caller can offer
- * Whop instead of claiming a cancellation that did not happen.
+ * Whop. Throws when no plan could be proven theirs, so the caller never claims
+ * a cancellation that did not happen.
  */
 export async function cancelOwnPlan(userId: string) {
   // Someone who cancelled and bought again can hold two plans at once. Stop
@@ -81,6 +84,47 @@ export async function getPlanCancellation(userId: string): Promise<{ endsAt: str
   }
 }
 
+/**
+ * Whether a monthly plan still charges someone who now holds an AppSumo
+ * license. Buying the license does not stop it.
+ */
+export async function hasRenewingMonthlyPlan(userId: string) {
+  try {
+    return (await ownMonthlyMemberships(userId)).memberships.some((membership) => !membership.cancelAtPeriodEnd);
+  } catch (error) {
+    console.error("[plan cancellation] Whop check failed:", error instanceof Error ? error.message : error);
+    // Better to show a Cancel button with nothing behind it than hide a charge.
+    return true;
+  }
+}
+
+/** Stop this login's extra LinkedIn seats from renewing. Pro is not touched. */
+export async function cancelOwnExtraSeats(userId: string) {
+  const id = (await getWorkspace(userId)).billing?.seatMembershipId;
+  if (!id) throw new Error("No extra seats found for this account.");
+  const endsAt = await cancelWhopMembershipAtPeriodEnd(id);
+  await logAutomationRun({
+    workspaceId: userId,
+    kind: "webhook",
+    status: "completed",
+    message: `Cancelled Whop extra seats ${id} at period end from Settings.`,
+  });
+  return { endsAt: endsAt ?? null };
+}
+
+/** Same as getPlanCancellation, for the extra seats. */
+export async function getExtraSeatCancellation(userId: string): Promise<{ endsAt: string | null } | null> {
+  try {
+    const id = (await getWorkspace(userId)).billing?.seatMembershipId;
+    if (!id) return null;
+    const renewal = await getWhopRenewal(id);
+    return renewal.cancel_at_period_end ? { endsAt: renewal.current_period_end ?? null } : null;
+  } catch (error) {
+    console.error("[plan cancellation] Whop seat check failed:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
 export type CancelOffer = { price: string; fullPrice: string; renewsAt: string };
 
 function usd(amount: number) {
@@ -97,6 +141,8 @@ async function findCancelOffer(userId: string) {
   const { workspace, membershipIds } = await ownMonthlyMemberships(userId);
   // With two plans, a discount on one would leave the other at full price.
   if (workspace.billing?.cancelOffer || membershipIds.length !== 1) return null;
+  // An AppSumo license already gives them everything the monthly plan would.
+  if (workspace.billing?.provider === "appsumo") return null;
 
   const [membershipId] = membershipIds;
   const renewal = await getWhopRenewal(membershipId);

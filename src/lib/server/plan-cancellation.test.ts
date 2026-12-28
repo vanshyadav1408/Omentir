@@ -13,6 +13,7 @@ type FakeMembership = {
   email: string;
   metadata?: Record<string, unknown>;
   cancelAtPeriodEnd?: boolean;
+  status?: string;
 };
 
 let memberships: FakeMembership[] = [];
@@ -21,6 +22,7 @@ let patchResponse: (id: string) => Response;
 let renewal: Record<string, unknown>;
 let applyResponse: () => Response;
 let savedOffer: unknown;
+let otherBilling: Record<string, unknown> = {};
 let saveOfferFails = false;
 const writes: Array<{ method: string; path: string; body: unknown }> = [];
 let writeApiVersion: string | null = null;
@@ -32,7 +34,7 @@ mock.module("./auth", () => ({
   },
 }));
 mock.module("./data", () => ({
-  getWorkspace: async () => ({ billing: { payerEmail, cancelOffer: savedOffer } }),
+  getWorkspace: async () => ({ billing: { ...otherBilling, payerEmail, cancelOffer: savedOffer } }),
   saveCancelOffer: async (_ownerId: string, offer: unknown) => {
     if (saveOfferFails) throw new Error("Firestore is down");
     savedOffer = offer;
@@ -77,7 +79,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const statuses = url.searchParams.getAll("statuses[]").concat(url.searchParams.getAll("statuses"));
   return Response.json({
     data: memberships
-      .filter((item) => statuses.includes(item.cancelAtPeriodEnd ? "canceling" : "active"))
+      .filter((item) => statuses.includes(item.status ?? (item.cancelAtPeriodEnd ? "canceling" : "active")))
       .filter((item) => url.search.includes(encodeURIComponent(`user ${item.email}`)) || url.searchParams.getAll("user_ids[]").includes(`user ${item.email}`))
       .map((item) => ({
         id: item.id,
@@ -91,7 +93,15 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   });
 }) as typeof fetch;
 
-const { acceptCancelOffer, cancelOwnPlan, getCancelOffer, getPlanCancellation } = await import("./plan-cancellation");
+const {
+  acceptCancelOffer,
+  cancelOwnExtraSeats,
+  cancelOwnPlan,
+  getCancelOffer,
+  getExtraSeatCancellation,
+  getPlanCancellation,
+  hasRenewingMonthlyPlan,
+} = await import("./plan-cancellation");
 
 afterAll(() => {
   globalThis.fetch = realFetch;
@@ -107,6 +117,7 @@ beforeEach(() => {
   writes.length = 0;
   process.env.WHOP_CANCEL_OFFER_CODE = env.WHOP_CANCEL_OFFER_CODE;
   savedOffer = undefined;
+  otherBilling = {};
   saveOfferFails = false;
   renewal = {
     status: "active",
@@ -286,5 +297,56 @@ describe("getPlanCancellation", () => {
     payerEmail = "victim@example.com";
     memberships = [{ ...ending, email: "victim@example.com" }];
     expect(await getPlanCancellation("me")).toBeNull();
+  });
+});
+
+// Settings no longer links to Whop, so anything still charging must be
+// stoppable here or the customer cannot stop paying at all.
+describe("everything that charges can be stopped from Settings", () => {
+  test("a plan whose last payment failed can be cancelled, but gets no discount", async () => {
+    memberships = [{ id: "mine", planId: solo, email: "me@example.com", status: "past_due" }];
+    renewal = { ...renewal, status: "past_due" };
+
+    expect(await getCancelOffer("me")).toBeNull();
+    await cancelOwnPlan("me");
+    expect(writes.map((write) => write.path)).toEqual(["/api/v1/memberships/mine"]);
+  });
+
+  test("cancelling extra seats ends only the seats, after the paid period", async () => {
+    memberships = [{ id: "pro", planId: solo, email: "me@example.com" }];
+    otherBilling = { seatMembershipId: "seats" };
+
+    expect(await cancelOwnExtraSeats("me")).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
+    expect(writes).toEqual([
+      { method: "PATCH", path: "/api/v1/memberships/seats", body: { cancel_at_period_end: true } },
+    ]);
+  });
+
+  test("seats are not reported cancelled when there are none or Whop still renews them", async () => {
+    await expect(cancelOwnExtraSeats("me")).rejects.toThrow("No extra seats");
+    expect(writes).toEqual([]);
+
+    otherBilling = { seatMembershipId: "seats" };
+    patchResponse = (id) => Response.json({ id, status: "active", cancel_at_period_end: false });
+    await expect(cancelOwnExtraSeats("me")).rejects.toThrow("did not schedule");
+  });
+
+  test("cancelled seats still show as cancelled after a reload", async () => {
+    otherBilling = { seatMembershipId: "seats" };
+    expect(await getExtraSeatCancellation("me")).toBeNull();
+    renewal = { ...renewal, cancel_at_period_end: true };
+    expect(await getExtraSeatCancellation("me")).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
+  });
+
+  test("an AppSumo buyer is told about an old monthly plan only while it renews, and is not sold it again", async () => {
+    otherBilling = { provider: "appsumo" };
+    expect(await hasRenewingMonthlyPlan("me")).toBe(false);
+
+    memberships = [{ id: "old", planId: solo, email: "me@example.com" }];
+    expect(await hasRenewingMonthlyPlan("me")).toBe(true);
+    expect(await getCancelOffer("me")).toBeNull();
+
+    memberships = [{ ...memberships[0], cancelAtPeriodEnd: true }];
+    expect(await hasRenewingMonthlyPlan("me")).toBe(false);
   });
 });

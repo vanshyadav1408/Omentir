@@ -18,6 +18,7 @@ import {
   type CancellingAnswers,
 } from "@/lib/posthog-cancelling";
 import { unwrapAction } from "@/lib/action-result";
+import { hostedSupportEmail } from "@/lib/hosted-identity";
 import type { CancelOffer } from "@/lib/server/plan-cancellation";
 import { formatZonedDate } from "@/lib/time-zone";
 
@@ -84,9 +85,8 @@ function Options({
 }
 
 /**
- * Collect feedback, offer one discount, then cancel right here. Whop asks for a cancellation reason
- * on its own page and has no setting to turn that off, so the buyer only goes
- * there if cancelling from Omentir fails.
+ * Collect feedback, offer one discount, then cancel right here. Nobody is sent
+ * to Whop to cancel: its page asks for a reason again and skips our offer.
  */
 export default function CancelPlanDialog({
   timeZone,
@@ -302,11 +302,11 @@ export default function CancelPlanDialog({
               "We could not apply the discount. Try again."
             ) : (
               <>
-                We could not cancel your plan.{" "}
-                <a href="/billing/manage" target="_blank" rel="noopener noreferrer" className="font-semibold underline">
-                  Cancel on Whop
-                </a>{" "}
-                or try again.
+                We could not cancel your plan. Try again, or email{" "}
+                <a href={`mailto:${hostedSupportEmail()}`} className="font-semibold underline">
+                  {hostedSupportEmail()}
+                </a>
+                .
               </>
             )}
           </p>

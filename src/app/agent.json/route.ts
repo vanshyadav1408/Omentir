@@ -94,7 +94,7 @@ export async function GET() {
         },
         {
           action: "buy or change a subscription",
-          routes: ["/pricing", "/checkout", "/upgrade", "/billing/manage"],
+          routes: ["/pricing", "/checkout", "/upgrade", "/settings"],
         },
         {
           action: "connect or disconnect LinkedIn, delete LinkedIn data, or mint an API key",

@@ -91,7 +91,12 @@ import {
 } from "@/lib/server/linkedin";
 import { deleteOwnerLinkedInData, forgetLinkedInSession } from "@/lib/server/linkedin-accounts";
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
-import { acceptCancelOffer, cancelOwnPlan, getCancelOffer } from "@/lib/server/plan-cancellation";
+import {
+  acceptCancelOffer,
+  cancelOwnExtraSeats,
+  cancelOwnPlan,
+  getCancelOffer,
+} from "@/lib/server/plan-cancellation";
 import { addExclusions, listExclusions, removeExclusion } from "@/lib/server/blacklist";
 import {
   BLOCKABLE_COUNTRIES,
@@ -1168,6 +1173,15 @@ export async function cancelPlanAction() {
     if (!userId) throw new Error("Unauthorized");
     if (isLocalMode()) throw new Error("A self-hosted Omentir has no plan to cancel.");
     return cancelOwnPlan(userId);
+  });
+}
+
+export async function cancelExtraSeatsAction() {
+  return withActionErrors(async () => {
+    const { userId } = await auth();
+    if (!userId) throw new Error("Unauthorized");
+    if (isLocalMode()) throw new Error("A self-hosted Omentir has no seats to cancel.");
+    return cancelOwnExtraSeats(userId);
   });
 }
 

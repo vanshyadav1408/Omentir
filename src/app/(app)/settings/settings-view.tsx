@@ -19,7 +19,6 @@ import {
   normalizeDailyDigestHour,
 } from "@/lib/daily-digest";
 import { extraLinkedInSeatsCount, extraSeatMonthlyPriceLabel } from "@/lib/linkedin-seat-pricing";
-import { WHOP_MEMBERSHIPS_URL } from "@/lib/whop-billing-url";
 import LinkedInSeatsCard from "./linkedin-seats-card";
 import BlacklistPanel from "./blacklist-panel";
 import LinkedInHealthCard, {
@@ -35,6 +34,7 @@ import BackfeedSwitch from "@/app/backfeed-switch";
 import { ToggleRow } from "@/app/ui/toggle-row";
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
 import CancelPlanDialog from "./cancel-plan-dialog";
+import CancelSeatsDialog from "./cancel-seats-dialog";
 import DataControlsPanel from "./data-controls-panel";
 import PaymentHistory from "./payment-history";
 import ThemePicker from "./theme-picker";
@@ -57,6 +57,9 @@ type SettingsViewProps = {
   accountBilling?: Workspace["billing"];
   /** Set when Whop already has the plan ending instead of renewing. */
   planCancellation: { endsAt: string | null } | null;
+  seatCancellation: { endsAt: string | null } | null;
+  /** An AppSumo buyer whose earlier monthly plan still charges them. */
+  oldPlanStillRenews: boolean;
   teammate?: boolean;
   // Backfeed stopped itself in this workspace while its switch is on.
   backfeedStopped?: boolean;
@@ -184,13 +187,16 @@ function SubscriptionCard({
   status,
   manageHref,
   onCancel,
+  cancelLabel = "Cancel plan",
 }: {
   name: string;
   price: string;
   detail: React.ReactNode;
   status: { label: string; cls: string };
-  manageHref: string;
+  /** Only AppSumo licenses, which can only be changed on AppSumo. */
+  manageHref?: string;
   onCancel?: () => void;
+  cancelLabel?: string;
 }) {
   return (
     <div className="rounded-md border border-zinc-200 bg-white p-5">
@@ -212,31 +218,35 @@ function SubscriptionCard({
         </span>
       </div>
 
-      <div className="mt-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-        <a
-          href={manageHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{ fontFamily: "var(--font-varta)" }}
-          className="flex h-9 cursor-pointer items-center justify-center gap-0.5 rounded-md bg-[#ba3871] px-4 text-[13px] font-semibold text-white shadow-[0_8px_24px_rgba(255,255,255,0.12)] transition hover:brightness-[0.98]"
-        >
-          <span className="leading-none">Manage plan</span>
-          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-        </a>
-        {onCancel ? (
-          <button
-            type="button"
-            onClick={onCancel}
-            style={{ fontFamily: "var(--font-varta)" }}
-            className="flex h-9 cursor-pointer items-center justify-center rounded-md border border-zinc-200 bg-white px-4 text-[13px] font-semibold leading-none text-zinc-950 transition hover:bg-zinc-50"
-          >
-            Cancel plan
-          </button>
-        ) : null}
-      </div>
+      {manageHref || onCancel ? (
+        <div className="mt-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+          {manageHref ? (
+            <a
+              href={manageHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ fontFamily: "var(--font-varta)" }}
+              className="flex h-9 cursor-pointer items-center justify-center gap-0.5 rounded-md bg-[#ba3871] px-4 text-[13px] font-semibold text-white shadow-[0_8px_24px_rgba(255,255,255,0.12)] transition hover:brightness-[0.98]"
+            >
+              <span className="leading-none">Manage plan</span>
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="5" y1="12" x2="19" y2="12" />
+                <polyline points="12 5 19 12 12 19" />
+              </svg>
+            </a>
+          ) : null}
+          {onCancel ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              style={{ fontFamily: "var(--font-varta)" }}
+              className="flex h-9 cursor-pointer items-center justify-center rounded-md border border-zinc-200 bg-white px-4 text-[13px] font-semibold leading-none text-zinc-950 transition hover:bg-zinc-50"
+            >
+              {cancelLabel}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -456,6 +466,8 @@ export default function SettingsView({
   notificationsEnabled = true,
   accountBilling,
   planCancellation,
+  seatCancellation,
+  oldPlanStillRenews,
   teammate = false,
   backfeedStopped = false,
 }: SettingsViewProps) {
@@ -554,6 +566,9 @@ export default function SettingsView({
   // Stored billing keeps saying active until Whop ends the paid period.
   const [justCancelled, setJustCancelled] = useState<{ endsAt: string | null } | null>(null);
   const cancelledPlan = justCancelled ?? planCancellation;
+  const [cancelSeatsOpen, setCancelSeatsOpen] = useState(false);
+  const [justCancelledSeats, setJustCancelledSeats] = useState<{ endsAt: string | null } | null>(null);
+  const cancelledSeats = justCancelledSeats ?? seatCancellation;
   const [acceptedOffer, setAcceptedOffer] = useState<{ price: string; renewsAt: string } | null>(null);
   const savedOffer = acceptedOffer ?? ownBilling?.cancelOffer;
   // It covers one payment, so it stops counting once that payment is due.
@@ -1092,7 +1107,7 @@ export default function SettingsView({
                     name={planName}
                     price={planPrice}
                     status={billing}
-                    manageHref={appSumoTier ? APPSUMO_PRODUCTS_URL : "/billing/manage"}
+                    manageHref={appSumoTier ? APPSUMO_PRODUCTS_URL : undefined}
                     onCancel={planRenewsOnWhop && !cancelledPlan ? () => setCancelPlanOpen(true) : undefined}
                     detail={
                       appSumoTier ? (
@@ -1117,21 +1132,16 @@ export default function SettingsView({
                       )
                     }
                   />
-                  {/* Only Whop writes a period end, so one on an AppSumo
-                      license means this account had a monthly plan. Its
-                      Manage button now opens AppSumo, so link Whop here. */}
-                  {appSumoTier && ownBilling?.currentPeriodEnd ? (
+                  {appSumoTier && oldPlanStillRenews && !justCancelled ? (
                     <p className="text-[13px] font-medium text-zinc-700">
-                      If you still have a monthly Omentir plan, the license does not cancel it.{" "}
-                      <a
-                        href="/billing/manage"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-zinc-950 underline"
+                      Your earlier monthly plan still renews.{" "}
+                      <button
+                        type="button"
+                        onClick={() => setCancelPlanOpen(true)}
+                        className="cursor-pointer font-semibold text-zinc-950 underline"
                       >
-                        Manage it on Whop
-                      </a>
-                      .
+                        Cancel plan
+                      </button>
                     </p>
                   ) : null}
                   {extraLinkedInSeats > 0 ? (
@@ -1142,8 +1152,21 @@ export default function SettingsView({
                         extraLinkedInSeats,
                       )}
                       status={billing}
-                      manageHref={WHOP_MEMBERSHIPS_URL}
-                      detail={
+                      cancelLabel="Cancel seats"
+                      onCancel={
+                        ownBilling?.seatMembershipId && !cancelledSeats ? () => setCancelSeatsOpen(true) : undefined
+                      }
+                      detail={cancelledSeats ? (
+                        <>
+                          Cancelled. You keep them until{" "}
+                          {formatZonedDate(
+                            cancelledSeats.endsAt ?? undefined,
+                            timeZone,
+                            { month: "long", day: "numeric", year: "numeric" },
+                            "the end of your billing period",
+                          )}
+                        </>
+                      ) : (
                         <>
                           {extraLinkedInSeats} extra LinkedIn{" "}
                           {extraLinkedInSeats === 1 ? "account" : "accounts"} on top of the{" "}
@@ -1152,7 +1175,7 @@ export default function SettingsView({
                             : "included account"}
                           .
                         </>
-                      }
+                      )}
                     />
                   ) : null}
                 </div>
@@ -1170,6 +1193,16 @@ export default function SettingsView({
                     onCancelled={(endsAt) => {
                       setJustCancelled({ endsAt });
                       setCancelPlanOpen(false);
+                    }}
+                  />
+                ) : null}
+
+                {cancelSeatsOpen ? (
+                  <CancelSeatsDialog
+                    onClose={() => setCancelSeatsOpen(false)}
+                    onCancelled={(endsAt) => {
+                      setJustCancelledSeats({ endsAt });
+                      setCancelSeatsOpen(false);
                     }}
                   />
                 ) : null}

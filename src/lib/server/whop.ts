@@ -63,9 +63,7 @@ export function getWhopClient() {
 }
 
 export type WhopActiveMembership = {
-  memberId: string;
   membershipId: string;
-  manageUrl?: string;
   plan: BillingPlan;
   payerEmail: string;
   currentPeriodEnd?: string;
@@ -194,11 +192,12 @@ export async function findActiveWhopMembershipByEmail(email: string) {
 /**
  * Every active plan this buyer holds. Extra LinkedIn seats are a separate product and not included.
  * Whop's "active" filter leaves out a plan set to end with its paid period, although
- * that plan's own status still says active. Pass includeEnding to get those too.
+ * that plan's own status still says active. Pass "canceling" in alsoStatuses to get
+ * those too, and "past_due" for a plan whose last payment failed.
  */
 export async function listActiveWhopMembershipsByEmail(
   email: string,
-  { includeEnding = false } = {},
+  alsoStatuses: Array<"canceling" | "past_due"> = [],
 ): Promise<WhopActiveMembership[]> {
   const companyId = process.env.WHOP_COMPANY_ID;
   if (!companyId) return [];
@@ -244,7 +243,7 @@ export async function listActiveWhopMembershipsByEmail(
     // "completed" covers the lifetime plan: a one-time purchase finishes its
     // payment schedule immediately and still carries access, so recovery would
     // miss those buyers if we only looked at renewing memberships.
-    statuses: ["active", "trialing", "completed", ...(includeEnding ? (["canceling"] as const) : [])],
+    statuses: ["active", "trialing", "completed", ...alsoStatuses],
     first: 10,
   });
 
@@ -256,9 +255,7 @@ export async function listActiveWhopMembershipsByEmail(
     if (!matchedPlan) return [];
 
     return [{
-      memberId: member.id,
       membershipId: membership.id,
-      manageUrl: membership.manage_url || undefined,
       plan: matchedPlan.plan,
       payerEmail: membership.user?.email?.trim().toLowerCase() || normalizedEmail,
       currentPeriodEnd: unixToIso(membership.renewal_period_end),

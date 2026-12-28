@@ -13,7 +13,11 @@ import { createPageMetadata } from "@/app/seo";
 import { isLocalMode } from "@/lib/runtime-mode";
 import { getBackfeedMode, ownerWorkspaceForBilling } from "@/lib/server/data";
 import { billingRenewsOnWhop } from "@/lib/account-deletion";
-import { getPlanCancellation } from "@/lib/server/plan-cancellation";
+import {
+  getExtraSeatCancellation,
+  getPlanCancellation,
+  hasRenewingMonthlyPlan,
+} from "@/lib/server/plan-cancellation";
 
 export const metadata = createPageMetadata({
   title: "Settings - Omentir",
@@ -54,9 +58,15 @@ export default async function SettingsPage() {
   // Billing syncs match Whop purchases to the signed-in person's email, so a
   // teammate's sync runs on their own workspace, never on the owner's.
   const billedWorkspace = access.role === "owner" ? access.workspace : access.primary;
-  const [ownWorkspace, planCancellation] = await Promise.all([
+  const [ownWorkspace, planCancellation, seatCancellation, oldPlanStillRenews] = await Promise.all([
     syncHostedWorkspaceBilling(billedWorkspace),
     !isLocalMode() && billingRenewsOnWhop(billedWorkspace.billing) ? getPlanCancellation(userId) : null,
+    !isLocalMode() && billedWorkspace.billing?.extraLinkedInSeats ? getExtraSeatCancellation(userId) : null,
+    // Only Whop writes a period end, so one on an AppSumo license means this
+    // account had a monthly plan.
+    !isLocalMode() && billedWorkspace.billing?.provider === "appsumo" && billedWorkspace.billing.currentPeriodEnd
+      ? hasRenewingMonthlyPlan(userId)
+      : false,
   ]);
   const workspace = teammate ? access.workspace : ownWorkspace;
   const ownerWorkspace = await ownerWorkspaceForBilling(ownWorkspace);
@@ -96,6 +106,8 @@ export default async function SettingsPage() {
       backfeedStopped={backfeedStopped}
       accountBilling={ownWorkspace.billing}
       planCancellation={planCancellation}
+      seatCancellation={seatCancellation}
+      oldPlanStillRenews={oldPlanStillRenews}
       localMode={isLocalMode()}
       notificationsEnabled={
         !isLocalMode() || Boolean(process.env.POSTHOG_PROJECT_SECRET_API_KEY && process.env.EMAIL_FROM)
