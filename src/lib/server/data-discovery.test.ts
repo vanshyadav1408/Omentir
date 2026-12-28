@@ -59,6 +59,10 @@ mock.module("./firebase", () => ({
     },
     runTransaction: async <T>(run: (transaction: object) => Promise<T>) => run({
       get: (ref: Reference) => ref.get(),
+      create: (ref: Reference, value: Doc) => {
+        if (docs.has(ref.path)) throw new Error("Group already exists.");
+        return ref.set(value);
+      },
       set: (ref: Reference, value: Doc) => ref.set(value),
       update: (ref: Reference, value: Doc) => ref.update(value),
       delete: (ref: Reference) => ref.delete(),
