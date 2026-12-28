@@ -6,6 +6,7 @@ import type { Group, LeadPreview } from "@/lib/server/types";
 import {
   deleteGroupAction,
   exportLeadGroupCsvAction,
+  exportSelectedLeadsCsvAction,
   getLeadOutreachAction,
   runScheduledActionNowAction,
   stopLeadOutreachAction,
@@ -269,6 +270,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
   // The previous page stays on screen until the requested one arrives.
   const isPageLoading = !isInitialLoading && leadPage.key !== pageQuery;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [exportingSelected, setExportingSelected] = useState(false);
   const [mobileGroupMenu, setMobileGroupMenu] = useState<Group | null>(null);
   const [desktopGroupMenu, setDesktopGroupMenu] = useState<{
     groupId: string;
@@ -451,6 +453,7 @@ export default function LeadsView({ groups }: LeadsViewProps) {
   const end = Math.min(start + leadPage.leads.length, total);
   const openLead = pageRows.find((lead) => lead.id === openLeadId) ?? null;
   const pageLeadKey = pageRows.map((lead) => lead.id).join(",");
+  const allOnPageSelected = pageRows.length > 0 && pageRows.every((row) => selected.has(row.id));
 
   useEffect(() => {
     if (!pageLeadKey) {
@@ -557,10 +560,23 @@ export default function LeadsView({ groups }: LeadsViewProps) {
   }
 
   function toggleAll() {
-    if (selected.size === pageRows.length) {
+    const next = new Set(selected);
+    for (const { id } of pageRows) {
+      if (allOnPageSelected) next.delete(id);
+      else next.add(id);
+    }
+    setSelected(next);
+  }
+
+  async function exportSelected() {
+    setExportingSelected(true);
+    try {
+      downloadCsv("leads.csv", unwrapAction(await exportSelectedLeadsCsvAction([...selected], timeZone)));
       setSelected(new Set());
-    } else {
-      setSelected(new Set(pageRows.map((row) => row.id)));
+    } catch (error) {
+      showError(userFacingError(error, "The CSV could not be exported."));
+    } finally {
+      setExportingSelected(false);
     }
   }
 
@@ -790,16 +806,31 @@ export default function LeadsView({ groups }: LeadsViewProps) {
         ) : (
           <ContentReveal key={leadPage.groupId} className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-2 lg:grid-cols-[minmax(20rem,2fr)_minmax(0,3fr)]">
             <div className="flex min-h-0 min-w-0 flex-col md:border-r md:border-zinc-200">
-              <div className="m3-table-grid-header hidden shrink-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-3 md:grid">
+              <div className={`m3-table-grid-header ${selected.size ? "grid" : "hidden"} shrink-0 grid-cols-[24px_minmax(0,1fr)] items-center gap-3 md:grid`}>
                 <span>
                   <input
                     type="checkbox"
-                    checked={pageRows.length > 0 && selected.size === pageRows.length}
+                    checked={allOnPageSelected}
                     onChange={toggleAll}
+                    aria-label="Select all leads on this page"
                     className="h-3.5 w-3.5 cursor-pointer accent-[#e85e6b]"
                   />
                 </span>
-                <span>Contact</span>
+                {selected.size ? (
+                  <span className="flex items-center justify-between gap-2">
+                    {selected.size} selected
+                    <button
+                      type="button"
+                      onClick={exportSelected}
+                      disabled={exportingSelected}
+                      className="cursor-pointer font-semibold text-[var(--md-sys-color-primary)] hover:underline disabled:cursor-default disabled:opacity-50"
+                    >
+                      Export CSV
+                    </button>
+                  </span>
+                ) : (
+                  <span>Contact</span>
+                )}
               </div>
 
               <div
