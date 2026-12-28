@@ -20,23 +20,30 @@ function headerKey(value: string) {
   return value.replace(/^\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+// A quote opens a quoted value only at the start of a cell. Anywhere else it is
+// a character like any other: Nick "The Rock or 5" screens, left open, would
+// take in the rows below.
 function detectDelimiter(csv: string) {
   let comma = 0;
   let semicolon = 0;
   let tab = 0;
   let quoted = false;
+  let cellStart = true;
   const sample = csv.slice(0, 8000);
   for (let index = 0; index < sample.length; index += 1) {
     const char = sample[index];
-    if (char === '"') {
+    if (char === '"' && (quoted || cellStart)) {
       if (quoted && sample[index + 1] === '"') {
         index += 1;
         continue;
       }
       quoted = !quoted;
+      cellStart = false;
       continue;
     }
     if (quoted) continue;
+    if (/[,;\t\r\n]/.test(char)) cellStart = true;
+    else if (char.trim()) cellStart = false;
     if (char === ",") comma += 1;
     else if (char === ";") semicolon += 1;
     else if (char === "\t") tab += 1;
@@ -51,22 +58,28 @@ function parseRows(csv: string, delimiter: string) {
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  let closed = false;
   for (let index = 0; index < csv.length; index += 1) {
     const char = csv[index];
-    if (char === '"') {
+    if (char === '"' && (quoted || (!closed && !field.trim()))) {
       if (quoted && csv[index + 1] === '"') {
         field += '"';
         index += 1;
-      } else quoted = !quoted;
+      } else {
+        closed = quoted;
+        quoted = !quoted;
+      }
     } else if (char === delimiter && !quoted) {
       row.push(field.trim());
       field = "";
+      closed = false;
     } else if ((char === "\n" || char === "\r") && !quoted) {
       if (char === "\r" && csv[index + 1] === "\n") index += 1;
       row.push(field.trim());
       if (row.some(Boolean)) rows.push(row);
       row = [];
       field = "";
+      closed = false;
     } else field += char;
   }
   if (quoted) throw new Error("The CSV contains an unclosed quoted value.");
@@ -173,7 +186,12 @@ export function decodeCsvBytes(bytes: Uint8Array) {
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
     return new TextDecoder("utf-16be").decode(bytes);
   }
-  return new TextDecoder("utf-8").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    // Excel on Windows saves a plain "CSV" in the Windows code page.
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
 }
 
 export function parseLinkedInLeadCsv(csv: string): ParsedLinkedInLeadCsv {
