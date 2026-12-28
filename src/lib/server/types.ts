@@ -264,10 +264,8 @@ export type Agent = {
   // without the user asking. Unset on agents created before this existed and
   // on full find-plus-outreach agents.
   leadsOnly?: boolean;
-  // Why the last lead search saw few or no people: LinkedIn's monthly search
-  // limit (about three people per search), a pause, or an empty answer.
-  // Rewritten by every run.
-  searchProblem?: "limited" | "paused" | "empty";
+  // Rewritten by every search. A failed lookup or score is not an empty result.
+  searchProblem?: "limited" | "paused" | "empty" | "failed" | "scoring";
   // Watched competitor links LinkedIn has no page for. Rewritten by every run.
   deadLinks?: string[];
   targetGroupId: string;

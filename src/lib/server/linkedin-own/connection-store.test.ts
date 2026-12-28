@@ -281,6 +281,28 @@ test("LinkedIn ending the session disconnects the account so outreach stops and 
   expect(accountRow()?.status).toBe("disconnected");
 });
 
+test("a missing session stops searches on every account row that still says connected", async () => {
+  for (const workspaceId of ["a", "b"]) await connectOwnLinkedInAccount({ ...input, workspaceId });
+  await deleteOwnSession(accountId);
+  await expect(loadOwnSession(accountId)).rejects.toMatchObject({ errorType: "errors/disconnected_account" });
+  const accounts = [...rows.values()].filter((row) => row.accountId === accountId);
+  expect(accounts.map((row) => row.status)).toEqual(["disconnected", "disconnected"]);
+  expect(rows.has(`linkedinSessions/${accountId}`)).toBe(false);
+});
+
+test("a session restored after a missing read stays connected", async () => {
+  await connectOwnLinkedInAccount({ ...input, workspaceId: "a" });
+  // The first read missed the session. The transaction sees the reconnect.
+  const read = spyOn(Ref.prototype, "get").mockResolvedValueOnce(new Snap(new Ref("linkedinSessions/missing")));
+  try {
+    await expect(loadOwnSession(accountId)).rejects.toMatchObject({ status: 401 });
+    expect(accountRow()?.status).toBe("connected");
+    expect((await loadOwnSession(accountId)).accountId).toBe(accountId);
+  } finally {
+    read.mockRestore();
+  }
+});
+
 test("a stored session that cannot be decrypted is a typed rejection, not a possibly sent message", async () => {
   // Automation treats a plain Error from a send as "may have been sent" and
   // parks the lead for manual review. A wrong LINKEDIN_SESSION_KEY fails
@@ -292,6 +314,7 @@ test("a stored session that cannot be decrypted is a typed rejection, not a poss
   expect(error?.name).toBe("LinkedInResponseError");
   expect(error?.status).toBe(503);
   expect(error?.errorType).toBe("errors/provider_unconfigured");
+  expect(accountRow()?.status).toBe("connected");
 });
 
 test("late cookie refreshes cannot recreate a disconnected session", async () => {

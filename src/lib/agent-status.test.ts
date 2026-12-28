@@ -180,6 +180,18 @@ describe("describeAgentStatus", () => {
     expect(describeAgentStatus(quiet, options).text).not.toContain("LinkedIn");
   });
 
+  test("a provider failure explains zero leads without asking the owner to change good filters", () => {
+    for (const searchProblem of ["failed", "scoring"] as const) {
+      const facts = { ...sending, searchProblem };
+      const quiet = describeAgentStatus({ ...facts, nextSend: undefined, hasLeads: false }, options);
+      expect(quiet.text).toContain(searchProblem === "failed" ? "LinkedIn search failed" : "couldn't score");
+      expect(quiet.text).not.toContain("Try other job titles");
+      // Already queued invites go ahead, even while discovery is down.
+      expect(describeAgentStatus(facts, options).text).toContain("Next invite");
+      expect(describeAgentStatus({ ...facts, leadsOnly: true }, options).tone).toBe("waiting");
+    }
+  });
+
   test("a competitor link LinkedIn has no page for is named, so the user can replace it", () => {
     // An agent watched three dead links for days and only said it found 0 leads.
     const line = (...deadLinks: string[]) =>

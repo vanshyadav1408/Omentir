@@ -13,8 +13,7 @@ import {
 } from "@/lib/server/data";
 import { resolveActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
-import { loadAgentStatusFacts, sendingAccount } from "@/lib/server/agent-status";
-import { getAutomationSafetyMode, isWorkspaceAutomationPaused } from "@/lib/server/automation-safety";
+import { agentAutomationState, loadAgentStatusFacts, sendingAccount } from "@/lib/server/agent-status";
 import { loadScheduledActionData, type ScheduledAction } from "@/lib/server/scheduled-actions";
 import { enrollmentsBeforeTakeover } from "@/lib/server/takeover-counts";
 import type { Agent, Campaign, CampaignEnrollmentPreview, CampaignStep, Lead, Workspace } from "@/lib/server/types";
@@ -167,7 +166,7 @@ async function readSender(workspace: Workspace, agent: Agent, userId: string) {
   const account = await sendingAccount(workspace.id, accounts, senderId);
   const facts = {
     accountConnected: Boolean(account),
-    automationPaused: isWorkspaceAutomationPaused(getAutomationSafetyMode(), workspace.id),
+    ...agentAutomationState(workspace.id),
   };
   return { accounts, campaigns, senderId, account, facts };
 }
@@ -214,6 +213,7 @@ async function AgentSchedule({ agent, workspace, tab, live }: AgentProps & {
   // An agent can share a lead group. Only its own queue describes its next send.
   const ownFacts: AgentStatusFacts = {
     ...facts,
+    hasLeads: search ? leads.length > 0 : facts.hasLeads,
     nextSend: next ? { kind: sendKind(next), at: next.at } : limitedInvite && { kind: "invite", at: limitedInvite.at },
     awaitingAcceptance: waiting,
   };

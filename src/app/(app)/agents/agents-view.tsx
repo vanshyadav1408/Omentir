@@ -332,7 +332,12 @@ export default function AgentsView({
     }
     if (!facts) return null;
     // The switch updates the card before the status read comes back.
-    return describeAgentStatus({ ...facts, agentStatus: displayStatus }, options);
+    const metrics = agentMetrics[agent.id];
+    return describeAgentStatus({
+      ...facts,
+      agentStatus: displayStatus,
+      hasLeads: facts.findsLeads && metrics ? metrics.target > 0 : facts.hasLeads,
+    }, options);
   }
 
   const statusCounts = useMemo(() => {
@@ -509,6 +514,7 @@ export default function AgentsView({
           <ul className="flex flex-col gap-3">
             {listedAgents.map((agent) => {
               const metrics = agentMetrics[agent.id] ?? NO_AGENT_METRICS;
+              const facts = statusResource.value[agent.id];
               const displayStatus = optimisticStatuses[agent.id] ?? agent.status;
               const isActive = agentIsOn(displayStatus);
               const togglePending = pendingToggleIds.has(agent.id);
@@ -533,7 +539,9 @@ export default function AgentsView({
                       >
                         {agentTitle(agent)}
                       </h2>
-                      <AgentStatusPill status={displayStatus} />
+                      {(!isActive || (facts?.accountConnected && !facts.automationPaused)) && (
+                        <AgentStatusPill status={displayStatus} />
+                      )}
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">

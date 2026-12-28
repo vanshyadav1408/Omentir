@@ -121,11 +121,13 @@ export async function deleteOwnSession(accountId: string) {
   }
 }
 
-export async function markOwnSessionExpired(accountId: string, reason: string, version?: string) {
+async function disconnectSessionAccounts(accountId: string, expired?: { reason: string; version?: string }) {
   await getDb().runTransaction(async (transaction) => {
     const ref = sessions().doc(accountId);
     const stored = (await transaction.get(ref)).data();
-    if (!stored || stored.version !== version) return;
+    // A reconnect can also replace a missing session between the two reads.
+    if (!expired && stored) return;
+    if (expired && (!stored || stored.version !== expired.version)) return;
     // The account rows go with the session. Left "connected", automation kept
     // sending into a dead session (every lead failing and retrying, errors
     // every few minutes) and nothing showed "reconnect" until the owner
@@ -135,11 +137,17 @@ export async function markOwnSessionExpired(accountId: string, reason: string, v
       getDb().collection("linkedinAccounts").where("accountId", "==", accountId).where("status", "==", "connected"),
     );
     const timestamp = nowIso();
-    transaction.set(ref, { status: "expired", statusReason: reason.slice(0, 300), updatedAt: timestamp }, { merge: true });
+    if (expired) {
+      transaction.set(ref, { status: "expired", statusReason: expired.reason.slice(0, 300), updatedAt: timestamp }, { merge: true });
+    }
     for (const account of accounts.docs) {
       transaction.set(account.ref, { status: "disconnected", updatedAt: timestamp }, { merge: true });
     }
   });
+}
+
+export async function markOwnSessionExpired(accountId: string, reason: string, version?: string) {
+  await disconnectSessionAccounts(accountId, { reason, version });
   const cached = cache.get(accountId);
   if (cached && cached.session.version === version) cached.status = "expired";
 }
@@ -216,6 +224,9 @@ export async function loadOwnSession(accountId: string): Promise<OwnSession> {
     throw unavailable(503, "errors/session_unavailable", "LinkedIn session could not be loaded. Nothing was sent.");
   });
   if (!record) {
+    await disconnectSessionAccounts(accountId).catch((error) => {
+      console.error("[linkedin-own] failed to disconnect account with no session", accountId, error);
+    });
     throw unavailable(401, "errors/disconnected_account", "LinkedIn session not found. Reconnect the account.");
   }
   const stored = await moveOntoStaticIp(accountId, record);

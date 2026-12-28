@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, setSystemTime, test } from "bun:test";
+import { beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { LinkedInResponseError } from "./linkedin-errors";
 import type { Agent, Lead, LinkedInAccount, ProductProfile } from "./types";
 
@@ -244,7 +244,7 @@ test("a run spends no more than its agent's part of the day's lead filters", asy
 test("an outage of lead scoring turns nobody down and ends the run", async () => {
   shows = () => ({ people: ["a", "b", "c", "d", "e"].map((name) => person(name)) });
   verdict = () => ({ fitScore: 40, scoreReasons: [], summary: "", unscored: "unavailable" });
-  await run(regular());
+  expect((await run(regular())).searchProblem).toBe("scoring");
   // Every further person would have cost a profile view for nothing.
   expect(views()).toEqual(["a", "b", "c"]);
   expect(rejected.size).toBe(0);
@@ -255,7 +255,7 @@ test("an outage of lead scoring turns nobody down and ends the run", async () =>
 
   shows = () => ({});
   verdict = wanted;
-  await run(regular());
+  expect((await run(regular())).searchProblem).not.toBe("scoring");
   expect(names().sort()).toEqual(["a", "b", "c", "d", "e"]);
 });
 
@@ -433,12 +433,39 @@ test("job titles are not blamed for a search that got no answer, or for a paused
     if (searches++ % 2) throw new LinkedInResponseError(503, "LinkedIn could not be reached");
     return {};
   };
-  expect((await run(regular())).searchProblem).toBeUndefined();
+  expect((await run(regular())).searchProblem).toBe("failed");
   // The agent's own account is paused. A colleague's went on and showed nobody.
   shows = () => ({});
   accounts = [{ accountId: "account" }, { accountId: "colleague" }];
   pausedUntil = Date.now() + HOUR;
   expect((await run(regular())).searchProblem).toBe("paused");
+});
+
+test("LinkedIn refusing the first request is visible even when it stops the whole search", async () => {
+  shows = () => { throw refused(); };
+  expect((await run(regular())).searchProblem).toBe("failed");
+  expect(asked.filter((call) => call.startsWith("search "))).toHaveLength(1);
+});
+
+test("a self-hosted zero-lead run logs counts without printing the profiles or search terms", async () => {
+  const local = process.env.RUN_LOCALLY;
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    process.env.RUN_LOCALLY = "TRUE";
+    shows = () => ({ people: [person("private-name")] });
+    verdict = () => ({ unscored: "unavailable" });
+    const result = await run(regular());
+    expect(result.searchProblem).toBe("scoring");
+    const output = log.mock.calls.flat().join(" ");
+    expect(output).toContain("0 new leads");
+    expect(output).toContain("scoring unavailable: 1");
+    expect(output).not.toContain("private-name");
+    expect(output).not.toContain("Head of Sales");
+  } finally {
+    log.mockRestore();
+    if (local === undefined) delete process.env.RUN_LOCALLY;
+    else process.env.RUN_LOCALLY = local;
+  }
 });
 
 test("while LinkedIn pauses people search a run asks for nothing and says when to come back", async () => {

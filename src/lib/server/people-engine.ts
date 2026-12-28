@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isDeepStrictEqual } from "node:util";
+import { isLocalMode } from "@/lib/runtime-mode";
 import {
   getAgent,
   listLeads,
@@ -1123,6 +1124,7 @@ async function collectFromCompanyFilteredSearch(
     }
     return true;
   } catch (error) {
+    searching.failed = true;
     await logSourceError(searching.agent, sourceLabel, error);
     return !isAccountRefused(error);
   }
@@ -2187,6 +2189,7 @@ export async function runPeopleEngineForAgent(input: {
     if (candidate.failures < MAX_FAILURES) unfinished.push(candidate);
   };
   let unansweredInARow = 0;
+  let unansweredScores = 0;
   const refusedAccounts = new Set<string>();
 
   let postsChecked = 0;
@@ -2525,6 +2528,7 @@ export async function runPeopleEngineForAgent(input: {
     // No answer says nothing about the person. Counting it as a low score lost
     // everyone a run had found whenever scoring was down.
     if (!score || score.unscored === "unavailable") {
+      unansweredScores += 1;
       candidate.unanswered = (candidate.unanswered || 0) + 1;
       if (candidate.unanswered < MAX_UNANSWERED) unfinished.push(candidate);
       unansweredInARow += 1;
@@ -2670,7 +2674,7 @@ export async function runPeopleEngineForAgent(input: {
 
   // Persist the funnel counters: "the agent finds no leads" is only
   // diagnosable when each run says where its candidates died.
-  await logAutomationRun({
+  const summary = {
     workspaceId: agent.workspaceId,
     kind: "people_engine",
     status: "completed",
@@ -2680,6 +2684,8 @@ export async function runPeopleEngineForAgent(input: {
       `(${lowScoreCandidates} new leads rejected, ${knownRejected} skipped as already processed, ` +
       `${outOfRegionCandidates} out of region, ${views} profile views spent` +
       `, people search hits: ${searching.outcome.shown}` +
+      (searching.failed ? ", LinkedIn search failed" : "") +
+      (unansweredScores ? `, scoring unavailable: ${unansweredScores}` : "") +
       `${signalAgent ? `, intent signal hits: ${signalHits}` : ""}` +
       (signalAgent ? `, missing evidence: ${unsupportedSignals}, role or employer conflicts: ${unconfirmedEmployers}, companies with enough people: ${fullCompanies}` : "") +
       `, skipped post noise: ${skippedPostNoise}` +
@@ -2691,7 +2697,10 @@ export async function runPeopleEngineForAgent(input: {
       `, left for the next run: ${leftover.length}` +
       `${timeBudgetExpired ? ", stopped at time budget" : ""}` +
       `${stopReason ? `, stopped because the agent was ${stopReason}` : ""}).`,
-  }).catch((error) => {
+  } as const;
+  // Docker logs get the counts, never the query, profiles or provider response.
+  if (isLocalMode()) console.log("[people-engine]", summary.message);
+  await logAutomationRun(summary).catch((error) => {
     console.error("[people-engine] failed to log run summary:", error);
   });
 
@@ -2742,8 +2751,10 @@ export async function runPeopleEngineForAgent(input: {
     timeBudgetExpired,
     filterCapReached,
     searchPausedUntil,
-    searchProblem: searchPausedUntil ? "paused" as const
+    searchProblem: !leadsAdded && unansweredScores ? "scoring" as const
+      : searchPausedUntil ? "paused" as const
       : limited ? "limited" as const
+      : !leadsAdded && !shown && searching.failed ? "failed" as const
       : !showedNobody || searching.failed ? undefined
       : linkedInPeopleSearchPausedUntil(input.account.accountId) ? "paused" as const
       : "empty" as const,

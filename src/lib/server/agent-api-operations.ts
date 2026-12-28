@@ -1654,13 +1654,14 @@ export async function getAgentResource(context: AgentApiContext, payload: unknow
   const { leads, campaigns, actions } = data;
   const enrollments = await enrollmentsBeforeTakeover(workspace.id, data.enrollments);
   const facts = statusFacts[agent.id];
-  const nextAction = nextQueuedAction(actions, Boolean(facts?.inviteLimitUntil));
+  const nextAction = facts?.automationPaused ? undefined : nextQueuedAction(actions, Boolean(facts?.inviteLimitUntil));
   const nowMs = Date.now();
   const status =
     facts &&
     describeAgentStatus(
       {
         ...facts,
+        hasLeads: facts.findsLeads ? leads.length > 0 : facts.hasLeads,
         nextSend: nextAction && { kind: sendKind(nextAction), at: nextAction.at },
         awaitingAcceptance: actions.filter((action) => action.awaitingConnection).length,
       },

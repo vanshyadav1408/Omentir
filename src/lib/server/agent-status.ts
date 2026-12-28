@@ -108,6 +108,15 @@ async function campaignFacts(
   };
 }
 
+export function agentAutomationState(workspaceId: string) {
+  const mode = getAutomationSafetyMode();
+  const automationMode: AgentStatusFacts["automationMode"] = mode.disabled ? "disabled" : mode.dryRun ? "dry-run" : undefined;
+  return {
+    automationPaused: Boolean(automationMode) || isWorkspaceAutomationPaused(mode, workspaceId),
+    automationMode,
+  };
+}
+
 // The detail page already has the agent and needs the same accounts for its sender list.
 export async function loadAgentStatusFacts(
   workspace: Workspace,
@@ -120,7 +129,7 @@ export async function loadAgentStatusFacts(
     listCampaigns(workspaceId),
     accounts,
   ]);
-  const automationPaused = isWorkspaceAutomationPaused(getAutomationSafetyMode(), workspaceId);
+  const automation = agentAutomationState(workspaceId);
 
   // Several agents can share a group, so each campaign is read once.
   const campaignForGroup = new Map<string, Campaign>();
@@ -175,7 +184,7 @@ export async function loadAgentStatusFacts(
         deadLinks: agent.deadLinks,
         hasLeads: facts?.hasLeads,
         accountConnected: facts?.accountConnected ?? agentAccountConnected.get(agent.id) ?? false,
-        automationPaused,
+        ...automation,
         outreachOff: workspace.settings.outreachPaused === true,
         campaignStatus: campaign?.status,
         inviteLimitUntil: facts?.inviteLimitUntil,

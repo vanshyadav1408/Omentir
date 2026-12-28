@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { runAutomationTick } from "@/lib/server/automation";
-import { isAutomationDisabled, isLocalMode } from "@/lib/runtime-mode";
+import { isAutomationDisabled } from "@/lib/runtime-mode";
 import { bearerOrHeaderSecretMatches } from "@/lib/local-session";
 
 export const dynamic = "force-dynamic";
@@ -25,9 +25,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const dryRun =
-    request.nextUrl.searchParams.get("dryRun") === "1" ||
-    (isLocalMode() && process.env.ENABLE_LIVE_AUTOMATION?.toLowerCase() !== "true");
+  // runAutomationTick also applies the server's safety settings.
+  const dryRun = request.nextUrl.searchParams.get("dryRun") === "1";
   const asyncMode = request.nextUrl.searchParams.get("async") === "1";
   const scheduled = asyncMode || request.nextUrl.searchParams.get("scheduled") === "1";
 

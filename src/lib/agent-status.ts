@@ -19,15 +19,16 @@ export type AgentStatusFacts = {
   // False for outreach-only agents, which never run a lead search.
   findsLeads: boolean;
   nextRunAt?: string;
-  // Why LinkedIn showed few or no people in the last lead search.
+  // Why the last search found few or no leads.
   searchProblem?: Agent["searchProblem"];
   deadLinks?: string[];
-  // The agent's lead group has at least one lead.
+  // Leads found by this agent, or the list it uses for outreach only.
   hasLeads?: boolean;
   // The LinkedIn account the agent's outreach would send from is connected.
   accountConnected: boolean;
-  // Omentir-side kill switch for the workspace (AUTOMATION_PAUSED_WORKSPACE_IDS).
+  // Either the server or this workspace has stopped all automation.
   automationPaused: boolean;
+  automationMode?: "disabled" | "dry-run";
   // The user's own switch for the workspace (Settings and the Workspace page).
   // Stops sends only: agents keep finding leads.
   outreachOff: boolean;
@@ -60,6 +61,8 @@ const SEARCH_PROBLEM: Record<NonNullable<Agent["searchProblem"]>, string> = {
   limited: "LinkedIn's monthly search limit is reached, so expect few new leads until next month.",
   paused: "LinkedIn has paused search on your account for now.",
   empty: "LinkedIn showed nobody in the last search. Try other job titles or locations.",
+  failed: "A LinkedIn search failed.",
+  scoring: "Omentir couldn't score leads during the last search.",
 };
 
 // Anything due within this window reads as "going out now": the tick runs every
@@ -88,7 +91,8 @@ export function describeAgentStatus(
   // Sends do not depend on the search, and a failed one runs again by itself,
   // so it is only a note behind the line the agent would get without it.
   const searchFailed =
-    facts.findsLeads && facts.agentStatus === "error" ? ` The last lead search failed.${nextSearch}` : "";
+    facts.findsLeads && facts.agentStatus === "error" ? ` The last lead search failed.${nextSearch}`
+      : facts.searchProblem === "failed" || facts.searchProblem === "scoring" ? nextSearch : "";
   const searchNote = searchFailed || nextSearch;
 
   if (!options.subscriptionActive) {
@@ -97,6 +101,12 @@ export function describeAgentStatus(
       label: "Stopped",
       text: "Your subscription ended, so this agent is not finding or contacting anyone.",
     };
+  }
+  if (facts.automationMode === "disabled") {
+    return { tone: "paused", label: "Paused", text: "Automation is disabled on this server." };
+  }
+  if (facts.automationMode === "dry-run") {
+    return { tone: "paused", label: "Dry run", text: "Agents skip lead searches and outreach in dry run mode." };
   }
   if (facts.automationPaused) {
     return {

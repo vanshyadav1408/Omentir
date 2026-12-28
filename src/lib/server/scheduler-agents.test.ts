@@ -9,6 +9,8 @@ import type { Agent, AutomationRun, WorkspaceBilling } from "./types";
 
 const automation = await loadScheduler();
 const data = await import("./data");
+const { loadAgentStatusFacts } = await import("./agent-status");
+const { describeAgentStatus } = await import("../agent-status");
 const { nextAnchoredAgentRunAt, nextLocalAgentRunAt, zonedParts, zonedTimeToUtc } = await import("./send-schedule");
 
 const TEN_TOMORROW = "2026-12-29T10:00:00.000Z";
@@ -295,6 +297,43 @@ const BLOCKED: [string, () => void, () => void][] = [
 ];
 
 describe("an agent that may not search", () => {
+  test("a self-hosted agent tells the owner why its due search never starts", async () => {
+    const saved = process.env.ENABLE_LIVE_AUTOMATION;
+    process.env.RUN_LOCALLY = "TRUE";
+    process.env.ENABLE_LIVE_AUTOMATION = "false";
+    const status = async () => {
+      const { finder } = await loadAgentStatusFacts(await data.getWorkspace("w"));
+      return describeAgentStatus(finder, { subscriptionActive: true, nowMs: now(), formatAt: (at) => at });
+    };
+    try {
+      await tick();
+      expect(leadFinding.runs).toEqual([]);
+      expect(finder().lastRunAt).toBeUndefined();
+      expect(await status()).toMatchObject({ label: "Dry run", tone: "paused" });
+      expect((await status()).text).not.toContain("about to start");
+
+      process.env.AUTOMATION_DISABLED = "true";
+      expect((await status()).text).toContain("disabled");
+      delete process.env.AUTOMATION_DISABLED;
+      // Match the job route's explicit opt-in. Stray whitespace must not turn on sends.
+      process.env.ENABLE_LIVE_AUTOMATION = " true ";
+      expect((await status()).label).toBe("Dry run");
+      process.env.ENABLE_LIVE_AUTOMATION = "true";
+      process.env.AUTOMATION_DRY_RUN = "true";
+      expect((await status()).label).toBe("Dry run");
+      delete process.env.AUTOMATION_DRY_RUN;
+      expect((await status()).text).toContain("No leads yet");
+      await run(4 * MINUTE);
+      expect(leadFinding.runs).toHaveLength(1);
+    } finally {
+      delete process.env.RUN_LOCALLY;
+      delete process.env.AUTOMATION_DISABLED;
+      delete process.env.AUTOMATION_DRY_RUN;
+      if (saved === undefined) delete process.env.ENABLE_LIVE_AUTOMATION;
+      else process.env.ENABLE_LIVE_AUTOMATION = saved;
+    }
+  });
+
   test.each(BLOCKED)("because its workspace %s is looked at once an hour, and searches within the hour after that", async (_, block, unblock) => {
     block();
     let stillDue = 0;

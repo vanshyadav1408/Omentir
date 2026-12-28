@@ -24,14 +24,21 @@ export async function register() {
   const { removeLegacyProductionWorker } = await import("./instrumentation-node");
   await removeLegacyProductionWorker();
 
-  const [{ validateRuntimeConfig }, { isAutomationDisabled }] = await Promise.all([
+  const [{ validateRuntimeConfig }, { getAutomationSafetyMode }] = await Promise.all([
     import("@/lib/server/runtime-config"),
-    import("@/lib/runtime-mode"),
+    import("@/lib/server/automation-safety"),
   ]);
-  validateRuntimeConfig();
-  if (isAutomationDisabled()) {
-    console.warn("[automation] AUTOMATION_DISABLED=true; scheduler and job execution are disabled.");
+  const config = validateRuntimeConfig();
+  const mode = getAutomationSafetyMode();
+  if (mode.disabled) {
+    console.warn("[automation] The scheduler is off. Check AUTOMATION_DISABLED and AUTOMATION_PAUSED.");
     return;
+  }
+  if (mode.dryRun) {
+    console.warn("[automation] Dry run skips lead searches and outreach. Check ENABLE_LIVE_AUTOMATION and AUTOMATION_DRY_RUN.");
+  }
+  if (config.mode === "local" && !process.env.TYPESAFE_API_KEY?.trim()) {
+    console.warn("[automation] TYPESAFE_API_KEY is missing. Agents cannot qualify new leads.");
   }
 
   const secret = process.env.CRON_SECRET || process.env.AUTOMATION_JOB_SECRET;

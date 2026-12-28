@@ -25,7 +25,7 @@ function parseWorkspaceIds(value: string | undefined) {
 
 export function getAutomationSafetyMode(options: AutomationSafetyOptions = {}): AutomationSafetyMode {
   const localDryRun =
-    isLocalMode() && process.env.ENABLE_LIVE_AUTOMATION?.trim().toLowerCase() !== "true";
+    isLocalMode() && process.env.ENABLE_LIVE_AUTOMATION?.toLowerCase() !== "true";
   return {
     disabled: truthy(process.env.AUTOMATION_DISABLED) || truthy(process.env.AUTOMATION_PAUSED),
     dryRun: Boolean(options.dryRun) || localDryRun || truthy(process.env.AUTOMATION_DRY_RUN),
