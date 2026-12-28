@@ -15,6 +15,8 @@ type FakeMembership = {
   cancelAtPeriodEnd?: boolean;
   status?: string;
   manageUrl?: string;
+  renewalPeriodEnd?: string;
+  details?: Record<string, unknown> | null;
 };
 
 let memberships: FakeMembership[] = [];
@@ -73,7 +75,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (url.pathname.endsWith("/apply_promo_code")) return applyResponse();
     return patchResponse(url.pathname.split("/").pop()!);
   }
-  if (/\/memberships\/[^/]+$/.test(url.pathname)) return Response.json(renewal);
+  if (/\/memberships\/[^/]+$/.test(url.pathname)) {
+    const details = memberships.find((item) => item.id === url.pathname.split("/").at(-1))?.details;
+    if (details === null) return Response.json({ error: "Unavailable" }, { status: 404 });
+    return Response.json(details ?? renewal);
+  }
   if (url.pathname.endsWith("/members")) {
     const email = url.searchParams.get("query")!;
     const known = memberships.some((item) => item.email === email);
@@ -93,6 +99,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         plan: { id: item.planId },
         metadata: item.metadata ?? {},
         manage_url: item.manageUrl,
+        renewal_period_end: item.renewalPeriodEnd,
         cancel_at_period_end: item.cancelAtPeriodEnd ?? false,
         user: { id: `user ${item.email}`, email: item.email },
         member: { id: `member ${item.email}` },
@@ -215,6 +222,7 @@ describe("cancel offer", () => {
     expect(writes).toEqual([]);
 
     expect(await acceptCancelOffer("me")).toEqual(offer);
+    expect(savedOffer).toMatchObject(offer);
     expect(writes).toEqual([
       {
         method: "POST",
@@ -387,6 +395,56 @@ describe("Extra Seats cancellation offer", () => {
 // says "Renews on" and offers Cancel plan again to someone who already left.
 describe("subscription billing in Settings", () => {
   const ending = { id: "mine", planId: solo, email: "me@example.com", cancelAtPeriodEnd: true };
+
+  test("each membership supplies its own next charge and period, even with a free renewal", async () => {
+    memberships = [{
+      ...ending, cancelAtPeriodEnd: false,
+      details: { ...renewal, renewal_price: { amount: "29.00", currency: "usd" } },
+    }];
+    otherBilling = { seatMembershipId: "seats" };
+    renewal = { ...renewal, current_period_end: "2027-02-09T00:00:00Z", renewal_price: { amount: "0", currency: "usd" } };
+    expect(await getPlanBilling("me")).toMatchObject({
+      renewalPrice: "$29", currentPeriodEnd: "2027-01-20T00:00:00Z",
+    });
+    expect(await getExtraSeatBilling("me")).toMatchObject({
+      renewalPrice: "$0", currentPeriodEnd: "2027-02-09T00:00:00Z",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("if the detailed lookup fails, Settings keeps the verified link and either date format without guessing a price", async () => {
+    const date = "2027-02-09T00:00:00.000Z";
+    const manageUrl = "https://whop.com/billing/manage/mber_pro";
+    for (const renewalPeriodEnd of [date, String(Date.parse(date) / 1000)]) {
+      memberships = [{ ...ending, cancelAtPeriodEnd: false, manageUrl, renewalPeriodEnd, details: null }];
+      const billing = await getPlanBilling("me");
+      expect(billing).toMatchObject({ manageUrl, currentPeriodEnd: date, cancellation: null });
+      expect(billing?.renewalPrice).toBeUndefined();
+    }
+    expect(writes).toEqual([]);
+  });
+
+  test("an unknown amount, a changed plan or paused billing must not promise the current price", async () => {
+    memberships = [{ ...ending, cancelAtPeriodEnd: false }];
+    renewal.renewal_price = { amount: "", currency: "usd" };
+    expect((await getPlanBilling("me"))?.renewalPrice).toBeUndefined();
+    renewal.renewal_price = { amount: "29.50", currency: "usd" };
+    renewal.scheduled_variant_id = "other";
+    expect((await getPlanBilling("me"))?.renewalPrice).toBeUndefined();
+    renewal = { ...renewal, scheduled_variant_id: null, most_recent_action: "paused_at" };
+    expect(await getPlanBilling("me")).toMatchObject({ currentPeriodEnd: null, cancellation: null });
+    renewal = { ...renewal, most_recent_action: "canceling_on", cancel_at_period_end: true };
+    expect(await getPlanBilling("me")).toMatchObject({ cancellation: { endsAt: renewal.current_period_end } });
+  });
+
+  test("only a scheduled renewal can supply a missing date, and an expiry is not a charge", async () => {
+    otherBilling = { seatMembershipId: "seats" };
+    const date = "2027-02-09T00:00:00Z";
+    renewal = { ...renewal, current_period_end: null, most_recent_action: "renewing_on", most_recent_action_at: date };
+    expect((await getExtraSeatBilling("me"))?.currentPeriodEnd).toBe(date);
+    renewal = { ...renewal, current_period_end: date, renewal_price: null };
+    expect((await getExtraSeatBilling("me"))?.currentPeriodEnd).toBeNull();
+  });
 
   test("Manage uses each purchase's own Whop link without modifying either membership", async () => {
     const planLink = "https://whop.com/billing/manage/mber_pro";

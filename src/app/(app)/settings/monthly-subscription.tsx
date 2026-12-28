@@ -7,7 +7,7 @@ import { formatZonedDate } from "@/lib/time-zone";
 
 const WHOP_ORDERS = "https://whop.com/@me/settings/orders/";
 
-type Summary = { name: string; price: string | null; detail: ReactNode };
+type Summary = { name: string; renewal?: string; price: string | null; detail: ReactNode };
 
 export function SubscriptionSummary({ items, isNew = false }: { items: Summary[]; isNew?: boolean }) {
   const grouped = items.length > 1;
@@ -20,10 +20,15 @@ export function SubscriptionSummary({ items, isNew = false }: { items: Summary[]
         {isNew ? "New subscription" : grouped ? "Current subscriptions" : "Current subscription"}
       </h2>
       <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200 bg-white px-4">
-        {items.map(({ name, price, detail }) => (
-          <div key={name} className="flex items-center justify-between gap-4 py-4">
+        {items.map(({ name, renewal, price, detail }) => (
+          <div key={name} className="flex items-center justify-between gap-2 py-4 sm:gap-4">
             <div className="min-w-0">
-              <h3 className="text-[17px] font-semibold leading-6 tracking-tight text-zinc-950">{name}</h3>
+              <h3 className="flex flex-wrap items-baseline gap-x-1.5 text-[17px] font-semibold leading-6 tracking-tight text-zinc-950">
+                {name}
+                {renewal ? (
+                  <span className="text-balance text-[13px] font-medium leading-5 tracking-normal text-zinc-700">{renewal}</span>
+                ) : null}
+              </h3>
               {!grouped && price ? <p className="mt-1 text-[13px] font-medium text-zinc-700">{price}</p> : null}
               {detail ? <p className="mt-0.5 text-[13px] font-medium text-zinc-700">{detail}</p> : null}
             </div>
@@ -53,10 +58,18 @@ export function BillingPanel({ children }: { children: ReactNode }) {
 
 type Subscription = {
   membership: MembershipBilling | null;
-  discount?: { price: string; renewsAt: string } | null;
+  discount?: { price: string; fullPrice?: string; renewsAt: string } | null;
   justCancelled: { endsAt: string | null } | null;
   onCancel: () => void;
 };
+
+function renewalLabel(endsAt: string | null | undefined, price: string | undefined, timeZone: string) {
+  if (!endsAt || !(Date.parse(endsAt) > Date.now())) return;
+  const day = Number(formatZonedDate(endsAt, timeZone, { day: "numeric" }));
+  const month = formatZonedDate(endsAt, timeZone, { month: "short" });
+  const suffix = day >= 11 && day <= 13 ? "th" : (["th", "st", "nd", "rd"][day % 10] ?? "th");
+  return `(Renews${price ? ` for ${price}` : ""} on ${day}${suffix} ${month})`;
+}
 
 function describeSubscription(
   { membership, discount, justCancelled, onCancel }: Subscription,
@@ -68,36 +81,35 @@ function describeSubscription(
   const seats = extraSeats !== undefined;
   const legacy = billing?.plan === "startup";
   const name = seats ? "Extra Seats" : legacy ? "Monthly plan" : "Pro";
-  const price = seats
+  const monthlyPrice = discount ? discount.fullPrice : membership?.renewalPrice;
+  const price = monthlyPrice ? `${monthlyPrice}/month` : seats
     ? extraSeatMonthlyPriceLabel(membership?.monthlyUsd ?? billing?.extraSeatMonthlyUsd, extraSeats)
     : legacy ? null : "$49/month";
   const cancelled = justCancelled ?? membership?.cancellation;
   const renews = seats ? Boolean(billing?.seatMembershipId) : planRenewsOnWhop(billing);
-  const planEnd = seats ? undefined : membership?.currentPeriodEnd || billing?.currentPeriodEnd;
-  const periodEnd = formatZonedDate(cancelled?.endsAt || (!cancelled && discount?.renewsAt) || planEnd, timeZone);
-  const accessUntil = periodEnd || "the end of your billing period";
+  const periodEnd = membership?.currentPeriodEnd === undefined && !seats
+    ? billing?.currentPeriodEnd
+    : membership?.currentPeriodEnd;
+  const renewal = renews && !cancelled && periodEnd !== null
+    ? renewalLabel(discount?.renewsAt ?? periodEnd, discount?.price ?? membership?.renewalPrice, timeZone)
+    : undefined;
+  const accessUntil = formatZonedDate(cancelled?.endsAt ?? periodEnd, timeZone) || "the end of your billing period";
   const payerEmail = membership?.payerEmail || (!seats && billing?.payerEmail) || email;
 
   let detail: ReactNode = "";
   if (cancelled) {
     detail = `Cancelled. You keep ${seats ? "them" : "access"} until ${accessUntil}.`;
   } else if (seats) {
-    detail = (
-      <>
-        {extraSeats} extra LinkedIn {extraSeats === 1 ? "account" : "accounts"}
-        {discount && periodEnd ? <span className="block">Renews on {periodEnd} for {discount.price}</span> : null}
-      </>
-    );
+    detail = `${extraSeats} extra LinkedIn ${extraSeats === 1 ? "account" : "accounts"}`;
   } else if (billing?.status === "pending" || billing?.status === "approval_pending") {
     detail = "Pending";
   } else if (!billing || (billing.status !== "active" && billing.status !== "bypassed")) {
     detail = "Inactive";
-  } else if (renews && periodEnd) {
-    detail = `Renews on ${periodEnd}${discount ? ` for ${discount.price}` : ""}`;
   }
 
   return {
     name,
+    renewal,
     price,
     detail,
     seats,

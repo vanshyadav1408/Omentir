@@ -26,7 +26,7 @@ export type WorkspaceSettings = {
   backfeedEnabled?: boolean;
 };
 
-type SavedCancelOffer = { price: string; renewsAt: string; usedAt: string };
+type SavedCancelOffer = { price: string; fullPrice?: string; renewsAt: string; usedAt: string };
 
 export type WorkspaceBilling = {
   provider: "manual" | "whop" | "appsumo";

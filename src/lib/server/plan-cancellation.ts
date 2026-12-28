@@ -1,5 +1,6 @@
 import "server-only";
 
+import { formatBillingAmount } from "@/lib/billing-payments";
 import { isLinkedInSeatWhopObject } from "@/lib/linkedin-seat-pricing";
 import { currentUser } from "./auth";
 import { verifiedUserEmails } from "./billing-sync";
@@ -71,7 +72,8 @@ export async function cancelOwnPlan(userId: string) {
 export type MembershipBilling = {
   manageUrl?: string;
   payerEmail?: string;
-  currentPeriodEnd?: string;
+  currentPeriodEnd?: string | null;
+  renewalPrice?: string;
   monthlyUsd?: number;
   cancellation: { endsAt: string | null } | null;
 };
@@ -85,6 +87,28 @@ function whopBillingLink(url?: string | null) {
   return url?.startsWith("https://whop.com/billing/manage/") ? url : undefined;
 }
 
+function renewalDetails(renewal: WhopRenewal) {
+  if (renewal.cancel_at_period_end) return { cancellation: { endsAt: renewal.current_period_end ?? null } };
+  const action = renewal.most_recent_action;
+  const price = renewal.renewal_price;
+  if (
+    (renewal.status !== "active" && renewal.status !== "trialing") ||
+    (action && action !== "renewing_on" && action !== "trial_ends_at") ||
+    price === null
+  ) {
+    return { cancellation: null, currentPeriodEnd: null };
+  }
+
+  const currentPeriodEnd = renewal.current_period_end ?? (action ? renewal.most_recent_action_at : null) ?? null;
+  const amount = Number(price?.amount);
+  // A scheduled switch can change the price at the next renewal.
+  let renewalPrice: string | undefined;
+  if (!renewal.scheduled_variant_id && price?.currency && price.amount?.trim() && Number.isFinite(amount) && amount >= 0) {
+    renewalPrice = price.currency === "usd" ? usd(amount) : formatBillingAmount(amount, price.currency);
+  }
+  return { cancellation: null, currentPeriodEnd, renewalPrice };
+}
+
 // Stored billing stays active until the paid period ends. Read cancellation
 // and the buyer's billing link together, using the same ownership check.
 export async function getPlanBilling(userId: string): Promise<MembershipBilling | null> {
@@ -93,13 +117,17 @@ export async function getPlanBilling(userId: string): Promise<MembershipBilling 
     if (!memberships.length) return null;
     const renewing = memberships.filter((membership) => !membership.cancelAtPeriodEnd);
     if (renewing.length) {
-      // Don't pick a billing link arbitrarily if several plans still charge.
-      const plan = renewing.length === 1 ? renewing[0] : undefined;
+      // No single price, date or billing link represents several simultaneous charges.
+      if (renewing.length > 1) return { cancellation: null, currentPeriodEnd: null };
+      const [plan] = renewing;
+      const renewal = await getWhopRenewal(plan.membershipId).catch((error) => {
+        console.error("[plan cancellation] Whop renewal check failed:", error instanceof Error ? error.message : error);
+        return null;
+      });
       return {
-        manageUrl: whopBillingLink(plan?.manageUrl),
-        payerEmail: plan?.payerEmail,
-        currentPeriodEnd: plan?.currentPeriodEnd,
-        cancellation: null,
+        manageUrl: whopBillingLink(plan.manageUrl) ?? whopBillingLink(renewal?.manage_url),
+        payerEmail: plan.payerEmail,
+        ...(renewal ? renewalDetails(renewal) : { currentPeriodEnd: plan.renewsAt, cancellation: null }),
       };
     }
     const renewals = await Promise.all(memberships.map(({ membershipId }) => getWhopRenewal(membershipId)));
@@ -172,7 +200,7 @@ export async function getExtraSeatBilling(userId: string): Promise<SeatBilling |
     return {
       manageUrl: whopBillingLink(renewal.manage_url),
       payerEmail: typeof renewal.metadata?.email === "string" ? renewal.metadata.email.trim() : undefined,
-      cancellation: renewal.cancel_at_period_end ? { endsAt: renewal.current_period_end ?? null } : null,
+      ...renewalDetails(renewal),
       offer,
       discount,
       monthlyUsd,
@@ -251,8 +279,7 @@ export async function acceptSeatCancelOffer(userId: string, shown: CancelOffer):
 async function recordCancelOffer(userId: string, membershipId: string, offer: CancelOffer, seatMonthlyUsd?: number) {
   try {
     await saveCancelOffer(userId, {
-      price: offer.price,
-      renewsAt: offer.renewsAt,
+      ...offer,
       usedAt: new Date().toISOString(),
     }, seatMonthlyUsd === undefined ? undefined : { membershipId, monthlyUsd: seatMonthlyUsd });
     await logAutomationRun({

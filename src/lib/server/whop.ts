@@ -68,6 +68,7 @@ export type WhopActiveMembership = {
   payerEmail: string;
   manageUrl?: string | null;
   currentPeriodEnd?: string;
+  renewsAt?: string | null;
   cancelAtPeriodEnd: boolean;
   metadata?: { [key: string]: unknown } | null;
 };
@@ -255,12 +256,16 @@ export async function listActiveWhopMembershipsByEmail(
     const matchedPlan = planIds.find((item) => item?.id && payloadContainsString(membership, item.id));
     if (!matchedPlan) return [];
 
+    const currentPeriodEnd = unixToIso(membership.renewal_period_end);
     return [{
       membershipId: membership.id,
       plan: matchedPlan.plan,
       payerEmail: membership.user?.email?.trim().toLowerCase() || normalizedEmail,
       manageUrl: membership.manage_url,
-      currentPeriodEnd: unixToIso(membership.renewal_period_end),
+      currentPeriodEnd,
+      // Settings can also display Whop's ISO renewal date. Persisting that
+      // as an expiry would end access if a payment webhook omits the new date.
+      renewsAt: currentPeriodEnd ?? membership.renewal_period_end,
       cancelAtPeriodEnd: membership.cancel_at_period_end === true,
       metadata: membership.metadata,
     }];
@@ -305,6 +310,8 @@ export type WhopRenewal = {
   metadata?: Record<string, unknown> | null;
   cancel_at_period_end?: boolean;
   current_period_end?: string | null;
+  most_recent_action?: string | null;
+  most_recent_action_at?: string | null;
   promo_code_id?: string | null;
   renewal_price?: { amount: string; currency: string } | null;
 };
