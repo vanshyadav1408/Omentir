@@ -1207,43 +1207,6 @@ export default function SettingsView({
                   />
                 ) : null}
 
-                <SectionHeader title="Billing details" />
-
-                <div className="divide-y divide-zinc-100 rounded-md border border-zinc-200 bg-white">
-                  {(
-                    [
-                      [
-                        "Billing email",
-                        ownBilling?.payerEmail || user.email,
-                      ],
-                      ["Status", billing.label],
-                    ] as const
-                  ).map(([k, v]) => (
-                    <div
-                      key={k}
-                      className="flex flex-col items-start justify-between gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"
-                    >
-                      <span
-                        style={{ fontFamily: "var(--font-varta)" }}
-                        className="text-[14px] font-semibold text-zinc-700"
-                      >
-                        {k}
-                      </span>
-                      {k === "Status" ? (
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${billing.cls}`}
-                        >
-                          {v}
-                        </span>
-                      ) : (
-                        <span className="text-[14px] text-zinc-950">{v}</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="my-8 h-px bg-zinc-200" />
-
                 <SectionHeader title="Payment history" />
                 <PaymentHistory appSumo={Boolean(appSumoTier)} />
               </>
