@@ -35,6 +35,7 @@ import {
   getProductProfile,
   listAgents,
   listCampaigns,
+  getLeadsByIds,
   listLeads,
   pauseAgent,
   setAgentLeadsOnly,
@@ -1081,6 +1082,18 @@ async function exportLeadGroupCsvActionImpl(groupId: string, timeZone: string) {
 
 export async function exportLeadGroupCsvAction(...args: Parameters<typeof exportLeadGroupCsvActionImpl>) {
   return withActionErrors(() => exportLeadGroupCsvActionImpl(...args));
+}
+
+async function exportSelectedLeadsCsvActionImpl(leadIds: string[], timeZone: string) {
+  const workspace = await requireWorkspace();
+  requireActiveSubscription(workspace);
+  const leads = await getLeadsByIds(workspace.id, leadIds.map(String));
+  if (!leads.length) throw new Error("These leads are no longer in your workspace.");
+  return buildLeadsCsv(leads, resolveTimeZone(timeZone));
+}
+
+export async function exportSelectedLeadsCsvAction(...args: Parameters<typeof exportSelectedLeadsCsvActionImpl>) {
+  return withActionErrors(() => exportSelectedLeadsCsvActionImpl(...args));
 }
 
 async function stopLeadOutreachActionImpl(formData: FormData) {

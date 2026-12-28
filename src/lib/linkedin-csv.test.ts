@@ -200,6 +200,35 @@ describe("parseLinkedInLeadCsv", () => {
   });
 });
 
+describe("a stray quote", () => {
+  // An open quote took in every row up to the next one, and those people were
+  // left out without a word.
+  test("does not swallow the rows after it", () => {
+    const { leads } = parseLinkedInLeadCsv(
+      [
+        "LinkedIn URL,Name,Company",
+        'https://www.linkedin.com/in/a,Nick "The Rock,Acme',
+        "https://www.linkedin.com/in/b,Bea,Beta",
+        'https://www.linkedin.com/in/c,Cal,24" Screens',
+        'https://www.linkedin.com/in/d,Dee,"Delta, Inc"',
+      ].join("\n"),
+    );
+    expect(leads.map(({ name, company }) => [name, company])).toEqual([
+      ['Nick "The Rock', "Acme"],
+      ["Bea", "Beta"],
+      ["Cal", '24" Screens'],
+      ["Dee", "Delta, Inc"],
+    ]);
+  });
+
+  test("does not hide the delimiter", () => {
+    const { leads } = parseLinkedInLeadCsv(
+      'LinkedIn URL;Name;Company 5" x\nhttps://www.linkedin.com/in/a;Ann;"Acme, Inc, Ltd, Co, X"',
+    );
+    expect(leads[0]).toMatchObject({ name: "Ann" });
+  });
+});
+
 describe("decodeCsvBytes", () => {
   test("reads a UTF-16 LE Excel save so a Windows CSV is not parsed as garbage", () => {
     const text = "LinkedIn URL,Name\nhttps://www.linkedin.com/in/utf16,Utf";
@@ -213,6 +242,14 @@ describe("decodeCsvBytes", () => {
     }
     const parsed = parseLinkedInLeadCsv(decodeCsvBytes(bytes));
     expect(parsed.leads[0]?.name).toBe("Utf");
+  });
+
+  // Messages greet the lead by this name.
+  test("keeps accents in a plain CSV saved by Excel on Windows", () => {
+    const text = "LinkedIn URL,Name\nhttps://www.linkedin.com/in/jose,Jos\u00e9 Mu\u00f1oz";
+    const windows = Uint8Array.from(text, (char) => char.charCodeAt(0));
+    expect(parseLinkedInLeadCsv(decodeCsvBytes(windows)).leads[0]?.name).toBe("Jos\u00e9 Mu\u00f1oz");
+    expect(decodeCsvBytes(new TextEncoder().encode(text))).toBe(text);
   });
 });
 
