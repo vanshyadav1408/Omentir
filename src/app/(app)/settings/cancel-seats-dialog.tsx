@@ -74,7 +74,7 @@ export default function CancelSeatsDialog({
             .
           </p>
         ) : null}
-        <div className="m3-dialog-actions max-sm:[&>*]:min-h-11!">
+        <div className="m3-dialog-actions max-sm:flex-col-reverse! max-sm:items-stretch! max-sm:[&>*]:min-h-11! max-sm:[&>*]:rounded-xl! max-sm:[&>*]:text-sm!">
           <button type="button" disabled={pending} onClick={onClose} className="m3-dialog-btn m3-dialog-btn--text">
             Keep my seats
           </button>
