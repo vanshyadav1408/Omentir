@@ -14,6 +14,7 @@ import {
 import {
   graphqlElements,
   graphqlNextCursor,
+  IncompleteMessagingError,
   mapComments,
   mapCompanyResponse,
   mapCompanySearch,
@@ -289,6 +290,12 @@ async function conversationPages(session: OwnSession, count: number, cacheEntry 
   return pages;
 }
 
+function mapHistory(session: OwnSession, conversationUrn: string, elements: ReturnType<typeof graphqlElements>) {
+  return elements
+    .map((item) => mapMessage(item, { accountId: session.accountId, selfMemberId: session.memberId, conversationUrn }))
+    .filter((item): item is Message => Boolean(item));
+}
+
 async function conversationMessages(session: OwnSession, conversationUrn: string, before?: number) {
   const key = `${session.accountId}|${conversationUrn}|${before || ""}`;
   const cached = messagesCache.get(key);
@@ -297,9 +304,7 @@ async function conversationMessages(session: OwnSession, conversationUrn: string
     path: endpoints.messages(conversationUrn, before),
     accept: ACCEPT_GRAPHQL,
   }).then((response) => {
-    const mapped = graphqlElements(response)
-      .map((item) => mapMessage(item, { accountId: session.accountId, selfMemberId: session.memberId, conversationUrn }))
-      .filter((item): item is Message => Boolean(item));
+    const mapped = mapHistory(session, conversationUrn, graphqlElements(response));
     if (mapped.some((item) => !Number.isFinite(Date.parse(item.timestamp || "")))) {
       reject(502, "errors/incomplete_history", "LinkedIn message timestamps are missing.");
     }
@@ -327,8 +332,9 @@ function invalidateConversationCaches(accountId: string) {
 
 function chatSummary(conversation: Conversation) {
   // The cache-internal fields stay out of the returned chat record.
-  const { messages, lastActivityAt, conversationUrn, ...chat } = conversation;
+  const { messages, lastActivityAt, conversationUrn, isGroup, ...chat } = conversation;
   void messages;
+  void isGroup;
   void lastActivityAt;
   void conversationUrn;
   return chat;
@@ -558,7 +564,11 @@ async function listAccountMessages({ session, query }: HandlerInput) {
     attendee_name?: string;
   };
   const items: SyncMessage[] = [];
+  let incomplete = false;
   for (const conversation of conversations) {
+    // What a lead writes in a group is said to everyone there. It is no answer
+    // to the outreach, and the owner's own words in it are not meant for them.
+    if (since !== undefined && conversation.isGroup) continue;
     let messages = conversation.messages;
     // Inbox previews use embedded messages. Sync reads every active thread,
     // including read threads and replies hidden behind an outbound preview.
@@ -566,7 +576,19 @@ async function listAccountMessages({ session, query }: HandlerInput) {
       messages = [];
       let before: number | undefined;
       for (let historyPage = 0; historyPage < MAX_HISTORY_PAGES; historyPage += 1) {
-        const history = await conversationMessages(session, conversation.conversationUrn, before);
+        let history: Message[];
+        try {
+          history = await conversationMessages(session, conversation.conversationUrn, before);
+        } catch (error) {
+          // LinkedIn could not load part of this one chat. Take what came back
+          // and its newest message from the inbox, and go on: failing here
+          // would drop the replies of everyone else on the account.
+          if (!(error instanceof IncompleteMessagingError)) throw error;
+          incomplete = true;
+          console.error(`[linkedin-own] part of a chat could not be read during reply sync: ${error.reason}`);
+          messages.push(...mapHistory(session, conversation.conversationUrn, error.elements), ...conversation.messages);
+          break;
+        }
         if (!history.length) break;
         messages.push(...history);
         const oldest = Math.min(...history.map((message) => Date.parse(message.timestamp || "")));
@@ -595,7 +617,7 @@ async function listAccountMessages({ session, query }: HandlerInput) {
   }
   items.sort((a, b) => Date.parse(b.timestamp || "") - Date.parse(a.timestamp || ""));
   if (hasMore && page === MAX_CONVERSATION_PAGES) reject(503, "errors/incomplete_history", "LinkedIn message history is incomplete.");
-  return { items: items.map(messageRecord), cursor: hasMore ? String(page + 1) : null };
+  return { items: items.map(messageRecord), cursor: hasMore ? String(page + 1) : null, incomplete };
 }
 
 async function getMessage({ accountId, params }: { accountId: string; params: string[] }) {

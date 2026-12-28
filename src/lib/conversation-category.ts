@@ -48,6 +48,12 @@ export function hasCalendarBookingEvidence(conversation?: MeetingEvidenceConvers
   return Boolean(calendarBookingMessage(conversation));
 }
 
+/** The recent conversations, then the answered ones that are no longer among them. */
+export function withOlderReplies<T extends { id: string }>(recent: T[], answered: T[]) {
+  const listed = new Set(recent.map((conversation) => conversation.id));
+  return [...recent, ...answered.filter((conversation) => !listed.has(conversation.id))];
+}
+
 export function conversationHasMeetingBooked(conversation?: {
   replyIntent?: string;
   replyIntentConfidence?: number;

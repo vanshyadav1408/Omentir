@@ -650,6 +650,26 @@ function busyInbox() {
 const lastChecked = (ago: number) =>
   seed("automationLocks", "task-reply-sync-sender", { taskId: "reply-sync-sender", lastRunAt: now() - ago });
 
+test("a partial chat preserves the read position without holding back other people's replies", async () => {
+  office();
+  inUse();
+  messaged("ada");
+  messaged("grace");
+  lastChecked(HOUR);
+  linkedin.incompleteInbox = true;
+  leadWrites("grace", "Me too.");
+  await tick();
+  expect(repliesOf("grace")).toEqual(["Me too."]);
+
+  linkedin.incompleteInbox = false;
+  leadWrites("ada", "Tell me more.", "sender", now() - 15 * MINUTE);
+  advance(10 * MINUTE);
+  await tick();
+  expect(repliesOf("ada")).toEqual(["Tell me more."]);
+  expect(repliesOf("grace")).toEqual(["Me too."]);
+  expect(stored<{ readUpTo: number }>("automationLocks", "task-reply-sync-sender")?.readUpTo).toBe(now());
+});
+
 test("a reply behind thousands of newer messages is still noticed", async () => {
   office();
   messaged("ada");

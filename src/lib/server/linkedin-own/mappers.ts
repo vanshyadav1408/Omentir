@@ -616,17 +616,29 @@ export function mapConnections(response: VoyagerResponse) {
 
 // --------------------------------------------------------------- messaging
 
+// LinkedIn answered but could not load part of it. Holds what did come back.
+export class IncompleteMessagingError extends Error {
+  constructor(
+    readonly elements: Rec[],
+    readonly reason: string,
+  ) {
+    super("LinkedIn returned an incomplete messaging response.");
+  }
+}
+
 // Messaging GraphQL answers inline JSON: data.<queryName>.elements[].
 export function graphqlElements(response: unknown) {
-  if (asArray(asObject(response)?.errors).length) throw new Error("LinkedIn returned an incomplete messaging response.");
-  const data = asObject(asObject(response)?.data);
-  for (const value of Object.values(data || {})) {
-    const obj = asObject(value);
-    if (obj && Array.isArray(obj.elements)) {
-      return obj.elements.map(asObject).filter(Boolean) as Rec[];
-    }
+  const collection = Object.values(asObject(asObject(response)?.data) || {})
+    .map(asObject)
+    .find((value) => value && Array.isArray(value.elements));
+  const elements = asArray(collection?.elements).map(asObject).filter(Boolean) as Rec[];
+  const errors = asArray(asObject(response)?.errors).map(asObject);
+  if (errors.length) {
+    const reason = errors.map((error) => str(error?.message)).filter(Boolean).join("; ").slice(0, 300);
+    throw new IncompleteMessagingError(elements, reason || "no reason given");
   }
-  throw new Error("LinkedIn did not return a messaging collection.");
+  if (!collection) throw new Error("LinkedIn did not return a messaging collection.");
+  return elements;
 }
 
 // The cursor for the next page of a messaging collection; absent on the last.
@@ -724,20 +736,28 @@ export function mapMessage(
   const urn = str(message.entityUrn);
   if (!urn) return null;
   const sender = mapParticipant(asObject(message.sender) || undefined, input.selfMemberId);
-  const recalled = str(message.messageBodyRenderFormat) === "RECALLED";
+  const format = str(message.messageBodyRenderFormat);
+  const recalled = format === "RECALLED";
+  const body = recalled ? "" : text(message.body) || "";
+  const attachments = recalled ? [] : attachmentsOf(message);
+  // A reply that is only a GIF or another kind we can't show is still a reply:
+  // without this it reads as an empty message and is skipped.
+  if (!recalled && format !== "SYSTEM" && !body.trim() && !attachments.length && asArray(message.renderContent).some(asObject)) {
+    attachments.push({ id: "unavailable-0", type: "file", unavailable: true });
+  }
   return {
     id: ownMessageId(input.accountId, urn),
     chat_id: ownChatId(input.accountId, input.conversationUrn),
     account_id: input.accountId,
-    text: recalled ? "" : text(message.body) || "",
+    text: body,
     is_sender: sender?.provider_id === input.selfMemberId,
-    ...(str(message.messageBodyRenderFormat) === "SYSTEM" ? { is_event: true } : {}),
+    ...(format === "SYSTEM" ? { is_event: true } : {}),
     sender_id: sender?.provider_id,
     sender_name: sender?.name,
     sender: sender || undefined,
     timestamp: isoFromMillis(message.deliveredAt),
     ...(str(message.subject) ? { subject: str(message.subject) } : {}),
-    attachments: recalled ? [] : attachmentsOf(message),
+    attachments,
     reactions: asArray(message.reactionSummaries)
       .map((summary) => ({ value: str(asObject(summary)?.emoji) }))
       .filter((reaction) => reaction.value),
@@ -772,6 +792,7 @@ export function mapConversation(conversation: Rec, input: { accountId: string; s
     last_message_at: isoFromMillis(lastActivity),
     attendees,
     messages,
+    isGroup: Boolean(conversation.groupChat),
     lastActivityAt: lastActivity,
     conversationUrn,
   };

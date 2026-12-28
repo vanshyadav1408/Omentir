@@ -3609,11 +3609,15 @@ async function syncInboundReplies(input: {
 }) {
   const { workspaceId, account, unread } = input;
   let olderFrom = undefined as string | undefined;
+  let incomplete = false;
   const messages = await listRecentInboundMessages({
     accountId: account.accountId,
     sinceMs: input.sinceMs,
     limit: REPLY_SYNC_MESSAGE_LIMIT,
     cursor: unread?.cursor,
+    onIncomplete: () => {
+      incomplete = true;
+    },
     onCutOff: (cursor) => {
       olderFrom = cursor;
     },
@@ -3727,7 +3731,7 @@ async function syncInboundReplies(input: {
   }
   if (failure) throw failure;
 
-  return { stored, olderFrom };
+  return { stored, olderFrom, incomplete };
 }
 
 // Accounts with a reply check still under way. After a long gap one can outlast
@@ -3760,6 +3764,9 @@ async function checkReplies(input: {
       : Date.now() - 24 * 60 * 60 * 1000;
     const newest = await syncInboundReplies({ ...input, sinceMs });
     let stored = newest.stored;
+    // A partial page still contributes replies. Keep its time range for the
+    // next poll, even if the missing message is older than the overlap.
+    let readUpTo = newest.incomplete ? sinceMs + REPLY_SYNC_OVERLAP_MS : claim.claimedAt;
 
     // LinkedIn lists the newest messages first. When they fill the read, what is
     // older follows page by page. Each page is noted before it is read, so a
@@ -3774,15 +3781,16 @@ async function checkReplies(input: {
       : claim.unread;
     while (unread && unread.tries < UNREAD_MAX_TRIES) {
       unread = { ...unread, tries: unread.tries + 1 };
-      await saveReadPosition(taskId, claim.claimedAt, unread);
+      await saveReadPosition(taskId, readUpTo, unread);
       const older = await syncInboundReplies({ ...input, sinceMs: unread.sinceMs, unread });
+      if (older.incomplete) readUpTo = Math.min(readUpTo, unread.sinceMs + REPLY_SYNC_OVERLAP_MS);
       stored += older.stored;
       unread = older.olderFrom ? { ...unread, cursor: older.olderFrom, tries: 0 } : undefined;
     }
     if (unread) {
       console.error(`[automation] gave up on older LinkedIn messages of account ${account.id}: the page could not be read.`);
     }
-    await saveReadPosition(taskId, claim.claimedAt);
+    await saveReadPosition(taskId, readUpTo);
     return stored;
   } finally {
     replyChecksUnderWay.delete(account.id);
