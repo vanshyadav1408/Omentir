@@ -13,10 +13,10 @@ export function SubscriptionSummary({ items, isNew = false }: { items: Summary[]
   const grouped = items.length > 1;
   return (
     <>
-      <h2 className="mb-2 flex items-center gap-2 text-xl font-semibold text-zinc-700">
-        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8m0-5v5h5M12 7v5l3 3" />
-        </svg>
+      <h2
+        style={{ fontFamily: "var(--font-varta)" }}
+        className="mb-2 text-xl font-semibold tracking-tight text-zinc-950"
+      >
         {isNew ? "New subscription" : grouped ? "Current subscriptions" : "Current subscription"}
       </h2>
       <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200 bg-white px-4">
@@ -38,7 +38,12 @@ export function SubscriptionSummary({ items, isNew = false }: { items: Summary[]
 export function BillingPanel({ children }: { children: ReactNode }) {
   return (
     <>
-      <h3 className="mb-2 mt-4 text-xl font-semibold text-zinc-700">Billing</h3>
+      <h3
+        style={{ fontFamily: "var(--font-varta)" }}
+        className="mb-2 mt-4 text-xl font-semibold tracking-tight text-zinc-950"
+      >
+        Billing
+      </h3>
       <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200 bg-white px-4">
         {children}
       </div>
