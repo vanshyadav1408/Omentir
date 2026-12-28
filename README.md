@@ -1,5 +1,7 @@
 # Omentir
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-vanshyadav1408-omentir-4862b066/badge.svg)](https://www.tensorblock.co/mcp/servers/github-vanshyadav1408-omentir-4862b066)
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Omentir is an open-source alternative to LinkedIn outreach and automation tools like [HeyReach](https://heyreach.io) and [Gojiberry](https://gojiberry.ai).
