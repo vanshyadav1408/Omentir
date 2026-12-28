@@ -32,6 +32,7 @@ import { remapStepIndex } from "./enrollment-remap";
 import { sendWindowTimeZoneForLead } from "./lead-time-zone";
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { OUTREACH_COLLECTION, outreachLeadKey, recordOutreach, type MessageContext, type OutreachInput } from "./outreach-events";
+import { workspaceLeadHistoryRefs } from "./workspace-lead-history";
 import { addInviteLimitSignal } from "./outreach-rules";
 import { intentProduct } from "./intent-scoring";
 import { BACKFEED_RESULTS_COLLECTION, BACKFEED_STATE_COLLECTION, MISSING_ACCOUNT_ERROR, planBackfeedRestore, type BackfeedState } from "./backfeed";
@@ -1530,7 +1531,6 @@ export async function createAgent(
   // (or will get) outreach, and a full agent must never reuse a leads-only
   // group's bucket - enrollNewLeadsInCampaign would otherwise message people
   // the user only asked to have found.
-  await assertAgentMayUseGroup(workspaceId, group, Boolean(input.leadsOnly));
   const timestamp = nowIso();
   const ref = collection<Agent>("agents").doc();
   const agent: Agent = {
@@ -1556,7 +1556,18 @@ export async function createAgent(
     createdAt: timestamp,
     updatedAt: timestamp,
   };
-  await ref.set(agent);
+  await getDb().runTransaction(async (transaction) => {
+    // Both launches must touch the same document even when the query still
+    // finds no agents. A competing launch then retries against the winner.
+    const groupRef = collection<Group>("groups").doc(group.id);
+    const current = (await transaction.get(groupRef)).data();
+    if (!current || current.workspaceId !== workspaceId || current.name !== group.name) {
+      throw new Error("The lead group changed. Choose the group again.");
+    }
+    await assertAgentMayUseGroup(transaction, workspaceId, group, Boolean(input.leadsOnly));
+    transaction.update(groupRef, { updatedAt: timestamp });
+    transaction.set(ref, agent);
+  });
 
   // Concurrent creates can both pass the pre-check. Re-count after write and
   // roll back the excess so plan limits stay hard even under parallel submits.
@@ -2008,11 +2019,18 @@ export async function deleteAgent(workspaceId: string, agentId: string, keepsGro
 // A group with the sequences that write to it and its people. What an earlier,
 // interrupted try already removed is skipped.
 async function removeGroup(workspaceId: string, groupId: string) {
-  for (const campaign of await listCampaigns(workspaceId)) {
-    if (campaign.groupId === groupId) await deleteCampaign(workspaceId, campaign.id);
+  const ref = collection<Group>("groups").doc(groupId);
+  const group = (await ref.get()).data();
+  if (group && group.workspaceId !== workspaceId) throw new Error("Lead group not found.");
+  // Keep the enrollments until each lead is removed. They tell us whether
+  // an invite might already have gone out, even after an interrupted delete.
+  const campaigns = (await listCampaigns(workspaceId)).filter((campaign) => campaign.groupId === groupId);
+  for (const campaign of campaigns) {
+    if (campaign.status === "active") await collection<Campaign>("campaigns").doc(campaign.id).update({ status: "paused" });
   }
   await deleteLeadsBelongingToGroup(workspaceId, groupId);
-  await collection<Group>("groups").doc(groupId).delete();
+  for (const campaign of campaigns) await deleteCampaign(workspaceId, campaign.id);
+  await ref.delete();
 }
 
 // A later message or acceptance from the lead wakes a finished sequence, an
@@ -2125,24 +2143,26 @@ export async function createOrGetGroup(workspaceId: string, name: string, descri
   const asWritten = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
   const plainId = `${workspaceId}-${cleanId(name) || "leads"}`;
   const ids = [plainId, `${plainId}-${hashId(asWritten(name)).slice(0, 8)}`];
-  const taken = await Promise.all(ids.map(async (id) => (await collection<Group>("groups").doc(id).get()).data()));
-  const existing = taken.find((group) => group && asWritten(group.name) === asWritten(name));
-  if (existing) return existing;
-  const id = ids.find((_, index) => !taken[index]) || `${plainId}-${randomBytes(4).toString("hex")}`;
-  const ref = collection<Group>("groups").doc(id);
+  return getDb().runTransaction(async (transaction) => {
+    const taken = await Promise.all(ids.map(async (id) => (await transaction.get(collection<Group>("groups").doc(id))).data()));
+    const existing = taken.find((group) => group?.workspaceId === workspaceId && asWritten(group.name) === asWritten(name));
+    if (existing) return existing;
+    const id = ids.find((_, index) => !taken[index]) || `${plainId}-${randomBytes(4).toString("hex")}`;
+    const ref = collection<Group>("groups").doc(id);
 
-  const timestamp = nowIso();
-  const group: Group = {
-    id,
-    workspaceId,
-    name: name.trim(),
-    description,
-    leadCount: 0,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-  await ref.set(group);
-  return group;
+    const timestamp = nowIso();
+    const group: Group = {
+      id,
+      workspaceId,
+      name: name.trim(),
+      description,
+      leadCount: 0,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    transaction.create(ref, group);
+    return group;
+  });
 }
 
 // Renames an agent's existing target group in place - keeps the group id, its
@@ -2216,11 +2236,6 @@ async function deleteLeadsBelongingToGroup(workspaceId: string, groupId: string,
     );
   });
 
-  await commitInBatches(
-    enrollmentDocs.map((doc) => doc.ref),
-    (batch, ref) => batch.delete(ref),
-  );
-  await commitInBatches(conversationRefs, (batch, ref) => batch.delete(ref));
   for (const ids of chunkIds(leadIds)) {
     const events = await getDb().collection(OUTREACH_COLLECTION)
       .where("leadKey", "in", ids.map((id) => outreachLeadKey(workspaceId, id)))
@@ -2246,10 +2261,38 @@ async function deleteLeadsBelongingToGroup(workspaceId: string, groupId: string,
     );
   }
 
-  await commitInBatches(
-    leadIds.map((id) => collection<Lead>("leads").doc(id)),
-    (batch, ref) => batch.delete(ref),
-  );
+  const byLead = new Map<string, typeof enrollmentDocs>();
+  for (const doc of enrollmentDocs) {
+    const id = doc.data().leadId;
+    if (!byLead.has(id)) byLead.set(id, []);
+    byLead.get(id)!.push(doc);
+  }
+  // Delete the lead, its evidence of contact and any releasable history in
+  // the same batch. A retry must never turn an unconfirmed send into a new lead.
+  let batch = getDb().batch();
+  let count = 0;
+  for (const [index, lead] of leads.entries()) {
+    const docs = byLead.get(lead.id) ?? [];
+    const untouched = lead.outreachStatus === "new" && !conversationSnaps[index].exists && docs.every((doc) => {
+      const row = doc.data();
+      return !row.pendingAction && !row.connectionSentAt && row.currentStepIndex === 0 &&
+        (row.status === "queued" || row.status === "stopped");
+    });
+    const refs = [
+      collection<Lead>("leads").doc(lead.id),
+      conversationRefs[index],
+      ...docs.map((doc) => doc.ref),
+      ...(untouched ? workspaceLeadHistoryRefs(workspaceId, lead) : []),
+    ];
+    if (count + refs.length > 450) {
+      await batch.commit();
+      batch = getDb().batch();
+      count = 0;
+    }
+    for (const ref of refs) batch.delete(ref);
+    count += refs.length;
+  }
+  await batch.commit();
 
   return leads.length;
 }
@@ -2901,7 +2944,10 @@ export async function listCampaignsForWorkspaces(workspaceIds: string[]) {
 // to a handful per workspace, so the filter is cheap and needs no index.
 async function assertGroupAllowsOutreach(workspaceId: string, groupId: string) {
   if (!groupId) return;
-  const agents = await listAgents(workspaceId);
+  assertNoLeadsOnlyOwner(await listAgents(workspaceId), groupId);
+}
+
+function assertNoLeadsOnlyOwner(agents: Agent[], groupId: string) {
   const owner = agents.find(
     (agent) => agent.leadsOnly && agent.targetGroupId === groupId,
   );
@@ -2915,17 +2961,16 @@ async function assertGroupAllowsOutreach(workspaceId: string, groupId: string) {
 // a group with a campaign (or a full agent that will create one) silently feeds
 // people into outreach. Block that mix at agent creation.
 async function assertAgentMayUseGroup(
+  transaction: FirebaseFirestore.Transaction,
   workspaceId: string,
   group: Pick<Group, "id" | "name">,
   leadsOnly: boolean,
 ) {
-  if (!group.id) return;
+  const agents = (await transaction.get(collection<Agent>("agents").where("workspaceId", "==", workspaceId)))
+    .docs.map((doc) => doc.data());
   if (leadsOnly) {
-    const [campaigns, agents] = await Promise.all([
-      listCampaigns(workspaceId),
-      listAgents(workspaceId),
-    ]);
-    if (campaigns.some((campaign) => campaign.groupId === group.id)) {
+    const campaigns = await transaction.get(collection<Campaign>("campaigns").where("workspaceId", "==", workspaceId));
+    if (campaigns.docs.some((doc) => doc.data().groupId === group.id)) {
       throw new Error(
         `The lead group "${group.name}" already has outreach. Pick a different group name for a leads-only agent so those people are not messaged automatically.`,
       );
@@ -2940,10 +2985,10 @@ async function assertAgentMayUseGroup(
     }
     return;
   }
-  await assertGroupAllowsOutreach(workspaceId, group.id);
+  assertNoLeadsOnlyOwner(agents, group.id);
   // Two agents that write to one group mix their messages: either sequence can
   // take a lead of the other, and editing one agent's text edits both.
-  const other = (await listAgents(workspaceId)).find((agent) => agent.targetGroupId === group.id);
+  const other = agents.find((agent) => agent.targetGroupId === group.id);
   if (other) {
     throw new Error(
       `"${other.name}" already uses the lead group "${group.name}". Pick a different group name.`,

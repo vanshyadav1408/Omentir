@@ -1,5 +1,5 @@
 import { beforeEach, expect, spyOn, test } from "bun:test";
-import { account, agent, campaign, hooks, lead, loadScheduler, rows, startWorld, workspace } from "./test-scheduler";
+import { account, agent, campaign, hooks, iso, lead, leadOf, loadScheduler, rows, startWorld, workspace } from "./test-scheduler";
 
 await loadScheduler();
 const data = await import("./data");
@@ -68,4 +68,38 @@ test("a lead group left over from an earlier broken delete can be deleted with i
 test("a lead group an agent still uses is not deleted", async () => {
   agent("finder", "w");
   await expect(data.deleteGroup("w", "group-finder")).rejects.toThrow("agent connected");
+});
+
+test("two parallel launches must not feed the same group and mix pitches", async () => {
+  const launches = await Promise.allSettled([
+    data.createAgent("w", input("Booking pitch")),
+    data.createAgent("w", input("Hiring pitch")),
+  ]);
+  expect(launches.filter((item) => item.status === "fulfilled")).toHaveLength(1);
+  expect(rows("agents")).toHaveLength(1);
+});
+
+test("deleting an agent frees only people we know were never contacted", async () => {
+  const { claimWorkspaceLead, wasWorkspaceLeadProcessed } = await import("./workspace-lead-history");
+  agent("finder", "w");
+  campaign("c", "w", { groupId: "group-finder" });
+  const source = { sourceAgentId: "finder" };
+  lead("new", "c", {}, source);
+  lead("sent", "c", { connectionSentAt: iso() }, source);
+  lead("unknown", "c", { pendingAction: { kind: "connection", stepIndex: 0, startedAt: iso() } }, source);
+  lead("answered", "c", {}, { ...source, outreachStatus: "replied" });
+  const people = ["new", "sent", "unknown", "answered"].map(leadOf);
+  for (const person of people) {
+    const done = await claimWorkspaceLead("w", person);
+    await done!(true);
+  }
+  hooks.beforeWrite = (path) => {
+    if (!path.startsWith("leads/")) return;
+    hooks.beforeWrite = undefined;
+    throw new Error("Restart");
+  };
+  await expect(data.deleteAgent("w", "finder")).rejects.toThrow("Restart");
+  await data.deleteAgent("w", "finder");
+  expect(await Promise.all(people.map((person) => wasWorkspaceLeadProcessed("w", person))))
+    .toEqual([false, true, true, true]);
 });
