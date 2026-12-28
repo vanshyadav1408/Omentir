@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { dedupeLinkedInInboxThreads, inboxLead } from "./inbox-threads";
+import { dedupeLinkedInInboxThreads, draftKey, inboxLead, threadToShow } from "./inbox-threads";
 import type { LeadPreview, LinkedInInboxThread } from "./server/types";
 
 test("Messages keeps matching and display fields without shipping discovery evidence for every lead", () => {
@@ -113,5 +113,48 @@ describe("dedupeLinkedInInboxThreads", () => {
 
     const result = dedupeLinkedInInboxThreads([named, unnamed]);
     expect(result.map((item) => item.profileName)).toEqual(["Salamatu Oiza Isiaka"]);
+  });
+});
+
+describe("threadToShow", () => {
+  const row = (id: string, leadId?: string, kind: "linkedin" | "stored" = "linkedin") => ({
+    id,
+    kind,
+    ...(leadId ? { lead: { id: leadId } } : {}),
+  });
+  const ada = row("linkedin:ada");
+  const bob = row("linkedin:bob");
+  const show = (input: Partial<Parameters<typeof threadToShow<ReturnType<typeof row>>>[0]>) =>
+    threadToShow({ threads: [bob], filtered: [bob], hasDraft: false, hasFiles: false, ...input });
+
+  test("a half-typed reply to Ada never ends up in Bob's chat when hers leaves the list", () => {
+    expect(show({ open: ada, hasDraft: true })).toBe(ada);
+  });
+
+  test("a filter that hides the open chat does not move a half-typed reply either", () => {
+    expect(show({ threads: [bob, ada], open: ada, hasDraft: true })).toBe(ada);
+  });
+
+  test("with nothing typed, a filter moves on to the first chat it leaves", () => {
+    expect(show({ threads: [bob, ada], open: ada })).toBe(bob);
+  });
+
+  test("a lead whose chat turns from live to stored is still the same open chat", () => {
+    const live = row("linkedin:1", "lead-ada");
+    const stored = row("stored:1", "lead-ada", "stored");
+    expect(draftKey(live)).toBe(draftKey(stored));
+    expect(show({ threads: [bob, stored], filtered: [bob, stored], open: live })).toBe(stored);
+    expect(show({ threads: [bob, stored], filtered: [bob], open: live, hasDraft: true })).toBe(stored);
+  });
+
+  test("attached files keep the live chat, because a stored copy would send without them", () => {
+    const live = row("linkedin:1", "lead-ada");
+    const stored = row("stored:1", "lead-ada", "stored");
+    expect(show({ threads: [stored], filtered: [stored], open: live, hasDraft: true, hasFiles: true })).toBe(live);
+  });
+
+  test("two people never share a draft", () => {
+    expect(draftKey(ada)).not.toBe(draftKey(bob));
+    expect(draftKey(row("linkedin:1", "lead-ada"))).not.toBe(draftKey(row("linkedin:2", "lead-bob")));
   });
 });

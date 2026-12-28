@@ -1,7 +1,7 @@
 "use client";
 
 import { unwrapAction } from "@/lib/action-result";
-import { userFacingError } from "@/app/toast";
+import { useToast, userFacingError } from "@/app/toast";
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -28,7 +28,9 @@ import {
   type ConversationCategory,
 } from "@/lib/conversation-category";
 import {
+  draftKey,
   storedConversationIsLiveMirror,
+  threadToShow,
   type InboxLead,
 } from "@/lib/inbox-threads";
 import { LeadAvatar } from "@/app/lead-avatar";
@@ -70,6 +72,9 @@ type InboxThread =
     };
 
 type LocalMessage = LinkedInInboxMessage & { local: true };
+
+type Draft = { body: string; files: File[]; isSending: boolean; error: string };
+const EMPTY_DRAFT: Draft = { body: "", files: [], isSending: false, error: "" };
 
 // Chat history fetched this session. Kept outside the component so returning
 // to Messages paints each opened chat in full at once, instead of the preview
@@ -477,17 +482,21 @@ export default function MessagesView({
   );
   const [tab, setTab] = useState<MessageTab>("all");
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string>(threads[0]?.id ?? "");
+  // The chat as it was last seen, so it can stay open after it leaves the list.
+  const [openThread, setOpenThread] = useState<InboxThread | undefined>(threads[0]);
+  // Drafts live here and not in the composer, so each chat keeps its own and a
+  // failed send puts the text back where it was written.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [isMobileConversationOpen, setIsMobileConversationOpen] = useState(false);
   const [isCompletingFollowUp, startCompletingFollowUp] = useTransition();
   const [followUpError, setFollowUpError] = useState("");
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (selectedId || !threads[0]) return;
-    const frame = requestAnimationFrame(() => setSelectedId(threads[0].id));
+    if (openThread || !threads[0]) return;
+    const frame = requestAnimationFrame(() => setOpenThread(threads[0]));
     return () => cancelAnimationFrame(frame);
-  }, [threads, selectedId]);
+  }, [threads, openThread]);
 
   // Surface inbox load failures in the console only - the UI shows the normal
   // empty state instead of a raw provider error.
@@ -550,7 +559,14 @@ export default function MessagesView({
     };
   }, [threads]);
 
-  const selected = filtered.find((thread) => thread.id === selectedId) ?? filtered[0];
+  const openDraft = (openThread && drafts[draftKey(openThread)]) || EMPTY_DRAFT;
+  const selected = threadToShow({
+    threads,
+    filtered,
+    open: openThread,
+    hasDraft: Boolean(openDraft.body.trim() || openDraft.files.length || openDraft.isSending),
+    hasFiles: openDraft.files.length > 0,
+  });
   const selectedCategory = conversationCategory(selected?.conversation);
   const senderAccount =
     (selected?.kind === "linkedin"
@@ -670,6 +686,10 @@ export default function MessagesView({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: "end" });
   }, [selected?.id, selected?.messages.length]);
+
+  function updateDraft(key: string, patch: Partial<Draft>) {
+    setDrafts((current) => ({ ...current, [key]: { ...(current[key] ?? EMPTY_DRAFT), ...patch } }));
+  }
 
   function addLocalMessage(thread: InboxThread, body: string) {
     const createdAt = new Date().toISOString();
@@ -861,7 +881,7 @@ export default function MessagesView({
                         key={thread.id}
                         type="button"
                         onClick={() => {
-                          setSelectedId(thread.id);
+                          setOpenThread(thread);
                           setIsMobileConversationOpen(true);
                         }}
                         aria-pressed={isActive}
@@ -1087,7 +1107,15 @@ export default function MessagesView({
 
                   {selected.kind === "linkedin" || selected.lead ? (
                     <Composer
+                      key={draftKey(selected)}
                       selected={selected}
+                      draft={drafts[draftKey(selected)] ?? EMPTY_DRAFT}
+                      onDraftChange={(patch) => {
+                        // Typing in the chat the screen fell back to makes it the open one.
+                        setOpenThread(selected);
+                        updateDraft(draftKey(selected), patch);
+                      }}
+                      onSendSettled={(patch) => updateDraft(draftKey(selected), patch)}
                       onSent={(body) => {
                         addLocalMessage(selected, body);
                         router.refresh();
@@ -1114,20 +1142,33 @@ export default function MessagesView({
 
 function Composer({
   selected,
+  draft,
+  onDraftChange,
+  onSendSettled,
   onSent,
 }: {
   selected: InboxThread;
+  draft: Draft;
+  onDraftChange: (patch: Partial<Draft>) => void;
+  // Unlike onDraftChange, never opens the chat: the owner may have moved on.
+  onSendSettled: (patch: Partial<Draft>) => void;
   onSent: (body: string) => void;
 }) {
+  const { showError } = useToast();
   // Threads outside the live LinkedIn inbox list have no chat id. They reply
   // through the lead instead, which only carries text.
   const canAttach = selected.kind === "linkedin";
-  const [body, setBody] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
-  const [isSending, setIsSending] = useState(false);
-  const [sendError, setSendError] = useState("");
+  const { body, files, isSending, error: sendError } = draft;
+  const isOpenRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    isOpenRef.current = true;
+    return () => {
+      isOpenRef.current = false;
+    };
+  }, []);
 
   // Grow with the draft up to max-h-28, then scroll, instead of scrolling a
   // single 32px line.
@@ -1143,10 +1184,7 @@ function Composer({
     const message = body.trim();
     const attachments = files;
     if ((!message && !attachments.length) || isSending) return;
-    setBody("");
-    setFiles([]);
-    setSendError("");
-    setIsSending(true);
+    onDraftChange({ body: "", files: [], error: "", isSending: true });
     void (async () => {
       const formData = new FormData();
       if (selected.lead?.id) formData.set("leadId", selected.lead.id);
@@ -1163,14 +1201,13 @@ function Composer({
           unwrapAction(await sendLeadReplyAction(formData));
         }
         onSent(message || `📎 ${attachments.map((file) => file.name).join(", ")}`);
+        onSendSettled({ isSending: false });
       } catch (caught) {
         // Restore the draft so nothing is lost, and say why it did not send.
-        setBody(message);
-        setFiles(attachments);
-        setSendError(userFacingError(caught, "Message did not send. Try again."));
+        const error = userFacingError(caught, "Message did not send. Try again.");
+        onSendSettled({ body: message, files: attachments, error, isSending: false });
+        if (!isOpenRef.current) showError(`Your message to ${selected.profileName} did not send.`);
         console.error("Message failed to send:", caught);
-      } finally {
-        setIsSending(false);
       }
     })();
   }
@@ -1193,7 +1230,7 @@ function Composer({
               <span className="max-w-40 truncate">{file.name}</span>
               <button
                 type="button"
-                onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                onClick={() => onDraftChange({ files: files.filter((_, i) => i !== index) })}
                 aria-label={`Remove ${file.name}`}
                 className="cursor-pointer text-zinc-600 hover:text-zinc-900"
               >
@@ -1225,7 +1262,7 @@ function Composer({
           className="hidden"
           onChange={(event) => {
             const picked = Array.from(event.target.files || []);
-            if (picked.length) setFiles((current) => [...current, ...picked]);
+            if (picked.length) onDraftChange({ files: [...files, ...picked] });
             event.target.value = "";
           }}
         />
@@ -1243,7 +1280,7 @@ function Composer({
         <textarea
           ref={textareaRef}
           value={body}
-          onChange={(event) => setBody(event.target.value)}
+          onChange={(event) => onDraftChange({ body: event.target.value })}
           disabled={isSending}
           placeholder={`Reply to ${selected.profileName}...`}
           rows={1}

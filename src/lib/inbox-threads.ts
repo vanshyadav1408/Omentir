@@ -166,3 +166,34 @@ export function storedConversationIsLiveMirror(
     return isGenericInboxName(thread.profileName) || Boolean(leadName && threadName === leadName);
   });
 }
+
+type OpenableThread = { id: string; kind?: string; lead?: { id: string } };
+
+// One draft per person. A chat's row id changes when it enters or leaves the
+// live inbox list, so a lead's draft follows the lead and not the row.
+export function draftKey(thread: OpenableThread) {
+  return thread.lead ? `lead:${thread.lead.id}` : thread.id;
+}
+
+/**
+ * The chat to show beside the list. An open chat that is hidden by a filter or
+ * dropped from the list stays open while it holds a draft: moving to another
+ * chat under someone's hands sends their next words to the wrong person.
+ */
+export function threadToShow<T extends OpenableThread>(input: {
+  threads: T[];
+  filtered: T[];
+  open?: T;
+  hasDraft: boolean;
+  hasFiles: boolean;
+}) {
+  const { threads, filtered, open, hasDraft, hasFiles } = input;
+  if (!open) return filtered[0];
+  const find = (list: T[]) =>
+    list.find((thread) => thread.id === open.id) ??
+    list.find((thread) => draftKey(thread) === draftKey(open));
+  if (!hasDraft) return find(filtered) ?? filtered[0];
+  const listed = find(threads);
+  // Only a live chat can carry files, so a stored copy must not take over.
+  return !listed || (hasFiles && listed.kind === "stored") ? open : listed;
+}
