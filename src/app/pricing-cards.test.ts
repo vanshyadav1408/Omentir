@@ -57,7 +57,7 @@ describe("upgrade page plan cards", () => {
     }
   });
 
-  // New customers are charged $49 for 2 months at checkout, then $49 a month.
+  // Buyers are charged $49 for 2 months at checkout, then $49 a month.
   // The card is where they read that before they pay.
   test("the two-month total and renewal price are clear before checkout, without a third price", () => {
     for (const site of [true, false]) {
@@ -69,7 +69,7 @@ describe("upgrade page plan cards", () => {
       expect(card).not.toContain("$98");
       expect(card).toContain('href="/minimum-booking-guarantee"');
       expect(card).toContain("Get Pro");
-      expect(html).toContain("New customers pay $49 for the first 2 months, then $49 a month.");
+      expect(html).toContain("You pay $49 for the first 2 months, then $49 a month.");
     }
   });
 
@@ -116,7 +116,7 @@ describe("upgrade page plan cards", () => {
         expect(html).not.toContain("2 months for");
         expect(html).not.toContain("for 2 months");
         expect(html).not.toContain("Then $49/month");
-        expect(html).not.toContain("New customers pay");
+        expect(html).not.toContain("You pay $49");
         expect(html).toContain("/month");
       }
     }

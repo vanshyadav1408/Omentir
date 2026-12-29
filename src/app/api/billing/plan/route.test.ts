@@ -15,14 +15,14 @@ afterAll(() => {
 });
 
 // Checkout charges every subscriber the regular price. The retired Startup plan
-// has no card to mark, so its subscribers were shown the new-customer offer.
-test("only someone who never paid is shown the new-customer offer", async () => {
+// has no card to mark, so its subscribers were shown the offer.
+test("everyone without a plan is shown the offer, past customers included, and no subscriber is", async () => {
   const cards = async (value: typeof billing) => {
     billing = value;
     return (await GET()).json();
   };
-  expect(await cards({ status: "active", plan: "startup" })).toEqual({ plan: null, paidBefore: true });
-  expect(await cards({ status: "active", plan: "solo" })).toEqual({ plan: "solo", paidBefore: true });
-  expect(await cards({ status: "cancelled", plan: "startup" })).toEqual({ plan: null, paidBefore: true });
-  expect(await cards(undefined)).toEqual({ plan: null, paidBefore: false });
+  expect(await cards({ status: "active", plan: "startup" })).toEqual({ plan: null, regular: true });
+  expect(await cards({ status: "active", plan: "solo" })).toEqual({ plan: "solo", regular: true });
+  expect(await cards({ status: "cancelled", plan: "solo" })).toEqual({ plan: null, regular: false });
+  expect(await cards(undefined)).toEqual({ plan: null, regular: false });
 });

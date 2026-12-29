@@ -5,7 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 type ViewerPlan = {
   plan?: "solo" | "lifetime" | "enterprise";
-  /** Pays the regular price, so must not see the new-customer offer. */
+  /** Pays the regular price, so must not see the offer. */
   regular: boolean;
 };
 
@@ -61,8 +61,8 @@ async function refreshPlan(userId: string) {
   try {
     const response = await fetch("/api/billing/plan");
     if (!response.ok) return;
-    const { plan, paidBefore } = await response.json();
-    save(plan || paidBefore ? `${userId} ${plan ?? ""}` : null);
+    const { plan, regular } = await response.json();
+    save(plan || regular ? `${userId} ${plan ?? ""}` : null);
   } catch {
     // Keep what the page already shows.
   } finally {

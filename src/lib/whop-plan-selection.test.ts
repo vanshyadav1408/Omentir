@@ -7,7 +7,6 @@ import {
   proOfferEndsHere,
   isProOfferLive,
   chooseCheckoutPlan,
-  isPastCustomerStatus,
   type WhopPlanCandidate,
 } from "./whop-plan-selection";
 
@@ -49,34 +48,28 @@ describe("chooseCheckoutPlan", () => {
 });
 
 describe("chooseCheckoutOffer", () => {
-  // A first-time buyer, with the offer running and its plan id set.
-  const newBuyer = { promoLive: true, defaultLive: true, promoConfigured: true, promoLink: false, subscribed: false, paidBefore: false };
+  // Someone without a plan, with the offer running and its plan id set.
+  const buyer = { promoLive: true, defaultLive: true, promoConfigured: true, promoLink: false, subscribed: false };
 
-  test("a new customer gets the offer from the normal checkout button, with no special link", () => {
-    expect(chooseCheckoutOffer(newBuyer)).toBe("promo");
-  });
-
-  test("a past customer pays the regular price by default, or cancelling and buying again would renew the offer forever, but the link still gives it to them", () => {
-    expect(chooseCheckoutOffer({ ...newBuyer, paidBefore: true })).toBe("regular");
-    expect(chooseCheckoutOffer({ ...newBuyer, paidBefore: true, promoLink: true })).toBe("promo");
+  test("anyone without a plan gets the offer from the normal checkout button, with no special link", () => {
+    expect(chooseCheckoutOffer(buyer)).toBe("promo");
   });
 
   test("a current subscriber is never sold the offer on top of their plan", () => {
-    expect(chooseCheckoutOffer({ ...newBuyer, subscribed: true })).toBe("regular");
-    expect(chooseCheckoutOffer({ ...newBuyer, subscribed: true, promoLink: true })).toBe("already-subscribed");
+    expect(chooseCheckoutOffer({ ...buyer, subscribed: true })).toBe("regular");
+    expect(chooseCheckoutOffer({ ...buyer, subscribed: true, promoLink: true })).toBe("already-subscribed");
   });
 
   test("a missing offer plan cannot turn the advertised two months into a one-month checkout", () => {
-    const missing = { ...newBuyer, promoConfigured: false };
+    const missing = { ...buyer, promoConfigured: false };
     expect(chooseCheckoutOffer(missing)).toBe("promo-unavailable");
     expect(chooseCheckoutOffer({ ...missing, promoLink: true })).toBe("promo-unavailable");
-    expect(chooseCheckoutOffer({ ...missing, paidBefore: true })).toBe("regular");
     expect(chooseCheckoutOffer({ ...missing, defaultLive: false })).toBe("regular");
   });
 
-  test("after its end date a new customer pays the regular price, and the link keeps working until its own end date", () => {
-    expect(chooseCheckoutOffer({ ...newBuyer, defaultLive: false })).toBe("regular");
-    expect(chooseCheckoutOffer({ ...newBuyer, defaultLive: false, promoLink: true })).toBe("promo");
+  test("after its end date a buyer pays the regular price, and the link keeps working until its own end date", () => {
+    expect(chooseCheckoutOffer({ ...buyer, defaultLive: false })).toBe("regular");
+    expect(chooseCheckoutOffer({ ...buyer, defaultLive: false, promoLink: true })).toBe("promo");
   });
 
   test("checkout honors the New Year offer through 6 January even for buyers in UTC-12", () => {
@@ -104,16 +97,9 @@ describe("chooseCheckoutOffer", () => {
   });
 
   test("once the offer has ended everyone gets the regular checkout, link or not", () => {
-    expect(chooseCheckoutOffer({ ...newBuyer, promoLive: false })).toBe("regular");
-    expect(chooseCheckoutOffer({ ...newBuyer, promoLive: false, promoLink: true })).toBe("regular");
+    expect(chooseCheckoutOffer({ ...buyer, promoLive: false })).toBe("regular");
+    expect(chooseCheckoutOffer({ ...buyer, promoLive: false, promoLink: true })).toBe("regular");
   });
-});
-
-// Checkout and the plan cards both ask this, so the price a buyer is shown is
-// the price they are charged.
-test("only an ended paid plan makes a past customer: someone who signed up and never paid is still new", () => {
-  for (const status of ["cancelled", "expired", "suspended"]) expect(isPastCustomerStatus(status)).toBe(true);
-  for (const status of [undefined, "pending", "approval_pending"]) expect(isPastCustomerStatus(status)).toBe(false);
 });
 
 // Checkout charges the regular price from the end date on. Copy that still
@@ -125,7 +111,6 @@ describe("site copy that states the Pro price", () => {
   test("it states the offer while checkout gives it, and only the regular price from the moment checkout stops", () => {
     for (const [offer, regular] of [
       ["Pro is $49 for your first 2 months, then $49/month. It includes one user.", "Pro is $49/month. It includes one user."],
-      ["Pro is $49 for a new customer's first 2 months, then $49/month.", "Pro is $49/month."],
       ["2 months for $49, then $49/month. Three bookings a week.", "$49/month. Three bookings a week."],
       ["Omentir pricing: 2 months of Pro for $49, Enterprise custom", "Omentir pricing: Pro $49 a month, Enterprise custom"],
       ["with AI: 2 months of Pro for $49, then $49 a month. Enterprise", "with AI: Pro for $49 a month. Enterprise"],

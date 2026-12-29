@@ -51,11 +51,6 @@ export function chooseCheckoutPlan(
     })[0];
 }
 
-/** A billing status left behind by a paid plan that has ended. */
-export function isPastCustomerStatus(status: string | undefined) {
-  return status === "cancelled" || status === "expired" || status === "suspended";
-}
-
 // The New Year offer runs through 6 January. Checkout cannot see a buyer's
 // clock, so it waits for the first regular-price day to reach UTC-12.
 const REGULAR_PRICE_FROM = "2027-01-07";
@@ -67,14 +62,14 @@ export function isProOfferLive(now = new Date()) {
 
 // How the site words the offer, and the regular price that takes its place.
 const OFFER_WORDING: [RegExp, string][] = [
-  [/\$49 for (?:your|a new customer's) first 2 months, then \$49\/month/g, "$$49/month"],
+  [/\$49 for your first 2 months, then \$49\/month/g, "$$49/month"],
   [/2 months for \$49, then \$49\/month/g, "$$49/month"],
   [/2 months of Pro for \$49, then \$49 a month/g, "Pro for $$49 a month"],
   [/2 months of Pro for \$49/g, "Pro $$49 a month"],
 ];
 
 /**
- * Site copy at the price a new customer pays today: as written while checkout
+ * Site copy at the price a buyer pays today: as written while checkout
  * gives them the offer, at the regular price once it stops. Call it while
  * rendering, never at module level, or a running server keeps the text it
  * started with.
@@ -94,27 +89,25 @@ export function proOfferEndsHere() {
 export type CheckoutOffer = "promo" | "regular" | "already-subscribed" | "promo-unavailable";
 
 /**
- * Which checkout a buyer gets while a promo plan is on offer. New customers
- * get it by default until the offer's end date. The promo link gives it to
- * anyone without a plan, so it can also be handed to past customers.
+ * Which checkout a buyer gets while a promo plan is on offer. Anyone without a
+ * plan gets it until the offer's end date, past customers included: signed out,
+ * the site shows them the offer too. The promo link has its own end date.
  */
 export function chooseCheckoutOffer(buyer: {
   promoLive: boolean;
-  /** The default offer for new customers has not reached its end date. */
+  /** The default offer has not reached its end date. */
   defaultLive: boolean;
   /** The promo plan's id is set in the env. */
   promoConfigured: boolean;
   /** Arrived through the promo link, which promises the offer, while the link is valid. */
   promoLink: boolean;
   subscribed: boolean;
-  /** Held a paid plan earlier that has since ended. */
-  paidBefore: boolean;
 }): CheckoutOffer {
   if (!buyer.promoLive) return "regular";
   if (buyer.promoLink) {
     // A second membership would bill a current subscriber twice.
     if (buyer.subscribed) return "already-subscribed";
-  } else if (!buyer.defaultLive || buyer.subscribed || buyer.paidBefore) {
+  } else if (!buyer.defaultLive || buyer.subscribed) {
     return "regular";
   }
   // Both the Pro card and the promo link promise two months for one payment.

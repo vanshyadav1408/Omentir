@@ -15,7 +15,7 @@ import { attributionFromCookieHeader, attributionMetadata, attributionProperties
 import { capturePostHogEvent } from "@/lib/posthog-server";
 import { resolveOwnedActiveWorkspace } from "@/lib/server/active-workspace";
 import { hasActiveSubscription } from "@/lib/server/subscription";
-import { chooseCheckoutOffer, isProOfferLive, isPastCustomerStatus } from "@/lib/whop-plan-selection";
+import { chooseCheckoutOffer, isProOfferLive } from "@/lib/whop-plan-selection";
 
 export const dynamic = "force-dynamic";
 
@@ -39,8 +39,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(new URL("/pricing", appUrl));
     }
     const plan: BillingPlan = "solo";
-    // Both promotions use the same $49 plan. Only the original Christmas
-    // link extends the deal to past customers, until its own deadline.
+    // Both promotions use the same $49 plan. The original Christmas link has
+    // its own deadline.
     const promoLive = PRO_PROMO_ON;
     const promoPlanId = promoLive ? getProPromoPlanId() : undefined;
     const workspace = await resolveOwnedActiveWorkspace(userId);
@@ -59,7 +59,6 @@ export async function GET(request: NextRequest) {
       promoConfigured: Boolean(promoPlanId),
       promoLink: christmasLink,
       subscribed,
-      paidBefore: isPastCustomerStatus(workspace.billing?.status),
     });
     if (offer === "already-subscribed") {
       return NextResponse.redirect(new URL("/overview", appUrl));

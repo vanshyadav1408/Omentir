@@ -30,7 +30,7 @@ export type BillingPlan = "solo" | "lifetime" | "startup";
 // 30 days after day 60). Keep WHOP_CHRISTMAS_PLAN_ID set after the offers end
 // because existing buyers renew on this plan and billing recovery needs it.
 // The default offer ends at PRO_OFFER_ENDS_AT. The original ?promo=christmas
-// link also covers past customers and keeps its separate deadline.
+// link keeps its separate deadline.
 export const PRO_PROMO_ON: boolean = true;
 const CHRISTMAS_LINK_ENDS_AT = "2027-01-07T00:00:00Z";
 

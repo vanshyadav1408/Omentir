@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { getWorkspace } from "@/lib/server/data";
 import { hasActiveSubscription } from "@/lib/server/subscription";
 import { isLocalMode } from "@/lib/runtime-mode";
-import { isPastCustomerStatus } from "@/lib/whop-plan-selection";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +20,8 @@ export async function GET() {
 
   const workspace = await getWorkspace(userId);
   if (!hasActiveSubscription(workspace)) {
-    // A past customer is charged the regular price, so the cards show that.
-    return NextResponse.json({ plan: null, paidBefore: isPastCustomerStatus(workspace.billing?.status) });
+    // Checkout gives the offer to everyone without a plan, past customers too.
+    return NextResponse.json({ plan: null, regular: false });
   }
 
   // Only plans with a card on the pricing page can be marked. Legacy Startup
@@ -34,6 +33,6 @@ export async function GET() {
       plan === "solo" || plan === "lifetime" || plan === "enterprise"
         ? plan
         : null,
-    paidBefore: true,
+    regular: true,
   });
 }

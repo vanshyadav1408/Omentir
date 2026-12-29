@@ -175,8 +175,8 @@ export default function PricingCards({
 }: {
   className?: string;
   currentPlan?: CurrentPlan;
-  /** A past customer. Checkout starts them on the regular price
-   *  (chooseCheckoutOffer), so the cards must not show the new-customer offer. */
+  /** A subscriber. Checkout charges them the regular price
+   *  (chooseCheckoutOffer), so the cards must not show the offer. */
   regular?: boolean;
   subscribeCta?: string;
   site?: boolean;
@@ -202,7 +202,7 @@ export default function PricingCards({
       <p className="mx-auto mt-6 max-w-3xl text-center text-[13px] leading-5 text-[var(--md-sys-color-on-surface-variant)]">
         {offer
           ? t(
-              "Prices are in US dollars. New customers pay $49 for the first 2 months, then $49 a month. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.",
+              "Prices are in US dollars. You pay $49 for the first 2 months, then $49 a month. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.",
             )
           : t(
               "Prices are in US dollars. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.",

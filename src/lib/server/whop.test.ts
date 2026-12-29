@@ -21,7 +21,7 @@ test("the Pro offer reuses the original Whop plan setting and rejects a product 
   expect(getProPromoPlanId()).toBe("plan_abc");
 });
 
-test("the Christmas link, which also serves past customers, stops on 7 January 2027 so it cannot renew the offer forever", () => {
+test("the Christmas link stops on 7 January 2027 so it cannot renew the offer forever", () => {
   expect(isChristmasLinkLive(new Date("2027-01-06T23:59:59Z"))).toBe(true);
   expect(isChristmasLinkLive(new Date("2027-01-07T00:00:00Z"))).toBe(false);
 });

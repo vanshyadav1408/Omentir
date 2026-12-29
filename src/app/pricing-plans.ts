@@ -9,7 +9,7 @@ import { limitFeatureLines, limitUpgradeFeatureLines } from "@/lib/plan-limits";
 export type PricingPlan = {
   name: string;
   price: string;
-  // New customers see the whole introductory price first, then the monthly
+  // Buyers see the whole introductory price first, then the monthly
   // price. The banner and offer end together at local midnight (proOfferEndsHere).
   intro?: { price: string };
   cta: string;

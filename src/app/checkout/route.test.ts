@@ -114,13 +114,13 @@ test("someone who is signed out comes back to the same checkout after signing in
   expect(create).not.toHaveBeenCalled();
 });
 
-test("everyone without an active plan reaches Whop, whether or not they were a customer before", async () => {
+// Signed out, a past customer is shown the offer. Charging them the regular
+// month after they sign in would break what the page promised.
+test("everyone without an active plan gets the offer at Whop, whether or not they were a customer before", async () => {
   for (const status of [undefined, "pending", "cancelled", "expired", "suspended"]) {
     billing = status ? { plan: "solo", status } : undefined;
-    const paidBefore = status !== undefined && status !== "pending";
-    create.mockResolvedValueOnce(whopCheckout(paidBefore ? monthly : promo));
     expect((await checkout()).headers.get("location")).toBe(purchaseUrl);
-    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ plan_id: paidBefore ? monthly.id : promo.id }));
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ plan_id: promo.id }));
   }
 });
 

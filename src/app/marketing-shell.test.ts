@@ -40,7 +40,7 @@ test("the offer links to Pro above the navigation so visitors can still use the 
   expect(navigation).toContain('href="/pricing"');
 });
 
-test("the header never advertises a price unavailable to past customers, subscribers or visitors after expiry", () => {
+test("the header never advertises a price unavailable to subscribers or visitors after expiry", () => {
   setSystemTime(new Date("2027-01-01T00:00:00Z"));
   for (viewer of [{ regular: true }, { regular: false, plan: "solo" }] as const) {
     expect(renderToStaticMarkup(createElement(MarketingHeader))).not.toContain("New Year Offer: Get 1 Month of Omentir for Free");
@@ -83,7 +83,7 @@ test("a cached page drops the offer before paint for a known customer, a closed 
   for (const cookie of ["__session=example", "a=b; __session_dev=example", "__client_uat=123"]) {
     expect(firstPaint(cookie, customer)).toEqual({ bar: false, cards: false });
   }
-  // Signed out, a former customer cannot be told from a new visitor.
+  // Signed out, a subscriber cannot be told from a new visitor.
   expect(firstPaint("__client_uat=0", customer)).toEqual({ bar: true, cards: true });
   // Closing the bar says nothing about the price, so the cards stay.
   expect(firstPaint("__session=example", { "omentir:offer-banner-closed": "1" })).toEqual({ bar: false, cards: true });

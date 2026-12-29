@@ -223,8 +223,8 @@ export const ZH: Readonly<Record<string, string>> = {
   "Single sign-on (SSO)": "单点登录（SSO）",
   "Dedicated onboarding": "专属上手支持",
   "Priority support": "优先支持",
-  "Prices are in US dollars. New customers pay $49 for the first 2 months, then $49 a month. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.":
-    "价格以美元计。新客户前 2 个月共付 $49，之后每月 $49。Pro 每月自动续订，直到你取消。在续订日之前，随时可以到设置（Settings）的 Subscription 里取消，避免下一次扣款。取消不会退还已支付的款项。",
+  "Prices are in US dollars. You pay $49 for the first 2 months, then $49 a month. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.":
+    "价格以美元计。前 2 个月共付 $49，之后每月 $49。Pro 每月自动续订，直到你取消。在续订日之前，随时可以到设置（Settings）的 Subscription 里取消，避免下一次扣款。取消不会退还已支付的款项。",
   "Prices are in US dollars. Pro renews every month until you cancel. Cancel anytime in Settings, under Subscription, before your renewal date to avoid the next charge. Cancelling does not refund past payments.":
     "价格以美元计。Pro 每月自动续订，直到你取消。在续订日之前，随时可以到设置（Settings）的 Subscription 里取消，避免下一次扣款。取消不会退还已支付的款项。",
 

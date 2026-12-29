@@ -12,7 +12,7 @@ export default function UpgradeView({
 }: {
   currentPlan?: "solo" | "lifetime" | "enterprise";
   subscribeCta?: string;
-  /** Checkout charges the regular price: a subscriber or a past customer. */
+  /** Checkout charges the regular price: a current subscriber. */
   regular?: boolean;
 }) {
   return (
