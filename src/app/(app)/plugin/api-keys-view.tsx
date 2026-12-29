@@ -10,7 +10,7 @@ import { useSidebarResource } from "@/app/use-sidebar-resource";
 import { ApiKeyRowsSkeleton, ContentReveal } from "@/app/app-skeletons";
 import { SectionTabs } from "@/app/ui/section-tabs";
 import { TextField } from "@/app/ui/text-field";
-import { ASSISTANT_SECTIONS, sectionFromPath } from "@/lib/app-sections";
+import { PLUGIN_SECTIONS, sectionFromPath } from "@/lib/app-sections";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import { useWorkspaceTimeZone } from "@/app/workspace-time-zone";
 import { formatZonedDate } from "@/lib/time-zone";
@@ -127,7 +127,7 @@ const CONNECT_METHODS: ConnectMethod[] = [
 const DOCS = [
   {
     title: "Agent API and MCP",
-    description: "What connected assistants can do.",
+    description: "What connected apps can do.",
     href: "/features/agent-api-and-mcp",
   },
   {
@@ -147,7 +147,7 @@ const DOCS = [
   },
 ];
 
-const SECTIONS = Object.entries(ASSISTANT_SECTIONS);
+const SECTIONS = Object.entries(PLUGIN_SECTIONS);
 
 const selectAgentApiKeys = (data: Record<string, unknown>) =>
   (data.agentApiKeys as AgentApiKey[]) || [];
@@ -301,22 +301,22 @@ export default function ApiKeysView({
           style={{ fontFamily: "var(--font-varta)" }}
           className="text-2xl font-semibold leading-none tracking-tight text-[var(--md-sys-color-on-surface)]"
         >
-          Assistants
+          Plugin
         </h1>
       </div>
 
       {/* Tabs */}
       <div className="app-x shrink-0">
-        <SectionTabs basePath="/assistants" sections={SECTIONS} active={tab} />
+        <SectionTabs basePath="/plugin" sections={SECTIONS} active={tab} />
       </div>
 
       {/* Scrollable content */}
       <div className="min-h-0 flex-1 overflow-hidden">
         <div className="app-x h-full overflow-y-auto">
           <div className="max-w-5xl pb-8 pt-1 sm:pb-10 sm:pt-2 md:pb-3">
-            {tab === "Connected Assistants" && (
+            {tab === "Connected Apps" && (
               <>
-                <SectionHeader title="Connected assistants" />
+                <SectionHeader title="Connected apps" />
 
                 <div className="relative">
                   <div
@@ -365,7 +365,7 @@ export default function ApiKeysView({
                         </ContentReveal>
                       ) : (
                         <ContentReveal className="grid place-items-center px-4 py-8 text-center">
-                          <h2 className="text-sm font-semibold text-zinc-900">No assistants connected yet</h2>
+                          <h2 className="text-sm font-semibold text-zinc-900">No apps connected yet</h2>
                           <p className="mt-1 text-xs text-zinc-500">The steps are in the How to Connect tab.</p>
                         </ContentReveal>
                       )}
@@ -465,7 +465,7 @@ export default function ApiKeysView({
                     className={`grid grid-cols-[1fr_auto] items-end gap-3 ${locked ? "select-none blur-[5px]" : ""}`}
                   >
                     <TextField
-                      label="Assistant name"
+                      label="App or script name"
                       value={keyLabel}
                       onChange={(event) => setKeyLabel(event.target.value)}
                       placeholder="Cursor, Hermes, my-script..."

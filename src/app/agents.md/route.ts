@@ -50,7 +50,7 @@ No API key is pasted into the chat app. The 401 challenge advertises protected-r
 
 Works with **Claude Code**, **Cursor**, **Codex**, scripts, and any HTTP client.
 
-1. User opens \`${siteUrl}/assistants/keys\` (or **Assistants** in the app) and creates a token.
+1. User opens \`${siteUrl}/plugin/keys\` (or **Plugin** → **API Keys** in the app) and creates a token.
 2. Client sends on every request:
 
 \`\`\`text
@@ -60,7 +60,7 @@ Authorization: Bearer <omentir_agent_token>
 3. MCP endpoint (same tools): \`POST ${siteUrl}/api/agent/v1/mcp\`
 4. REST fallback: \`${siteUrl}/api/agent/v1/*\` (OpenAPI: \`${siteUrl}/api/agent/v1/openapi.json\`)
 
-Tokens are never accepted in URLs. Store them in the client's secret store, never in a prompt or outbound message. Disconnecting an assistant on the Assistants page revokes its tokens and cuts that integration off immediately.
+Tokens are never accepted in URLs. Store them in the client's secret store, never in a prompt or outbound message. Disconnecting an app on the Plugin page revokes its tokens and cuts that integration off immediately.
 
 ### Path C: Operator prompt (manual agents)
 
@@ -85,7 +85,7 @@ They cannot access billing, LinkedIn connect, or the user's LinkedIn password. T
 
 **OAuth MCP clients:** point at \`${siteUrl}/api/agent/v1/mcp\` with no credential. Follow \`WWW-Authenticate\` → protected-resource metadata → authorization server (\`/.well-known/oauth-authorization-server\`) → authorization code + PKCE S256.
 
-**Bearer tokens:** user-created on the Assistants page:
+**Bearer tokens:** Users create these under **Plugin** → **API Keys**.
 
 \`\`\`text
 Authorization: Bearer <omentir_agent_token>

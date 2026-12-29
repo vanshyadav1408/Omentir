@@ -337,12 +337,12 @@ export default function OverviewView({
         </div>
 
         <Link
-          href="/assistants/connected-assistants"
+          href="/plugin"
           className="m3-card m3-card-outlined m3-state-layer mt-5 flex min-w-0 items-center gap-2.5 px-3.5 py-3 sm:px-5"
         >
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
-              Connect an assistant
+              Connect the plugin
             </p>
             <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
               Claude, ChatGPT or Cursor

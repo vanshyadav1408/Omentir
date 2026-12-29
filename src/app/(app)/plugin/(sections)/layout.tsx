@@ -9,9 +9,9 @@ import { planHasApiAccess } from "@/lib/plan-limits";
 import { createPageMetadata } from "@/app/seo";
 
 export const metadata = createPageMetadata({
-  title: "Assistants - Omentir",
-  description: "See which AI assistants are connected to Omentir, connect a new one, or disconnect one.",
-  path: "/assistants",
+  title: "Plugin - Omentir",
+  description: "Manage the apps connected to the Omentir plugin.",
+  path: "/plugin",
   noIndex: true,
 });
 
@@ -28,7 +28,7 @@ export default async function ApiKeysLayout({ children }: { children: React.Reac
   if (role !== "owner") {
     return (
       <CompleteSetupPrompt
-        message="Only the workspace owner can connect AI assistants to this workspace."
+        message="Only the workspace owner can connect apps to this workspace."
       />
     );
   }

@@ -292,9 +292,9 @@ const T = "{filters.dateRange.to}";
 const PREV = `${F} - toIntervalSecond(dateDiff('second', ${F}, ${T}))`;
 const APP_VIEWS = `event = '$pageview' AND ${LIVE_SITE} AND match(toString(properties.$pathname), '${PRODUCT_APP_PATH_REGEX}')`;
 // Record ids in app URLs (/agents/abc123...) would split one page into hundreds of rows.
-// Settings and Assistants hold no ids, only section names that can be as long.
+// Settings and Plugin hold no ids, only section names that can be as long.
 const APP_PAGE =
-  "if(match(toString(properties.$pathname), '^/(settings|api-keys|assistants)/'), toString(properties.$pathname), replaceRegexpAll(toString(properties.$pathname), '/[A-Za-z0-9_-]{12,}', '/:id'))";
+  "if(match(toString(properties.$pathname), '^/(settings|api-keys|assistants|plugin)/'), toString(properties.$pathname), replaceRegexpAll(toString(properties.$pathname), '/[A-Za-z0-9_-]{12,}', '/:id'))";
 const SYSTEM_EVENTS = "('platform_daily', 'platform_stats', 'posthog_setup_check', 'survey shown', 'survey dismissed', 'survey sent')";
 
 export async function loadProductApp(range: Range, interval: StatsInterval): Promise<ProductAppData> {

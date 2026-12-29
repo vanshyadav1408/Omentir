@@ -62,6 +62,22 @@ function NavIcon({ name }: { name: string }) {
   );
 }
 
+function PluginIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-5 shrink-0"
+      viewBox="0 0 24 24"
+      fill={active ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    >
+      <path d="M5 5h3.5a2.5 2.5 0 1 1 5 0H17a2 2 0 0 1 2 2v3a2.5 2.5 0 1 1 0 5v4a2 2 0 0 1-2 2h-3.5a2.5 2.5 0 1 0-5 0H5a2 2 0 0 1-2-2v-4a2.5 2.5 0 1 0 0-5V7a2 2 0 0 1 2-2Z" />
+    </svg>
+  );
+}
+
 function isHrefActive(pathname: string, href: string) {
   if (href === "/overview") return pathname === "/overview";
   return pathname.startsWith(href);
@@ -95,7 +111,7 @@ function getPageTitle(pathname: string) {
   if (pathname.startsWith("/leads")) return "Leads";
   if (pathname.startsWith("/workspace")) return "Workspace";
   if (pathname.startsWith("/my-product")) return "Workspace";
-  if (pathname.startsWith("/assistants")) return "Assistants";
+  if (pathname.startsWith("/plugin")) return "Plugin";
   if (pathname.startsWith("/settings")) return "Settings";
   if (pathname.startsWith("/connect")) return "Connect";
   if (pathname.startsWith("/onboarding")) return "Get Started";
@@ -175,7 +191,7 @@ export default function Sidebar({
   };
 
   const workspaceActive = linkActive("/workspace") || linkActive("/my-product");
-  const apiActive = linkActive("/assistants");
+  const apiActive = linkActive("/plugin");
   const settingsActive = linkActive("/settings");
 
   const workspaceControl = ({
@@ -220,14 +236,14 @@ export default function Sidebar({
       </WhatsNewButton>
       {!localMode && showApi ? (
         <Link
-          href="/assistants/connected-assistants"
+          href="/plugin"
           prefetch
           onClick={onClick}
           aria-current={apiActive ? "page" : undefined}
           className={`mb-0.5 last:mb-0 ${navClassName(apiActive)}`}
         >
-          <NavIcon name="smart_toy" />
-          <span>Assistants</span>
+          <PluginIcon active={apiActive} />
+          <span>Plugin</span>
         </Link>
       ) : null}
       <Link
@@ -400,14 +416,14 @@ export default function Sidebar({
           </WhatsNewButton>
           {!localMode && showApi ? (
             <Link
-              href="/assistants/connected-assistants"
+              href="/plugin"
               prefetch
-              title={isCollapsed ? "Assistants" : undefined}
+              title={isCollapsed ? "Plugin" : undefined}
               aria-current={apiActive ? "page" : undefined}
               className={`mb-0.5 last:mb-0 ${desktopNavClassName(apiActive)}`}
             >
-              <NavIcon name="smart_toy" />
-              <SidebarLabel collapsed={isCollapsed}>Assistants</SidebarLabel>
+              <PluginIcon active={apiActive} />
+              <SidebarLabel collapsed={isCollapsed}>Plugin</SidebarLabel>
             </Link>
           ) : null}
           <Link

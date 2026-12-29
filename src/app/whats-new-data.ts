@@ -195,7 +195,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
       {
         label: "Improved",
         items: [
-          "Settings, Workspace and Assistants are split into tabs. Settings now has its own Automations and Notifications tabs, and Workspace has Company, Product, Sales, Outreach and Delete Workspace.",
+          "Settings, Workspace and Plugin are split into tabs. Settings now has its own Automations and Notifications tabs, and Workspace has Company, Product, Sales, Outreach and Delete Workspace.",
           "On the Overview heatmap, hovering a day fades the other days and shows the same tooltip as the activity chart.",
           "The workspace switcher menu now looks like the other menus in the app.",
         ],

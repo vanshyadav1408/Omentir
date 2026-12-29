@@ -72,6 +72,7 @@ const ROOT_APP_SEGMENTS = new Set([
   "agents",
   "api-keys",
   "assistants",
+  "plugin",
   "billing",
   "campaigns",
   "checkout",

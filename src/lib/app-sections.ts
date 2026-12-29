@@ -1,4 +1,4 @@
-// The tabs of Settings, Assistants and Workspace, keyed by the last part of their
+// The tabs of Settings, Plugin and Workspace, keyed by the last part of their
 // URL (/settings/appearance, /workspace/<id>/team). The first one opens by default.
 export const SETTINGS_SECTIONS = {
   profile: "Profile",
@@ -11,8 +11,8 @@ export const SETTINGS_SECTIONS = {
   "data-controls": "Data Controls",
 } as const;
 
-export const ASSISTANT_SECTIONS = {
-  "connected-assistants": "Connected Assistants",
+export const PLUGIN_SECTIONS = {
+  "": "Connected Apps",
   "how-to-connect": "How to Connect",
   keys: "API Keys",
   endpoints: "Endpoints",

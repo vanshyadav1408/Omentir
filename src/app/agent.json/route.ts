@@ -59,7 +59,7 @@ export async function GET() {
           { path: "/messages", use: "omentir_list_conversations, omentir_list_inbox, omentir_reply_to_chat" },
           { path: "/workspace", use: "omentir_get_product_profile and omentir_list_team" },
           { path: "/settings", use: "omentir_get_context, omentir_get_linkedin_health, omentir_list_restrictions" },
-          { path: "/assistants", use: "omentir_list_assistants" },
+          { path: "/plugin", use: "omentir_list_assistants" },
         ],
       },
     },
@@ -98,7 +98,7 @@ export async function GET() {
         },
         {
           action: "connect or disconnect LinkedIn, delete LinkedIn data, or mint an API key",
-          routes: ["/connect", "/settings", "/assistants"],
+          routes: ["/connect", "/settings", "/plugin"],
         },
       ],
     },

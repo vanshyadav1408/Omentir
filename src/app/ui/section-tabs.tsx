@@ -20,7 +20,7 @@ export function SectionTabs({
   return (
     <div className="flex items-center gap-6 overflow-x-auto border-b border-zinc-200 pt-4 md:pt-0">
       {sections.map(([slug, label]) => {
-        const href = `${basePath}/${slug}`;
+        const href = slug ? `${basePath}/${slug}` : basePath;
         return (
           <Link
             key={slug}

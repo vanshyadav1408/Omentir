@@ -1127,7 +1127,7 @@ async function createAgentApiKeyActionImpl(formData: FormData) {
   // surface honest if that gate ever moves.
   const label = String(formData.get("label") || "AI agent").trim();
   const { token } = await createAgentApiKey(workspace.id, label);
-  revalidatePath("/assistants");
+  revalidatePath("/plugin");
   return token;
 }
 
@@ -1140,7 +1140,7 @@ async function revokeAgentApiKeyActionImpl(formData: FormData) {
   const keyId = String(formData.get("keyId") || "").trim();
   if (!keyId) throw new Error("Agent token id is required.");
   await revokeAgentApiKey(workspace.id, keyId);
-  revalidatePath("/assistants");
+  revalidatePath("/plugin");
 }
 
 export async function revokeAgentApiKeyAction(...args: Parameters<typeof revokeAgentApiKeyActionImpl>) {

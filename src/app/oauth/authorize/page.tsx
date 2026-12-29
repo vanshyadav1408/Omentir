@@ -43,7 +43,7 @@ function Problem({ title, message }: { title: string; message: string }) {
       <h1 className="mt-2 text-xl font-semibold tracking-tight text-zinc-950">{title}</h1>
       <p className="mt-2 text-[13px] leading-relaxed text-zinc-600">{message}</p>
       <Link
-        href="/assistants/connected-assistants"
+        href="/plugin"
         className="mt-5 inline-block rounded-md bg-[#ba3871] px-4 py-2 text-[13px] font-semibold text-white"
       >
         Go to Omentir
@@ -123,8 +123,8 @@ export default async function OAuthAuthorizePage({
       </ul>
 
       <p className="mt-3 text-[12px] leading-relaxed text-zinc-500">
-        Approving adds &ldquo;{client.clientName}&rdquo; to Connected assistants on the Assistants page. You can
-        disconnect it there at any time, which cuts the app off immediately.
+        If you approve, &ldquo;{client.clientName}&rdquo; will appear under Plugin in Connected Apps.
+        Disconnect it there to revoke access immediately.
       </p>
 
       <form action="/api/oauth/authorize/decision" method="post" className="mt-5 grid gap-3">

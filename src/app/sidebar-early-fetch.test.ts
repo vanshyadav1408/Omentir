@@ -46,7 +46,7 @@ describe("early-fetch routes", () => {
     "/messages": "src/app/(app)/messages/messages-view.tsx",
     "/agents": "src/app/(app)/agents/agents-view.tsx",
     "/settings": "src/app/(app)/settings/settings-view.tsx",
-    "/assistants": "src/app/(app)/assistants/api-keys-view.tsx",
+    "/plugin": "src/app/(app)/plugin/api-keys-view.tsx",
   };
 
   test("every route's resources are exactly the keys its page asks for", async () => {
