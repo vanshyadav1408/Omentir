@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { ASK_AI_LINKS, AskAiIcon } from "./ask-ai-menu";
 import FeatureIcon from "./feature-icon";
 import { FEATURE_NAV_ITEMS } from "./feature-nav";
+import GetStartedLink from "./get-started-link";
 import LanguageSwitch from "./language-switch";
 import { SITE_LOCALE_TAG, localePath } from "./site-locale";
 import { useSiteLocale } from "./site-locale-context";
@@ -196,13 +197,9 @@ function MobileMenuSheet({
               >
                 {t("Sign in")}
               </Link>
-              <Link
-                href="/signup"
-                onClick={onClose}
-                className="site-btn site-btn-primary"
-              >
+              <GetStartedLink onClick={onClose} className="site-btn site-btn-primary">
                 {t("Get started")}
-              </Link>
+              </GetStartedLink>
             </>
           )}
         </div>

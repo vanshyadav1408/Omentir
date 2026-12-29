@@ -9,6 +9,7 @@ import {
   type BillingPlan,
 } from "@/lib/server/whop";
 import { isLocalMode } from "@/lib/runtime-mode";
+import { authPath } from "@/lib/auth-return";
 import { getAppBaseUrl } from "@/lib/server/runtime-config";
 import { attributionFromCookieHeader, attributionMetadata, attributionProperties } from "@/lib/referral-attribution";
 import { capturePostHogEvent } from "@/lib/posthog-server";
@@ -26,7 +27,8 @@ export async function GET(request: NextRequest) {
   const appUrl = getAppBaseUrl();
 
   if (!userId) {
-    return NextResponse.redirect(new URL("/signup", appUrl));
+    // Without `next` they end on the dashboard after signing in and never pay.
+    return NextResponse.redirect(new URL(authPath("/signup", `/checkout${request.nextUrl.search}`), appUrl));
   }
 
   try {
@@ -41,18 +43,32 @@ export async function GET(request: NextRequest) {
     // link extends the deal to past customers, until its own deadline.
     const promoLive = PRO_PROMO_ON;
     const promoPlanId = promoLive ? getProPromoPlanId() : undefined;
-    const workspace = promoLive ? await resolveOwnedActiveWorkspace(userId) : null;
+    const workspace = await resolveOwnedActiveWorkspace(userId);
+    const subscribed = hasActiveSubscription(workspace);
+    // The plan cards offer these plans no checkout, but someone who was signed
+    // out when they pressed Get Pro arrives here anyway. Never sell them a
+    // second membership. Legacy Startup can still move to Pro.
+    const currentPlan = workspace.billing?.plan;
+    if (subscribed && (currentPlan === "solo" || currentPlan === "lifetime" || currentPlan === "enterprise")) {
+      return NextResponse.redirect(new URL("/overview", appUrl));
+    }
     const christmasLink = request.nextUrl.searchParams.get("promo") === "christmas" && isChristmasLinkLive();
     const offer = chooseCheckoutOffer({
       promoLive,
       defaultLive: isProOfferLive(),
       promoConfigured: Boolean(promoPlanId),
       promoLink: christmasLink,
-      subscribed: workspace ? hasActiveSubscription(workspace) : false,
-      paidBefore: isPastCustomerStatus(workspace?.billing?.status),
+      subscribed,
+      paidBefore: isPastCustomerStatus(workspace.billing?.status),
     });
     if (offer === "already-subscribed") {
       return NextResponse.redirect(new URL("/overview", appUrl));
+    }
+    // After Google sign-in the app router fetches this URL before opening it.
+    // It cannot follow a redirect to Whop, so answer the fetch with nothing: the
+    // router then loads the URL as a page, and only that creates a checkout.
+    if (request.headers.get("sec-fetch-dest") === "empty") {
+      return new NextResponse(null, { status: 204 });
     }
     const planId = offer === "regular" ? await getWhopCheckoutPlanId(plan) : promoPlanId;
     if (!planId) {

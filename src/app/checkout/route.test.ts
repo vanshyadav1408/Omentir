@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
 import { NextRequest } from "next/server";
+import { authPath, authReturnUrl } from "@/lib/auth-return";
 
 const promo = {
   id: "plan_offer",
@@ -17,15 +18,17 @@ const whopCheckout = (plan: typeof promo | typeof monthly | null) => ({ mode: "p
 const promoPlanId = mock((): string | undefined => promo.id);
 const create = mock(async () => whopCheckout(promo));
 const track = mock(async () => {});
+let userId: string | null = "new-buyer";
+let billing: { plan: string; status: string } | undefined;
 
 mock.module("server-only", () => ({}));
 mock.module("@/lib/runtime-mode", () => ({ isLocalMode: () => false }));
 mock.module("@/lib/server/runtime-config", () => ({ getAppBaseUrl: () => "https://omentir.test" }));
 mock.module("@/lib/server/auth", () => ({
-  auth: async () => ({ userId: "new-buyer" }),
+  auth: async () => ({ userId }),
   currentUser: async () => null,
 }));
-mock.module("@/lib/server/active-workspace", () => ({ resolveOwnedActiveWorkspace: async () => ({}) }));
+mock.module("@/lib/server/active-workspace", () => ({ resolveOwnedActiveWorkspace: async () => ({ billing }) }));
 mock.module("@/lib/posthog-server", () => ({ capturePostHogEvent: track }));
 mock.module("@/lib/server/whop", () => ({
   PRO_PROMO_ON: true,
@@ -36,10 +39,13 @@ mock.module("@/lib/server/whop", () => ({
 }));
 
 const { GET } = await import("./route");
-const checkout = () => GET(new NextRequest("https://omentir.test/checkout?plan=solo"));
+const checkout = (search = "?plan=solo", headers?: Record<string, string>) =>
+  GET(new NextRequest(`https://omentir.test/checkout${search}`, { headers }));
 
 beforeEach(() => {
   setSystemTime(new Date("2027-01-01T12:00:00Z"));
+  userId = "new-buyer";
+  billing = undefined;
   create.mockClear();
   track.mockClear();
 });
@@ -90,4 +96,54 @@ test("after the offer ends a normal monthly checkout still works", async () => {
   create.mockResolvedValueOnce(whopCheckout(monthly));
   expect((await checkout()).headers.get("location")).toBe(purchaseUrl);
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ plan_id: monthly.id }));
+});
+
+// Signing in used to drop the plan: the buyer landed on the dashboard and never saw Whop.
+test("someone who is signed out comes back to the same checkout after signing in", async () => {
+  userId = null;
+  for (const search of ["?plan=solo", "?plan=solo&promo=christmas"]) {
+    const signup = new URL((await checkout(search)).headers.get("location")!);
+    expect(signup.pathname).toBe("/signup");
+    const next = signup.searchParams.get("next");
+    expect(authReturnUrl(next, "/onboarding")).toBe(`/checkout${search}`);
+    // Google returns through /sso-callback, and the page can switch to /login.
+    for (const page of ["/login", "/sso-callback"] as const) {
+      expect(new URL(authPath(page, next), signup).searchParams.get("next")).toBe(next);
+    }
+  }
+  expect(create).not.toHaveBeenCalled();
+});
+
+test("everyone without an active plan reaches Whop, whether or not they were a customer before", async () => {
+  for (const status of [undefined, "pending", "cancelled", "expired", "suspended"]) {
+    billing = status ? { plan: "solo", status } : undefined;
+    const paidBefore = status !== undefined && status !== "pending";
+    create.mockResolvedValueOnce(whopCheckout(paidBefore ? monthly : promo));
+    expect((await checkout()).headers.get("location")).toBe(purchaseUrl);
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ plan_id: paidBefore ? monthly.id : promo.id }));
+  }
+});
+
+// Signed out, the page cannot tell a subscriber from a new visitor, so they can press Get Pro too.
+test("a subscriber who signs in on the way to checkout is never sold a second membership", async () => {
+  for (const date of ["2027-01-01T12:00:00Z", "2027-02-01T00:00:00Z"]) {
+    setSystemTime(new Date(date));
+    for (const plan of ["solo", "lifetime", "enterprise"]) {
+      billing = { plan, status: "active" };
+      expect((await checkout()).headers.get("location")).toBe("https://omentir.test/overview");
+    }
+  }
+  expect(create).not.toHaveBeenCalled();
+});
+
+// The app router fetches this URL after Google sign-in, fails to follow the
+// redirect to Whop, then opens it as a page. Both used to count as checkouts.
+test("a background fetch of checkout creates nothing, so one buyer never counts as two", async () => {
+  const fetched = await checkout("?plan=solo", { "sec-fetch-dest": "empty" });
+  expect(fetched.ok).toBe(true);
+  expect(fetched.headers.has("location")).toBe(false);
+  expect(create).not.toHaveBeenCalled();
+  expect(track).not.toHaveBeenCalled();
+  expect((await checkout("?plan=solo", { "sec-fetch-dest": "document" })).headers.get("location")).toBe(purchaseUrl);
+  expect(create).toHaveBeenCalledTimes(1);
 });

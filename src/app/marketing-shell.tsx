@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { isProOfferLive } from "@/lib/whop-plan-selection";
 import { AskAiMenu } from "./ask-ai-menu";
 import FeatureMenu from "./feature-menu";
+import GetStartedLink from "./get-started-link";
 import HeaderAuth from "./header-auth";
 import LanguageSwitch from "./language-switch";
 import LogoMark from "./logo-mark";
@@ -85,9 +86,9 @@ function HeaderAuthFallback({ locale }: { locale: SiteLocale }) {
       <Link href="/login" className="site-nav-link">
         {t("Sign in")}
       </Link>
-      <Link href="/signup" className="site-btn site-btn-sm site-btn-primary">
+      <GetStartedLink className="site-btn site-btn-sm site-btn-primary">
         {t("Get started")}
-      </Link>
+      </GetStartedLink>
     </>
   );
 }
