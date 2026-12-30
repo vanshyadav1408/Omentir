@@ -28,6 +28,10 @@ const { reason, comeBack, improve } = CANCELLING_SURVEY_QUESTIONS;
 const OFFER_WAIT_MS = 4000;
 const LABEL_CLASS = "mb-2 block text-[13px] font-medium leading-5 text-[var(--site-text)]";
 
+function lookUpOffer() {
+  return getCancelOfferAction().then(unwrapAction).catch(() => null);
+}
+
 /** One joined list of options. The whole row is the click target. */
 function Options({
   name,
@@ -116,6 +120,7 @@ export default function CancelPlanDialog({
   const [failed, setFailed] = useState(false);
   const [step, setStep] = useState<1 | "offer" | 2>(1);
   const [offer, setOffer] = useState<CancelOffer | null>(null);
+  const offerLookup = useRef<Promise<CancelOffer | null> | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   useBodyScrollLock(true);
 
@@ -123,7 +128,10 @@ export default function CancelPlanDialog({
     if (shown.current) return;
     shown.current = true;
     posthog?.capture(CANCELLING_SURVEY_SHOWN_EVENT, cancellingSurveyProperties());
-  }, [posthog]);
+    // Whop takes 2 to 3 seconds. Ask while they pick a reason, or Continue
+    // waits that long and a slow answer skips the offer.
+    if (!offerUsed) offerLookup.current = lookUpOffer();
+  }, [posthog, offerUsed]);
 
   // Keyboard and screen reader users land on the dialog at each step.
   useEffect(() => {
@@ -156,10 +164,14 @@ export default function CancelPlanDialog({
 
   const continueFromReason = () => {
     if (offerUsed) return goTo(2);
-    // Another tab may have accepted since this dialog opened, or since Back.
+    // The lookup from opening serves the first Continue only. After Back or a
+    // failed discount, ask again: another tab may have accepted. The server
+    // refuses a second discount either way.
+    const lookup = offerLookup.current ?? lookUpOffer();
+    offerLookup.current = null;
     startCancel(async () => {
       const found = await Promise.race([
-        getCancelOfferAction().then(unwrapAction).catch(() => null),
+        lookup,
         new Promise<null>((resolve) => setTimeout(resolve, OFFER_WAIT_MS, null)),
       ]);
       if (found && !offer) {
