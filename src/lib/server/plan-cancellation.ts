@@ -4,10 +4,19 @@ import { formatBillingAmount } from "@/lib/billing-payments";
 import { isLinkedInSeatWhopObject } from "@/lib/linkedin-seat-pricing";
 import { currentUser } from "./auth";
 import { verifiedUserEmails } from "./billing-sync";
-import { getWorkspace, logAutomationRun, saveCancelOffer } from "./data";
+import {
+  canClaimCancelOffer,
+  claimCancelOffer,
+  getWorkspace,
+  logAutomationRun,
+  releaseCancelOffer,
+  saveCancelOffer,
+} from "./data";
+import type { Workspace } from "./types";
 import {
   applyWhopPromoCode,
   cancelWhopMembershipAtPeriodEnd,
+  canUseWhopCancelOffer,
   discountNextSeatPayment,
   getWhopRenewal,
   listActiveWhopMembershipsByEmail,
@@ -26,15 +35,15 @@ function ownsMembership(membership: WhopActiveMembership, userId: string, verifi
   return buyer ? buyer === userId : verifiedEmails.includes(membership.payerEmail);
 }
 
-async function ownMonthlyMemberships(userId: string, { includeEnding = false } = {}) {
-  const [workspace, user] = await Promise.all([getWorkspace(userId), currentUser()]);
+async function ownMonthlyMemberships(userId: string, options?: { includeEnding?: boolean; workspace?: Workspace }) {
+  const [workspace, user] = await Promise.all([options?.workspace ?? getWorkspace(userId), currentUser()]);
   const verifiedEmails = verifiedUserEmails(user);
   const payerEmail = workspace.billing?.payerEmail?.trim().toLowerCase();
   const emails = new Set([...(payerEmail ? [payerEmail] : []), ...verifiedEmails]);
 
   // A plan with a failed payment is still being charged, and this is the only
   // place to stop it.
-  const statuses = ["past_due" as const, ...(includeEnding ? (["canceling"] as const) : [])];
+  const statuses = ["past_due" as const, ...(options?.includeEnding ? (["canceling"] as const) : [])];
   const memberships = new Map<string, WhopActiveMembership>();
   for (const email of emails) {
     for (const membership of await listActiveWhopMembershipsByEmail(email, statuses)) {
@@ -76,12 +85,12 @@ export type MembershipBilling = {
   currentPeriodEnd?: string | null;
   renewalPrice?: string;
   monthlyUsd?: number;
+  discount?: { price: string; fullPrice?: string; renewsAt: string };
   cancellation: { endsAt: string | null } | null;
 };
 
 export type SeatBilling = MembershipBilling & {
   offer: CancelOffer | null;
-  discount?: { price: string; renewsAt: string };
 };
 
 function whopBillingLink(url?: string | null) {
@@ -114,7 +123,7 @@ function renewalDetails(renewal: WhopRenewal) {
 // and the buyer's billing link together, using the same ownership check.
 export async function getPlanBilling(userId: string): Promise<MembershipBilling | null> {
   try {
-    const { memberships } = await ownMonthlyMemberships(userId, { includeEnding: true });
+    const { workspace, memberships } = await ownMonthlyMemberships(userId, { includeEnding: true });
     if (!memberships.length) return null;
     const renewing = memberships.filter((membership) => !membership.cancelAtPeriodEnd);
     if (renewing.length) {
@@ -125,9 +134,16 @@ export async function getPlanBilling(userId: string): Promise<MembershipBilling 
         console.error("[plan cancellation] Whop renewal check failed:", error instanceof Error ? error.message : error);
         return null;
       });
+      // Redemption follows the account, but the price is for one invoice.
+      // Older records have only the renewal date to identify it.
+      const saved = workspace.billing?.cancelOffer;
+      const discount = saved && Date.parse(saved.renewsAt) > Date.now() &&
+        (saved.membershipId ? saved.membershipId === plan.membershipId : saved.renewsAt === renewal?.current_period_end)
+        ? saved : undefined;
       return {
         manageUrl: whopBillingLink(plan.manageUrl) ?? whopBillingLink(renewal?.manage_url),
         payerEmail: plan.payerEmail,
+        discount,
         ...(renewal ? renewalDetails(renewal) : { currentPeriodEnd: plan.renewsAt, cancellation: null }),
       };
     }
@@ -274,27 +290,42 @@ function renewalOffer(renewal: WhopRenewal): CancelOffer | null {
 async function findCancelOffer(userId: string) {
   const code = process.env.WHOP_CANCEL_OFFER_CODE?.trim();
   if (!code) return null;
-  const { workspace, membershipIds } = await ownMonthlyMemberships(userId);
-  // With two plans, a discount on one would leave the other at full price.
-  if (workspace.billing?.cancelOffer || membershipIds.length !== 1) return null;
-  // An AppSumo license already gives them everything the monthly plan would.
-  if (workspace.billing?.provider === "appsumo") return null;
+  const workspace = await getWorkspace(userId);
+  if (!canClaimCancelOffer(workspace)) return null;
 
-  const [membershipId] = membershipIds;
-  const offer = renewalOffer(await getWhopRenewal(membershipId));
+  const { memberships } = await ownMonthlyMemberships(userId, { workspace });
+  // With two plans, a discount on one would leave the other at full price.
+  if (memberships.length !== 1) return null;
+  const [plan] = memberships;
+  const { membershipId } = plan;
+  const [renewal, eligible] = await Promise.all([getWhopRenewal(membershipId), canUseWhopCancelOffer(plan, code)]);
+  const offer = eligible ? renewalOffer(renewal) : null;
   return offer ? { code, membershipId, offer } : null;
 }
 
 /** The discount to show before cancelling, or null when this login cannot take one. */
 export async function getCancelOffer(userId: string): Promise<CancelOffer | null> {
-  return (await findCancelOffer(userId))?.offer ?? null;
+  const found = await findCancelOffer(userId);
+  // Another tab can take the offer while Whop loads the payment history.
+  if (!found || !canClaimCancelOffer(await getWorkspace(userId))) return null;
+  return found.offer;
 }
 
 export async function acceptCancelOffer(userId: string): Promise<CancelOffer> {
   const found = await findCancelOffer(userId);
-  if (!found) throw new Error("This discount is no longer available.");
+  if (!found || !(await claimCancelOffer(userId, found.membershipId))) {
+    throw new Error("This discount is no longer available.");
+  }
   const { code, membershipId, offer } = found;
-  await applyWhopPromoCode(membershipId, code);
+  try {
+    await applyWhopPromoCode(membershipId, code);
+  } catch (error) {
+    // A lost response can still mean Whop applied the code. Only reopen
+    // the offer when the membership confirms it has no discount.
+    const renewal = await getWhopRenewal(membershipId).catch(() => null);
+    if (renewal?.promo_code_id === null) await releaseCancelOffer(userId);
+    throw error;
+  }
   return recordCancelOffer(userId, membershipId, offer);
 }
 
@@ -315,8 +346,9 @@ async function recordCancelOffer(userId: string, membershipId: string, offer: Ca
   try {
     await saveCancelOffer(userId, {
       ...offer,
+      membershipId,
       usedAt: new Date().toISOString(),
-    }, seatMonthlyUsd === undefined ? undefined : { membershipId, monthlyUsd: seatMonthlyUsd });
+    }, seatMonthlyUsd);
     await logAutomationRun({
       workspaceId: userId,
       kind: "webhook",

@@ -549,7 +549,7 @@ export default function SettingsView({
   const [resuming, startResuming] = useTransition();
   const [acceptedOffer, setAcceptedOffer] = useState<{ price: string; renewsAt: string } | null>(null);
   const [acceptedSeatOffer, setAcceptedSeatOffer] = useState<CancelOffer | null>(null);
-  const savedOffer = acceptedOffer ?? ownBilling?.cancelOffer;
+  const savedOffer = acceptedOffer ?? planBilling?.discount;
   // It covers one payment, so it stops counting once that payment is due.
   const discount = savedOffer && new Date(savedOffer.renewsAt) > new Date() ? savedOffer : null;
   const [notifFlags, setNotifFlags] = useState({ campaign: true, product: true });
@@ -1122,6 +1122,7 @@ export default function SettingsView({
                 {cancelPlanOpen ? (
                   <CancelPlanDialog
                     timeZone={timeZone}
+                    offerUsed={Boolean(acceptedOffer || ownBilling?.cancelOffer)}
                     onOfferAccepted={(offer) => {
                       setAcceptedOffer(offer);
                       setCancelPlanOpen(false);

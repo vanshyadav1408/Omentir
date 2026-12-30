@@ -56,7 +56,10 @@ export type WorkspaceBilling = {
   appsumoTier?: number;
   // The one discount this account took instead of cancelling. Its presence
   // means the offer is used up. Billing writes merge, so it survives them.
-  cancelOffer?: SavedCancelOffer;
+  cancelOffer?: SavedCancelOffer & { membershipId?: string };
+  // The plan being discounted. This blocks a second acceptance while Whop
+  // applies the code, without showing an unconfirmed price in Settings.
+  cancelOfferPending?: string;
   // Seats renew separately. Replacing them must not carry a discounted
   // invoice over to a different seat membership.
   seatCancelOffer?: SavedCancelOffer & { membershipId: string; monthlyUsd: number };

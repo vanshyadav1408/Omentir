@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { change, firestore, hooks, resetFirestore, seed, stored } from "./test-firestore";
 
 // Settings > Cancel plan stops a real subscription. It must only ever touch a
 // plan this login bought, must leave the paid period intact, and must not say
@@ -20,14 +21,16 @@ type FakeMembership = {
 };
 
 let memberships: FakeMembership[] = [];
-let payerEmail: string | undefined;
+const paid = {
+  membership: { id: "mine" }, user: { email: "me@example.com" },
+  status: "paid", substatus: "succeeded", total: 49, billing_reason: "subscription_create",
+};
+let payments: Record<string, unknown>[];
+let onPaymentLookup: (() => void) | undefined;
 let patchResponse: (id: string) => Response;
 let renewal: Record<string, unknown>;
 let applyResponse: () => Response;
 let promoResponse: Record<string, unknown>;
-let savedOffer: unknown;
-let otherBilling: Record<string, unknown> = {};
-let saveOfferFails = false;
 let uncancelWorks = true;
 let whopDown = false;
 const writes: Array<{ method: string; path: string; body: unknown }> = [];
@@ -39,21 +42,17 @@ mock.module("./auth", () => ({
     return { primaryEmailAddress: address, emailAddresses: [address] };
   },
 }));
-mock.module("./data", () => ({
-  getWorkspace: async () => ({ billing: { ...otherBilling, payerEmail, cancelOffer: savedOffer } }),
-  saveCancelOffer: async (_ownerId: string, offer: object, seats?: object) => {
-    if (saveOfferFails) throw new Error("Firestore is down");
-    if (seats) {
-      otherBilling.seatCancelOffer = { ...offer, ...seats };
-    } else {
-      savedOffer = offer;
-    }
-  },
-  logAutomationRun: async () => undefined,
-  ownerWorkspaceForBilling: async () => null,
-  updateWorkspaceBilling: async () => null,
-  updateWorkspaceLinkedInSeats: async () => null,
-}));
+const firebase = await import("./firebase");
+mock.module("./firebase", () => ({ ...firebase, getDb: () => firestore }));
+const { updateWorkspaceBilling } = await import("./data");
+
+function billing() {
+  return stored<{ billing: Record<string, unknown> }>("workspaces", "me")!.billing;
+}
+
+function setBilling(patch: Record<string, unknown>) {
+  change("workspaces", "me", { billing: { ...billing(), ...patch } });
+}
 
 const env = {
   WHOP_API_KEY: "test-key",
@@ -99,6 +98,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       page_info: page,
     });
   }
+  if (url.pathname.endsWith("/payments")) {
+    onPaymentLookup?.();
+    return Response.json({ data: payments, page_info: page });
+  }
   // Whop lists a plan set to end under "canceling", never under "active".
   const statuses = url.searchParams.getAll("statuses[]").concat(url.searchParams.getAll("statuses"));
   return Response.json({
@@ -142,12 +145,12 @@ afterAll(() => {
 
 beforeEach(() => {
   memberships = [];
-  payerEmail = undefined;
+  payments = [paid];
+  onPaymentLookup = undefined;
+  resetFirestore();
+  seed("workspaces", "me", { id: "me", ownerId: "me", billing: { provider: "whop", plan: "solo", status: "active" } });
   writes.length = 0;
   process.env.WHOP_CANCEL_OFFER_CODE = env.WHOP_CANCEL_OFFER_CODE;
-  savedOffer = undefined;
-  otherBilling = {};
-  saveOfferFails = false;
   uncancelWorks = true;
   whopDown = false;
   renewal = {
@@ -177,7 +180,7 @@ describe("cancelOwnPlan", () => {
   });
 
   test("a stored payer email does not let a login cancel somebody else's plan", async () => {
-    payerEmail = "victim@example.com";
+    setBilling({ payerEmail: "victim@example.com" });
     memberships = [{ id: "theirs", planId: solo, email: "victim@example.com" }];
 
     await expect(cancelOwnPlan("me")).rejects.toThrow("No active monthly plan");
@@ -185,7 +188,7 @@ describe("cancelOwnPlan", () => {
   });
 
   test("a buyer who paid with another email is recognised by the workspace id from checkout", async () => {
-    payerEmail = "work@example.com";
+    setBilling({ payerEmail: "work@example.com" });
     memberships = [
       { id: "mine", planId: solo, email: "work@example.com", metadata: { workspaceId: "me" } },
     ];
@@ -237,7 +240,7 @@ describe("cancel offer", () => {
     expect(writes).toEqual([]);
 
     expect(await acceptCancelOffer("me")).toEqual(offer);
-    expect(savedOffer).toMatchObject(offer);
+    expect(billing().cancelOffer).toMatchObject(offer);
     expect(writes).toEqual([
       {
         method: "POST",
@@ -257,6 +260,72 @@ describe("cancel offer", () => {
     expect(writes).toEqual([]);
   });
 
+  test("a cancellation and new purchase never reset a used offer or block cancelling the new plan", async () => {
+    renewal.current_period_end = "2099-03-18T00:00:00Z";
+    const accepted = await acceptCancelOffer("me");
+    expect((await getPlanBilling("me"))?.discount).toMatchObject(accepted);
+    const plan = { provider: "whop", plan: "solo" } as const;
+    await updateWorkspaceBilling("me", { ...plan, status: "cancelled" });
+    await updateWorkspaceBilling("me", { ...plan, status: "active" });
+    memberships = [{ id: "replacement", planId: solo, email: "me@example.com" }];
+    payments = [{ ...paid, membership: { id: "replacement" } }];
+    writes.length = 0;
+
+    expect((await getPlanBilling("me"))?.discount).toBeUndefined();
+    expect(await getCancelOffer("me")).toBeNull();
+    await expect(acceptCancelOffer("me")).rejects.toThrow("no longer available");
+    await cancelOwnPlan("me");
+    expect(writes.map((write) => write.path)).toEqual(["/api/v1/memberships/replacement"]);
+  });
+
+  test("a redemption saved before membership IDs still blocks the offer after its invoice", async () => {
+    setBilling({ cancelOffer: { ...offer, renewsAt: "2020-01-01T00:00:00Z", usedAt: "2019-12-12T00:00:00Z" } });
+    expect((await getPlanBilling("me"))?.discount).toBeUndefined();
+    expect(await getCancelOffer("me")).toBeNull();
+    await expect(acceptCancelOffer("me")).rejects.toThrow("no longer available");
+    expect(writes).toEqual([]);
+  });
+
+  test("an old redemption still counts when only Whop has the receipt", async () => {
+    const past = { ...paid, membership: { id: "old" }, promo_code: { code: env.WHOP_CANCEL_OFFER_CODE } };
+    payments = [
+      paid, { ...past, user: { email: "somebody-else@example.com" } },
+      { ...past, promo_code: { code: "welcome" } }, { ...past, status: "open", substatus: "failed" },
+    ];
+    expect(await getCancelOffer("me")).toEqual(offer);
+    payments.push(past);
+
+    expect(await getCancelOffer("me")).toBeNull();
+    await expect(acceptCancelOffer("me")).rejects.toThrow("no longer available");
+    expect(writes).toEqual([]);
+  });
+
+  test("a prepaid trial qualifies, a free start or a charge for another membership does not", async () => {
+    renewal.status = "trialing";
+    payments = [
+      { ...paid, total: 0 }, { ...paid, membership: { id: "seats" } },
+      { ...paid, status: "open", substatus: "failed" },
+    ];
+    expect(await getCancelOffer("me")).toBeNull();
+    await expect(acceptCancelOffer("me")).rejects.toThrow("no longer available");
+    expect(writes).toEqual([]);
+    payments.push(paid);
+    expect(await getCancelOffer("me")).toEqual(offer);
+  });
+
+  test("two tabs accepting together send only one discount to Whop", async () => {
+    const results = await Promise.allSettled([acceptCancelOffer("me"), acceptCancelOffer("me")]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(writes.map((write) => write.path)).toEqual(["/api/v1/memberships/mine/apply_promo_code"]);
+    expect(await getCancelOffer("me")).toBeNull();
+  });
+
+  test("an acceptance while Whop is loading prevents the other tab from showing a stale offer", async () => {
+    onPaymentLookup = () => setBilling({ cancelOffer: { ...offer, usedAt: new Date().toISOString() } });
+    expect(await getCancelOffer("me")).toBeNull();
+    expect(writes).toEqual([]);
+  });
+
   test("is hidden whenever Whop would refuse it or the price shown would be wrong", async () => {
     const running = renewal;
     for (const change of [
@@ -265,6 +334,7 @@ describe("cancel offer", () => {
       { status: "past_due" },
       { current_period_end: null },
       { renewal_price: { amount: "0.00", currency: "usd" } },
+      { renewal_price: { amount: "4400.00", currency: "inr" } },
       { renewal_price: { amount: "49.00", currency: "eur" } },
       { renewal_price: null },
     ]) {
@@ -279,7 +349,7 @@ describe("cancel offer", () => {
   });
 
   test("never discounts a plan somebody else bought", async () => {
-    payerEmail = "victim@example.com";
+    setBilling({ payerEmail: "victim@example.com" });
     memberships = [{ id: "theirs", planId: solo, email: "victim@example.com" }];
 
     await expect(acceptCancelOffer("me")).rejects.toThrow("no longer available");
@@ -295,12 +365,34 @@ describe("cancel offer", () => {
   test("a discount Whop did not apply is not reported as applied or used up", async () => {
     applyResponse = () => Response.json(renewal);
     await expect(acceptCancelOffer("me")).rejects.toThrow("did not apply");
-    expect(savedOffer).toBeUndefined();
+    expect(billing().cancelOffer).toBeUndefined();
+    expect(await getCancelOffer("me")).toEqual(offer);
   });
 
-  test("a discount that is on is not reported as failed when our own save fails", async () => {
-    saveOfferFails = true;
+  test("a lost confirmation never exposes a second discount or blocks cancellation", async () => {
+    applyResponse = () => {
+      renewal.promo_code_id = "promo";
+      return Response.json({});
+    };
+    await expect(acceptCancelOffer("me")).rejects.toThrow("did not apply");
+    renewal.promo_code_id = null;
+    expect(await getCancelOffer("me")).toBeNull();
+    await cancelOwnPlan("me");
+    expect(writes.map((write) => write.method)).toEqual(["POST", "PATCH"]);
+  });
+
+  test("a failed save after Whop applied the discount cannot sell the same offer again", async () => {
+    hooks.beforeWrite = (path, data) => {
+      if (path === "workspaces/me" && (data.billing as { cancelOffer?: unknown })?.cancelOffer) {
+        throw new Error("Firestore is down");
+      }
+    };
     expect(await acceptCancelOffer("me")).toEqual(offer);
+    hooks.beforeWrite = undefined;
+    expect(billing().cancelOffer).toBeUndefined();
+    expect(await getCancelOffer("me")).toBeNull();
+    await expect(acceptCancelOffer("me")).rejects.toThrow("no longer available");
+    expect(writes).toHaveLength(1);
   });
 });
 
@@ -309,7 +401,7 @@ describe("Extra Seats cancellation offer", () => {
   const offer = { price: "$32.50", fullPrice: "$65", renewsAt };
 
   beforeEach(() => {
-    otherBilling = { seatMembershipId: "seats", provider: "appsumo", extraLinkedInSeats: 2 };
+    setBilling({ seatMembershipId: "seats", provider: "appsumo", extraLinkedInSeats: 2 });
     renewal = {
       ...renewal,
       current_period_end: renewsAt,
@@ -339,7 +431,7 @@ describe("Extra Seats cancellation offer", () => {
       },
       { method: "POST", path: "/api/v1/memberships/seats/apply_promo_code", body: { promo_code: "singleuse" } },
     ]);
-    expect(savedOffer).toBeUndefined();
+    expect(billing().cancelOffer).toBeUndefined();
     renewal = { ...renewal, promo_code_id: "promo", renewal_price: { amount: "32.50", currency: "usd" } };
     expect(await getExtraSeatBilling("me")).toMatchObject({
       offer: null, discount: { price: "$32.50", renewsAt }, monthlyUsd: 65,
@@ -350,9 +442,9 @@ describe("Extra Seats cancellation offer", () => {
   });
 
   test("after the discounted invoice the full price returns and the offer stays used", async () => {
-    otherBilling.seatCancelOffer = {
+    setBilling({ seatCancelOffer: {
       membershipId: "seats", monthlyUsd: 65, price: "$32.50", renewsAt: "2020-01-01T00:00:00Z",
-    };
+    } });
     const billed = await getExtraSeatBilling("me");
     expect(billed?.discount).toBeUndefined();
     expect(billed?.monthlyUsd).toBe(65);
@@ -360,11 +452,11 @@ describe("Extra Seats cancellation offer", () => {
   });
 
   test("Pro and seats each have their own offer, and replacement seats never inherit a discounted invoice", async () => {
-    savedOffer = { price: "$24.50", renewsAt };
+    setBilling({ cancelOffer: { price: "$24.50", renewsAt } });
     expect((await getExtraSeatBilling("me"))?.offer).toEqual(offer);
     await acceptSeatCancelOffer("me", offer);
-    expect(savedOffer).toEqual({ price: "$24.50", renewsAt });
-    otherBilling.seatMembershipId = "replacement";
+    expect(billing().cancelOffer).toEqual({ price: "$24.50", renewsAt });
+    setBilling({ seatMembershipId: "replacement" });
     const replaced = await getExtraSeatBilling("me");
     expect(replaced?.discount).toBeUndefined();
     expect(replaced?.offer).toBeNull();
@@ -398,7 +490,7 @@ describe("Extra Seats cancellation offer", () => {
     promoResponse = original;
     applyResponse = () => Response.json({ promo_code_id: "wrong" });
     await expect(acceptSeatCancelOffer("me", offer)).rejects.toThrow("did not apply");
-    expect(otherBilling.seatCancelOffer).toBeUndefined();
+    expect(billing().seatCancelOffer).toBeUndefined();
     await cancelOwnExtraSeats("me");
     expect(writes.at(-1)).toEqual({
       method: "PATCH", path: "/api/v1/memberships/seats", body: { cancel_at_period_end: true },
@@ -416,7 +508,7 @@ describe("subscription billing in Settings", () => {
       ...ending, cancelAtPeriodEnd: false,
       details: { ...renewal, renewal_price: { amount: "29.00", currency: "usd" } },
     }];
-    otherBilling = { seatMembershipId: "seats" };
+    setBilling({ seatMembershipId: "seats" });
     renewal = { ...renewal, current_period_end: "2027-02-09T00:00:00Z", renewal_price: { amount: "0", currency: "usd" } };
     expect(await getPlanBilling("me")).toMatchObject({
       renewalPrice: "$29", currentPeriodEnd: "2027-01-20T00:00:00Z",
@@ -453,7 +545,7 @@ describe("subscription billing in Settings", () => {
   });
 
   test("only a scheduled renewal can supply a missing date, and an expiry is not a charge", async () => {
-    otherBilling = { seatMembershipId: "seats" };
+    setBilling({ seatMembershipId: "seats" });
     const date = "2027-02-09T00:00:00Z";
     renewal = { ...renewal, current_period_end: null, most_recent_action: "renewing_on", most_recent_action_at: date };
     expect((await getExtraSeatBilling("me"))?.currentPeriodEnd).toBe(date);
@@ -465,7 +557,7 @@ describe("subscription billing in Settings", () => {
     const planLink = "https://whop.com/billing/manage/mber_pro";
     const seatLink = "https://whop.com/billing/manage/mber_seats";
     memberships = [{ ...ending, cancelAtPeriodEnd: false, manageUrl: planLink }];
-    otherBilling = { seatMembershipId: "seats" };
+    setBilling({ seatMembershipId: "seats" });
     renewal = { ...renewal, manage_url: seatLink, metadata: { email: "seats@example.com" } };
 
     expect(await getPlanBilling("me")).toMatchObject({ manageUrl: planLink, payerEmail: "me@example.com" });
@@ -474,13 +566,13 @@ describe("subscription billing in Settings", () => {
   });
 
   test("a stored payer email cannot expose someone else's billing link", async () => {
-    payerEmail = "victim@example.com";
-    memberships = [{ ...ending, email: payerEmail, cancelAtPeriodEnd: false, manageUrl: "https://whop.com/billing/manage/mber_other" }];
+    setBilling({ payerEmail: "victim@example.com" });
+    memberships = [{ ...ending, email: "victim@example.com", cancelAtPeriodEnd: false, manageUrl: "https://whop.com/billing/manage/mber_other" }];
     expect(await getPlanBilling("me")).toBeNull();
   });
 
   test("a non-Whop destination is never used for billing", async () => {
-    otherBilling = { seatMembershipId: "seats" };
+    setBilling({ seatMembershipId: "seats" });
     renewal = { ...renewal, manage_url: "https://whop.com.example.org/billing/manage/mber_seats" };
     expect((await getExtraSeatBilling("me"))?.manageUrl).toBeUndefined();
   });
@@ -502,7 +594,7 @@ describe("subscription billing in Settings", () => {
   });
 
   test("somebody else's cancelled plan does not hide this login's Cancel button", async () => {
-    payerEmail = "victim@example.com";
+    setBilling({ payerEmail: "victim@example.com" });
     memberships = [{ ...ending, email: "victim@example.com" }];
     expect(await getPlanBilling("me")).toBeNull();
   });
@@ -521,7 +613,7 @@ describe("everything that charges can be stopped from Settings", () => {
 
   test("cancelling extra seats ends only the seats, after the paid period", async () => {
     memberships = [{ id: "pro", planId: solo, email: "me@example.com" }];
-    otherBilling = { seatMembershipId: "seats" };
+    setBilling({ seatMembershipId: "seats" });
 
     expect(await cancelOwnExtraSeats("me")).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
     expect(writes).toEqual([
@@ -533,20 +625,20 @@ describe("everything that charges can be stopped from Settings", () => {
     await expect(cancelOwnExtraSeats("me")).rejects.toThrow("No extra seats");
     expect(writes).toEqual([]);
 
-    otherBilling = { seatMembershipId: "seats" };
+    setBilling({ seatMembershipId: "seats" });
     patchResponse = (id) => Response.json({ id, status: "active", cancel_at_period_end: false });
     await expect(cancelOwnExtraSeats("me")).rejects.toThrow("did not schedule");
   });
 
   test("cancelled seats still show as cancelled after a reload", async () => {
-    otherBilling = { seatMembershipId: "seats" };
+    setBilling({ seatMembershipId: "seats" });
     expect((await getExtraSeatBilling("me"))?.cancellation).toBeNull();
     renewal = { ...renewal, cancel_at_period_end: true };
     expect((await getExtraSeatBilling("me"))?.cancellation).toEqual({ endsAt: "2027-01-20T00:00:00Z" });
   });
 
   test("an AppSumo buyer is told about an old monthly plan only while it renews, and is not sold it again", async () => {
-    otherBilling = { provider: "appsumo" };
+    setBilling({ provider: "appsumo" });
     expect(await hasRenewingMonthlyPlan("me")).toBe(false);
 
     memberships = [{ id: "old", planId: solo, email: "me@example.com" }];
@@ -560,7 +652,7 @@ describe("everything that charges can be stopped from Settings", () => {
   // Settings asks this of every AppSumo buyer now. One who never had a plan
   // must not read that it still renews because Whop is down.
   test("Whop being down says nothing about a buyer with no sign of an old plan", async () => {
-    otherBilling = { provider: "appsumo" };
+    setBilling({ provider: "appsumo" });
     whopDown = true;
     expect(await hasRenewingMonthlyPlan("me", false)).toBe(false);
     expect(await hasRenewingMonthlyPlan("me")).toBe(true);
@@ -595,7 +687,7 @@ describe("taking a cancellation back", () => {
   });
 
   test("extra seats come back on their own membership", async () => {
-    otherBilling = { seatMembershipId: "seats" };
+    setBilling({ seatMembershipId: "seats" });
     memberships = [ending("plan", "2027-01-05T00:00:00Z"), { ...ending("seats", "2027-01-05T00:00:00Z") }];
     await resumeOwnExtraSeats("me");
     expect(resumed()).toEqual(["seats"]);
@@ -612,7 +704,7 @@ test("a completed cancellation is not a successful resumption even with the pend
 });
 
 test("expired seats cannot be reported as renewing when Whop clears the cancellation flag", async () => {
-  otherBilling = { seatMembershipId: "seats" };
+  setBilling({ seatMembershipId: "seats" });
   renewal = { status: "expired", cancel_at_period_end: false };
   await expect(resumeOwnExtraSeats("me")).rejects.toThrow("No active extra seats");
   expect(writes).toEqual([]);

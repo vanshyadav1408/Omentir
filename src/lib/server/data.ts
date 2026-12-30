@@ -1032,14 +1032,37 @@ export async function updateWorkspaceBilling(
   return next;
 }
 
+export function canClaimCancelOffer(workspace: Workspace | undefined) {
+  if (!workspace) return false;
+  const { billing } = workspace;
+  // An AppSumo license already gives them everything the monthly plan would.
+  return billing?.provider !== "appsumo" && !billing?.cancelOffer && !billing?.cancelOfferPending;
+}
+
+// Reserve the offer on the original account before calling Whop. Concurrent
+// requests from different tabs or workspaces share the same document.
+export async function claimCancelOffer(ownerId: string, membershipId: string) {
+  const ref = collection<Workspace>("workspaces").doc(ownerId);
+  return getDb().runTransaction(async (transaction) => {
+    const workspace = (await transaction.get(ref)).data();
+    if (!canClaimCancelOffer(workspace)) return false;
+    transaction.update(ref, { "billing.cancelOfferPending": membershipId });
+    return true;
+  });
+}
+
+export async function releaseCancelOffer(ownerId: string) {
+  await collection<Workspace>("workspaces").doc(ownerId).update({ "billing.cancelOfferPending": FieldValue.delete() });
+}
+
 export async function saveCancelOffer(
   ownerId: string,
-  cancelOffer: NonNullable<WorkspaceBilling["cancelOffer"]>,
-  seats?: { membershipId: string; monthlyUsd: number },
+  cancelOffer: NonNullable<WorkspaceBilling["cancelOffer"]> & { membershipId: string },
+  seatMonthlyUsd?: number,
 ) {
-  const billing = seats
-    ? { seatCancelOffer: { ...cancelOffer, ...seats } }
-    : { cancelOffer };
+  const billing = seatMonthlyUsd !== undefined
+    ? { seatCancelOffer: { ...cancelOffer, monthlyUsd: seatMonthlyUsd } }
+    : { cancelOffer, cancelOfferPending: FieldValue.delete() };
   const workspaceIds = await workspaceIdsForOwner(ownerId, ownerId);
   await Promise.all(
     workspaceIds.map((id) =>

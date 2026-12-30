@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { usePostHog } from "posthog-js/react";
 import { acceptCancelOfferAction, cancelPlanAction, getCancelOfferAction } from "@/app/actions";
+import Spinner from "@/app/ui/spinner";
 import { TextAreaField, TextField } from "@/app/ui/text-field";
 import { useBodyScrollLock } from "@/app/use-body-scroll-lock";
 import {
@@ -90,11 +91,13 @@ function Options({
  */
 export default function CancelPlanDialog({
   timeZone,
+  offerUsed,
   onClose,
   onCancelled,
   onOfferAccepted,
 }: {
   timeZone: string | undefined;
+  offerUsed: boolean;
   onClose: () => void;
   onCancelled: (endsAt: string | null) => void;
   onOfferAccepted: (offer: CancelOffer) => void;
@@ -113,7 +116,6 @@ export default function CancelPlanDialog({
   const [failed, setFailed] = useState(false);
   const [step, setStep] = useState<1 | "offer" | 2>(1);
   const [offer, setOffer] = useState<CancelOffer | null>(null);
-  const offerRequest = useRef<Promise<CancelOffer | null> | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   useBodyScrollLock(true);
 
@@ -121,8 +123,6 @@ export default function CancelPlanDialog({
     if (shown.current) return;
     shown.current = true;
     posthog?.capture(CANCELLING_SURVEY_SHOWN_EVENT, cancellingSurveyProperties());
-    // Look it up while they pick a reason, so Continue rarely has to wait.
-    offerRequest.current = getCancelOfferAction().then(unwrapAction).catch(() => null);
   }, [posthog]);
 
   // Keyboard and screen reader users land on the dialog at each step.
@@ -155,16 +155,17 @@ export default function CancelPlanDialog({
   };
 
   const continueFromReason = () => {
-    if (offer) return goTo("offer");
+    if (offerUsed) return goTo(2);
+    // Another tab may have accepted since this dialog opened, or since Back.
     startCancel(async () => {
       const found = await Promise.race([
-        offerRequest.current,
+        getCancelOfferAction().then(unwrapAction).catch(() => null),
         new Promise<null>((resolve) => setTimeout(resolve, OFFER_WAIT_MS, null)),
       ]);
-      if (found) {
-        setOffer(found);
+      if (found && !offer) {
         posthog?.capture("cancel_offer_shown", { cancellation_reason: answers.reason });
       }
+      setOffer(found);
       goTo(found ? "offer" : 2);
     });
   };
@@ -178,6 +179,9 @@ export default function CancelPlanDialog({
         posthog?.capture(CANCELLING_SURVEY_DISMISSED_EVENT, cancellingSurveyProperties());
         onOfferAccepted(accepted);
       } catch {
+        // Keep their reason, but never leave a stale redemption button on screen.
+        setStep(1);
+        setOffer(null);
         setFailed(true);
       }
     });
@@ -298,8 +302,8 @@ export default function CancelPlanDialog({
 
         {failed ? (
           <p role="alert" className="mt-4 text-[13px] leading-5 text-[var(--site-text)]">
-            {step === "offer" ? (
-              "We could not apply the discount. Try again."
+            {step === 1 ? (
+              "We could not confirm the discount."
             ) : (
               <>
                 We could not cancel your plan. Try again, or email{" "}
@@ -344,8 +348,10 @@ export default function CancelPlanDialog({
               type="button"
               disabled={!hasCancellationReason(answers) || pending}
               onClick={continueFromReason}
+              aria-busy={pending}
               className="m3-dialog-btn m3-dialog-btn--filled"
             >
+              {pending ? <Spinner className="h-[18px] w-[18px]" /> : null}
               Continue
             </button>
           )}

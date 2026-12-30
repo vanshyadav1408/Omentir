@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Whop } from "@whop/sdk";
+import { billingPaymentHasReceipt, billingPaymentStatus, paymentBelongsToEmails } from "@/lib/billing-payments";
 import { chooseCheckoutPlan } from "@/lib/whop-plan-selection";
 import {
   extraLinkedInSeatMonthlyTotalUsd,
@@ -330,6 +331,26 @@ export async function getWhopRenewal(membershipId: string) {
   return getWhopClient().get<WhopRenewal>(`/memberships/${encodeURIComponent(membershipId)}`, {
     headers: WHOP_PROMO_API_VERSION,
   });
+}
+
+// The upfront Pro payment can belong to a "trialing" membership. Check the
+// actual charge and older receipts too, since an expired code disappears from
+// the renewal and some redemptions may never have been saved in Omentir.
+export async function canUseWhopCancelOffer({ membershipId, payerEmail }: WhopActiveMembership, code: string) {
+  const companyId = process.env.WHOP_COMPANY_ID?.trim();
+  if (!companyId) return false;
+  let paid = false;
+  for await (const payment of getWhopClient().payments.list({ company_id: companyId, query: payerEmail, first: 100 })) {
+    if (!paymentBelongsToEmails(payment, [payerEmail])) continue;
+    const status = billingPaymentStatus(payment);
+    if (billingPaymentHasReceipt(status) && payment.promo_code?.code?.trim().toLowerCase() === code.toLowerCase()) {
+      return false;
+    }
+    if (payment.membership?.id === membershipId && status === "paid" && (payment.total ?? payment.usd_total ?? 0) > 0) {
+      paid = true;
+    }
+  }
+  return paid;
 }
 
 /** Discount the next payment of a running membership. Whop refuses a second code. */
