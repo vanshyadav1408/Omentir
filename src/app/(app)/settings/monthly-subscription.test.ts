@@ -210,14 +210,21 @@ test("seat checkout uses the regular price and never invites a duplicate purchas
   expect(existing).not.toMatch(/checkout\/seats|\$80/);
 });
 
-// The page only said "Inactive", so someone who came back to pay found nothing to press.
-test("someone whose plan ended can subscribe again from here, and a current or pending buyer is not asked to", () => {
+// Someone with no plan read "Pro, $49/month, Inactive", as if they had bought a plan that then broke.
+test("someone with no plan is told so and can subscribe from here, and a current or pending buyer is not asked to", () => {
   for (const status of ["cancelled", "expired", "suspended"] as const) {
     const html = render({ billing: { ...billing, status } });
-    expect(html).toContain("Inactive");
+    expect(html).toContain("No active subscription");
+    expect(html).not.toMatch(/>Pro<|\$49|Inactive/);
     expect(html).toMatch(/<a [^>]*href="\/upgrade"[^>]*>Subscribe<\/a>/);
   }
-  expect(render({ billing: undefined })).toContain('href="/upgrade"');
+  const never = render({ billing: undefined });
+  expect(never).toContain("No active subscription");
+  expect(never).toContain('href="/upgrade"');
+  // Seats that still bill share the list, so there the ended plan keeps its name.
+  const withSeats = render({ billing: { ...billing, status: "expired", seatMembershipId: "seats" }, seats });
+  expect(withSeats).toContain("Inactive");
+  expect(withSeats).not.toContain("No active subscription");
   for (const status of ["active", "bypassed", "pending", "approval_pending"] as const) {
     expect(render({ billing: { ...billing, status } })).not.toContain("/upgrade");
   }

@@ -228,6 +228,10 @@ export default function MonthlySubscriptions({
   if (plan) items.push(describeSubscription(plan, billing, timeZone, email));
   if (seats) items.push(describeSubscription(seats, billing, timeZone, email, seats.count));
   if (!items.length) return null;
+  // With nothing else bought there is no plan to name or price, only a way to subscribe.
+  if (items.length === 1 && items[0].ended) {
+    items[0] = { ...items[0], name: "No active subscription", price: null, detail: "" };
+  }
   const renewing = items.filter((item) => item.canManage);
   const ending = items.filter((item) => item.canResume);
   const cancelPlanLabel = items.length === 1
