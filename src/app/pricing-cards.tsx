@@ -83,6 +83,7 @@ function PricingCard({
   offer,
   currentPlan,
   subscribeCta,
+  href = plan.href,
   site,
 }: {
   plan: PricingPlan;
@@ -91,6 +92,7 @@ function PricingCard({
   offer: boolean;
   currentPlan?: CurrentPlan;
   subscribeCta?: string;
+  href?: string;
   site?: boolean;
 }) {
   const { locale, t } = useSiteLocale();
@@ -123,7 +125,7 @@ function PricingCard({
   const button = current ? (
     <span className={buttonClass}>{t("Your current plan")}</span>
   ) : (
-    <PlanLink href={plan.href} className={buttonClass}>
+    <PlanLink href={href} className={buttonClass}>
       {t(cta)}
       {site ? <ArrowIcon /> : null}
     </PlanLink>
@@ -163,6 +165,16 @@ function PricingCard({
         {site ? null : <div className="mt-auto pt-8">{button}</div>}
       </div>
     </article>
+  );
+}
+
+export function SettingsProCard() {
+  const offer = useProOfferLive();
+  const pro = plans.find((plan) => plan.name === "Pro")!;
+  return (
+    <div className="cal-price-wide">
+      <PricingCard plan={pro} offer={offer} site subscribeCta="Subscribe" href="/upgrade" />
+    </div>
   );
 }
 

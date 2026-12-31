@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { useId, useRef, useState, type ReactNode } from "react";
+import { SettingsProCard } from "@/app/pricing-cards";
 import { planRenewsOnWhop } from "@/lib/account-deletion";
 import { extraSeatMonthlyPriceLabel } from "@/lib/linkedin-seat-pricing";
 import type { MembershipBilling } from "@/lib/server/plan-cancellation";
@@ -12,6 +13,14 @@ type Summary = { name: string; renewal?: string; price: string | null; detail: R
 
 function SubscriptionSummary({ items }: { items: Summary[] }) {
   const grouped = items.length > 1;
+  if (!grouped && items[0].ended) {
+    return (
+      <>
+        <h2 className="mb-3 text-xl font-semibold tracking-tight text-zinc-950">No active subscription</h2>
+        <SettingsProCard />
+      </>
+    );
+  }
   return (
     <>
       <h2
@@ -228,10 +237,6 @@ export default function MonthlySubscriptions({
   if (plan) items.push(describeSubscription(plan, billing, timeZone, email));
   if (seats) items.push(describeSubscription(seats, billing, timeZone, email, seats.count));
   if (!items.length) return null;
-  // With nothing else bought there is no plan to name or price, only a way to subscribe.
-  if (items.length === 1 && items[0].ended) {
-    items[0] = { ...items[0], name: "No active subscription", price: null, detail: "" };
-  }
   const renewing = items.filter((item) => item.canManage);
   const ending = items.filter((item) => item.canResume);
   const cancelPlanLabel = items.length === 1

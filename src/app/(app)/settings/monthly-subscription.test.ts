@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { pricingPlans } from "@/app/pricing-plans";
 import { billingRenewsOnWhop, planRenewsOnWhop } from "@/lib/account-deletion";
+import { PRO_OFFER_ENDS_AT } from "@/lib/whop-plan-selection";
 import LinkedInSeatsCard from "./linkedin-seats-card";
 import MonthlySubscriptions from "./monthly-subscription";
 
@@ -210,20 +212,41 @@ test("seat checkout uses the regular price and never invites a duplicate purchas
   expect(existing).not.toMatch(/checkout\/seats|\$80/);
 });
 
-// Someone with no plan read "Pro, $49/month, Inactive", as if they had bought a plan that then broke.
-test("someone with no plan is told so and can subscribe from here, and a current or pending buyer is not asked to", () => {
-  for (const status of ["cancelled", "expired", "suspended"] as const) {
-    const html = render({ billing: { ...billing, status } });
+test("without a subscription, Pro is the only offer and its benefits match the plan being sold", () => {
+  const pro = pricingPlans.find((plan) => plan.name === "Pro")!;
+  for (const status of [undefined, "cancelled", "expired", "suspended"] as const) {
+    const html = render({ billing: status ? { ...billing, status } : undefined });
     expect(html).toContain("No active subscription");
-    expect(html).not.toMatch(/>Pro<|\$49|Inactive/);
-    expect(html).toMatch(/<a [^>]*href="\/upgrade"[^>]*>Subscribe<\/a>/);
+    expect(html).not.toMatch(/Current subscription|Inactive|Enterprise|\/checkout/);
+    expect(html.match(/>Pro</g)).toHaveLength(1);
+    expect(html).toContain(pro.intro!.price);
+    expect(html).toContain(`Then ${pro.price}`);
+    expect(html).toContain("Offer ends");
+    expect(html).toContain('href="/minimum-booking-guarantee"');
+    expect(html).toContain(pro.includes);
+    for (const benefit of pro.features) expect(html).toContain(benefit);
+    expect(html.match(/href="\/upgrade"/g)).toHaveLength(1);
+    expect(html).toMatch(/<a [^>]*href="\/upgrade"[^>]*>Subscribe</);
   }
-  const never = render({ billing: undefined });
-  expect(never).toContain("No active subscription");
-  expect(never).toContain('href="/upgrade"');
+});
+
+test("after the introductory offer ends, Settings only shows the regular Pro price", () => {
+  const now = new Date();
+  setSystemTime(new Date(PRO_OFFER_ENDS_AT));
+  try {
+    const html = render({ billing: undefined });
+    expect(html.replace(/<[^>]*>/g, "")).toContain("$49/month");
+    expect(html).not.toMatch(/2 months|Then |Offer ends/);
+  } finally {
+    setSystemTime(now);
+  }
+});
+
+test("an existing purchase keeps its billing controls and a pending buyer is not asked to subscribe again", () => {
   // Seats that still bill share the list, so there the ended plan keeps its name.
   const withSeats = render({ billing: { ...billing, status: "expired", seatMembershipId: "seats" }, seats });
   expect(withSeats).toContain("Inactive");
+  expect(withSeats).toContain("Cancel seats");
   expect(withSeats).not.toContain("No active subscription");
   for (const status of ["active", "bypassed", "pending", "approval_pending"] as const) {
     expect(render({ billing: { ...billing, status } })).not.toContain("/upgrade");

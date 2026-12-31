@@ -11779,15 +11779,19 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 
-/* Pricing cards shared by marketing and upgrade pages. Every viewer gets the
+/* Pricing cards shared by marketing, upgrade and Settings. Every viewer gets the
    same navy and gold card: who is looking changes the price line only. */
+.cal-price-wide,
 .cal-price-grid {
   --price-gold: #ffdb8e;
+  text-align: left;
+  font-family: var(--font-site-sans);
+}
+
+.cal-price-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  text-align: left;
-  font-family: var(--font-site-sans);
 }
 
 /* Set before paint for a known customer (prepareOffer in pro-offer.tsx): the
@@ -11823,7 +11827,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 
 /* Match price and button rows even when the renewal or lifetime note wraps. */
 @media (min-width: 768px) {
-  .cal-price {
+  .cal-price-grid > .cal-price {
     display: grid;
     grid-row: span 2;
     grid-template-rows: subgrid;
@@ -11976,6 +11980,79 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   font-size: 14.5px;
   line-height: 1.45;
   color: inherit;
+}
+
+/* Settings has one plan. Size it to the space left by the sidebar. */
+.cal-price-wide {
+  container: price-wide / inline-size;
+}
+
+@container price-wide (min-width: 534px) {
+  .cal-price-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(160px, 30%);
+    align-items: center;
+    gap: 18px;
+    padding: var(--card-inset);
+  }
+
+  .cal-price-wide .cal-price-top > * {
+    margin: 0;
+  }
+
+  .cal-price-heading {
+    justify-content: flex-start;
+    column-gap: 14px;
+  }
+
+  .cal-price .cal-price-amount {
+    font-size: clamp(30px, 6cqi, 38px);
+  }
+
+  .cal-price-cta {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+@container price-wide (width < 534px) {
+  .cal-price-top {
+    gap: 16px;
+    text-align: center;
+  }
+
+  .cal-price-heading {
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .cal-price .cal-price-cta {
+    justify-content: center;
+    gap: 10px;
+  }
+}
+
+@container price-wide (min-width: 435px) {
+  .cal-price-features {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+    column-gap: 22px;
+  }
+}
+
+@container price-wide (max-width: 360px) {
+  .cal-price .cal-price-amount {
+    font-size: clamp(24px, 9cqi, 29px);
+  }
+
+  .cal-price-note {
+    letter-spacing: -0.025em;
+  }
+
+  .cal-price-features {
+    row-gap: 9px;
+  }
 }
 
 /* FAQ (FaqAccordion, FaqSplitSection): bare "+", question, sliding answer. */
