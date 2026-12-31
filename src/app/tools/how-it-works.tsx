@@ -53,7 +53,7 @@ export default function ToolHowItWorks({
         {steps.map((step, index) => (
           <li
             key={step.title}
-            className="rounded-[20px] bg-[var(--cal-surface)] px-6 py-8 text-center shadow-[var(--cal-shadow)] md:px-7 md:py-9"
+            className="rounded-[20px] bg-[var(--cal-surface)] px-6 py-8 text-center md:px-7 md:py-9"
           >
             {ICONS[index] ?? null}
             <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--cal-muted)]">

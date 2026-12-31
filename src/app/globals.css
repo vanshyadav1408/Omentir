@@ -8282,7 +8282,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   --cal-grad-a: #2a3a52;
   --cal-grad-b: #172236;
   --cal-grad-c: #1f2b3a;
-  --cal-shadow: 0 1px 0 rgb(0 0 0 / 0.2), 0 30px 60px -30px rgb(0 0 0 / 0.7);
   --cal-muted: #a6b3c7;
   --cal-art-light: #1e2b42;
   --cal-art-blue: #2f4563;
@@ -8863,7 +8862,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.5rem;
   border-radius: 20px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   grid-area: 1 / 1;
   opacity: 0;
   transition: opacity 300ms ease;
@@ -8926,9 +8924,8 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.5rem;
   border-radius: 24px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   outline: none;
-  transition: flex-grow 500ms ease-in-out, box-shadow 180ms ease-in-out;
+  transition: flex-grow 500ms ease-in-out;
 }
 
 /* Active gradient, faded in behind the demo when a card opens. A layer, so
@@ -9100,8 +9097,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   background: var(--cal-surface);
   box-shadow:
     0 0 0 8px color-mix(in oklab, var(--cal-ring) 55%, transparent),
-    0 0 0 9px color-mix(in oklab, var(--site-text) 6%, transparent),
-    var(--cal-shadow);
+    0 0 0 9px color-mix(in oklab, var(--site-text) 6%, transparent);
   font-size: 0.8125rem;
 }
 
@@ -9537,7 +9533,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.25rem 1.5rem;
   border-radius: 20px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   color: var(--site-text);
   transition: background-color 150ms ease, transform 150ms ease;
 }
@@ -9981,7 +9976,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   height: 4.5rem;
   border-radius: 18px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   transition: transform 150ms ease;
 }
 
@@ -10026,7 +10020,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 2rem;
   border-radius: 24px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
 }
 
 :root:has(.cal-site) .cal-card h3 {
@@ -10100,7 +10093,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 0.875rem 1.25rem;
   border-radius: 14px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -10525,7 +10517,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.25rem;
   border-radius: 20px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   transition: transform 150ms ease, background-color 150ms ease;
 }
 
@@ -10570,7 +10561,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.5rem;
   border-radius: 24px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
 }
 
 .cal-step-num {
@@ -10630,7 +10620,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   height: 4rem;
   border-radius: 20px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   color: var(--site-text);
 }
 
@@ -10686,7 +10675,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.5rem;
   border-radius: 24px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   color: var(--site-text);
 }
 
@@ -10790,7 +10778,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.25rem;
   border-radius: 24px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   color: var(--site-text);
   transition: background-color 150ms ease, transform 150ms ease;
 }
@@ -10837,7 +10824,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.5rem;
   border-radius: 24px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
   color: var(--site-text);
   transition: background-color 150ms ease, transform 150ms ease;
 }
@@ -11251,7 +11237,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   border-color: transparent;
   border-radius: 24px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-shadow);
 }
 
 /* Login / signup / SSO landing in the marketing theme (AuthShell
@@ -11298,7 +11283,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 1.75rem 1.25rem;
   border-radius: 24px;
   background: var(--cal-surface);
-  box-shadow: var(--cal-menu-shadow);
 }
 
 @media (min-width: 768px) {
@@ -11531,7 +11515,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   --ob-blue-hover: #0055d4;
   --ob-card: #ffffff;
   --ob-hover: #f2f8ff;
-  --ob-shadow: 0 2px 15px rgb(0 0 0 / 0.1);
   --ob-shape-grey: #dfe4eb;
   --ob-shape-lime: #d3ee46;
   --ob-shape-violet: #7658f6;
@@ -11552,7 +11535,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   --ob-blue-hover: #6aa6ff;
   --ob-card: #13233a;
   --ob-hover: #17304d;
-  --ob-shadow: 0 2px 15px rgb(0 0 0 / 0.4);
   --ob-shape-grey: #1c2d44;
   --ob-shape-lime: #9fb83a;
   --ob-shape-violet: #5a44c4;
@@ -11676,7 +11658,6 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   padding: 24px;
   border-radius: 8px;
   background: var(--ob-card);
-  box-shadow: var(--ob-shadow);
 }
 
 .cal-onboard-actions {
@@ -12478,7 +12459,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
   border: 1px solid var(--site-border);
   border-radius: 16px;
   background: var(--site-card);
-  box-shadow: inset 0 1px rgb(255 255 255 / 0.06), 0 24px 54px -22px rgb(0 6 20 / 0.7);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.06);
 }
 
 .nx-hand {

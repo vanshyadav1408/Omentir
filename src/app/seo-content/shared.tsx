@@ -255,7 +255,7 @@ export function SeoBanner({
   height?: number;
 }) {
   return (
-    <figure className="overflow-hidden rounded-[24px] bg-[var(--cal-surface)] shadow-[var(--cal-shadow)]">
+    <figure className="overflow-hidden rounded-[24px] bg-[var(--cal-surface)]">
       <Image
         src={src}
         alt={alt}

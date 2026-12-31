@@ -55,7 +55,7 @@ export function RoundupList({ items }: { items: SeoRoundupItem[] }) {
       {items.map((item, index) => (
         <li
           key={item.name}
-          className="grid gap-4 rounded-[24px] bg-[var(--cal-surface)] shadow-[var(--cal-shadow)] p-5 sm:grid-cols-[auto_1fr] sm:p-6"
+          className="grid gap-4 rounded-[24px] bg-[var(--cal-surface)] p-5 sm:grid-cols-[auto_1fr] sm:p-6"
         >
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-full bg-[var(--cal-blue-soft)] text-sm font-semibold text-[var(--cal-blue)]">
@@ -94,7 +94,7 @@ export function ThreadPreview({
 }) {
   if (lines.length === 0) return null;
   return (
-    <div className="overflow-hidden rounded-[24px] bg-[var(--cal-surface)] shadow-[var(--cal-shadow)]">
+    <div className="overflow-hidden rounded-[24px] bg-[var(--cal-surface)]">
       <p className="border-b border-[var(--site-border)] px-5 py-3 text-sm font-medium text-[var(--cal-muted)]">
         {label}
       </p>
@@ -135,7 +135,7 @@ export function FaceoffCards({
       {headers.map((header, column) => (
         <article
           key={header}
-          className="flex flex-col rounded-[24px] bg-[var(--cal-surface)] shadow-[var(--cal-shadow)] p-5"
+          className="flex flex-col rounded-[24px] bg-[var(--cal-surface)] p-5"
         >
           <div className="flex items-center gap-3">
             <BrandLogo brand={header} size="md" decorative={false} />
