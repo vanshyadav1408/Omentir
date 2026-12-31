@@ -147,3 +147,15 @@ test("a background fetch of checkout creates nothing, so one buyer never counts 
   expect((await checkout("?plan=solo", { "sec-fetch-dest": "document" })).headers.get("location")).toBe(purchaseUrl);
   expect(create).toHaveBeenCalledTimes(1);
 });
+
+test("a browser that has signed in before is asked to log in, and still comes back to checkout", async () => {
+  userId = null;
+  const page = async (distinctId: string) => {
+    const cookie = `ph_phc_test_posthog=${encodeURIComponent(JSON.stringify({ distinct_id: distinctId }))}`;
+    return new URL((await checkout("?plan=solo", { cookie })).headers.get("location")!);
+  };
+  const login = await page("user_123");
+  expect(login.pathname).toBe("/login");
+  expect(login.searchParams.get("next")).toBe("/checkout?plan=solo");
+  expect((await page("0199-anonymous")).pathname).toBe("/signup");
+});
