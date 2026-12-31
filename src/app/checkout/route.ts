@@ -27,8 +27,12 @@ export async function GET(request: NextRequest) {
   const appUrl = getAppBaseUrl();
 
   if (!userId) {
+    // PostHog's cookie keeps the account id after sign-out, so a browser that
+    // has signed in before gets the login page. Each page links to the other.
+    const returning = request.cookies.getAll().some(({ name, value }) =>
+      name.startsWith("ph_") && /"distinct_id":"user_/.test(value));
     // Without `next` they end on the dashboard after signing in and never pay.
-    return NextResponse.redirect(new URL(authPath("/signup", `/checkout${request.nextUrl.search}`), appUrl));
+    return NextResponse.redirect(new URL(authPath(returning ? "/login" : "/signup", `/checkout${request.nextUrl.search}`), appUrl));
   }
 
   try {

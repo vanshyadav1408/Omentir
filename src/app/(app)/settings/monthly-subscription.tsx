@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { planRenewsOnWhop } from "@/lib/account-deletion";
 import { extraSeatMonthlyPriceLabel } from "@/lib/linkedin-seat-pricing";
@@ -7,7 +8,7 @@ import { formatZonedDate } from "@/lib/time-zone";
 
 const WHOP_ORDERS = "https://whop.com/@me/settings/orders/";
 
-type Summary = { name: string; renewal?: string; price: string | null; detail: ReactNode };
+type Summary = { name: string; renewal?: string; price: string | null; detail: ReactNode; ended?: boolean };
 
 function SubscriptionSummary({ items }: { items: Summary[] }) {
   const grouped = items.length > 1;
@@ -20,7 +21,7 @@ function SubscriptionSummary({ items }: { items: Summary[] }) {
         {grouped ? "Current subscriptions" : "Current subscription"}
       </h2>
       <div className="divide-y divide-zinc-200 rounded-md border border-zinc-200 bg-white px-4">
-        {items.map(({ name, renewal, price, detail }) => (
+        {items.map(({ name, renewal, price, detail, ended }) => (
           <div key={name} className="flex items-center justify-between gap-2 py-4 sm:gap-4">
             <div className="min-w-0">
               <h3 className="flex flex-wrap items-baseline gap-x-1.5 text-[17px] font-semibold leading-6 tracking-tight text-zinc-950">
@@ -33,6 +34,8 @@ function SubscriptionSummary({ items }: { items: Summary[] }) {
               {detail ? <p className="mt-0.5 text-[13px] font-medium text-zinc-700">{detail}</p> : null}
             </div>
             {grouped && price ? <span className="shrink-0 text-[14px] font-semibold text-zinc-950">{price}</span> : null}
+            {/* The plan page shows today's price and the renewal terms before Whop. */}
+            {ended ? <Link href="/upgrade" className="m3-btn m3-btn-filled h-8 shrink-0">Subscribe</Link> : null}
           </div>
         ))}
       </div>
@@ -99,6 +102,7 @@ function describeSubscription(
   const payerEmail = membership?.payerEmail || (!seats && billing?.payerEmail) || email;
 
   let detail: ReactNode = "";
+  let ended = false;
   if (cancelled) {
     detail = `Cancelled. You keep ${seats ? "them" : "access"} until ${accessUntil}.`;
   } else if (seats) {
@@ -107,6 +111,7 @@ function describeSubscription(
     detail = "Pending";
   } else if (!billing || (billing.status !== "active" && billing.status !== "bypassed")) {
     detail = "Inactive";
+    ended = true;
   }
 
   return {
@@ -114,6 +119,7 @@ function describeSubscription(
     renewal,
     price,
     detail,
+    ended,
     seats,
     accessUntil,
     payerEmail,

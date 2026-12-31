@@ -209,3 +209,20 @@ test("seat checkout uses the regular price and never invites a duplicate purchas
   expect(existing).toContain("$65/month");
   expect(existing).not.toMatch(/checkout\/seats|\$80/);
 });
+
+// The page only said "Inactive", so someone who came back to pay found nothing to press.
+test("someone whose plan ended can subscribe again from here, and a current or pending buyer is not asked to", () => {
+  for (const status of ["cancelled", "expired", "suspended"] as const) {
+    const html = render({ billing: { ...billing, status } });
+    expect(html).toContain("Inactive");
+    expect(html).toMatch(/<a [^>]*href="\/upgrade"[^>]*>Subscribe<\/a>/);
+  }
+  expect(render({ billing: undefined })).toContain('href="/upgrade"');
+  for (const status of ["active", "bypassed", "pending", "approval_pending"] as const) {
+    expect(render({ billing: { ...billing, status } })).not.toContain("/upgrade");
+  }
+  // Cancelled, but the paid period still runs: "Keep plan" is the way back.
+  const ending = render({ plan: { ...plan, membership: { cancellation: { endsAt: "2027-01-03T02:00:00Z" } } } });
+  expect(ending).toContain("Keep plan");
+  expect(ending).not.toContain("/upgrade");
+});
