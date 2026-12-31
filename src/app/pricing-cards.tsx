@@ -14,7 +14,7 @@ function CheckIcon() {
       viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
-      className="h-[1lh] w-3.5 shrink-0 text-[var(--md-sys-color-on-surface)]"
+      className="h-[1lh] w-3.5 shrink-0"
     >
       <path
         d="M3.5 8.5 6.5 11.5 12.5 4.5"
@@ -86,6 +86,8 @@ function PricingCard({
   site,
 }: {
   plan: PricingPlan;
+  /** This viewer gets the offer price. It changes the price line only: the
+   *  card looks the same to everyone, subscribers included. */
   offer: boolean;
   currentPlan?: CurrentPlan;
   subscribeCta?: string;
@@ -115,10 +117,9 @@ function PricingCard({
       : null;
 
   // The signed-in upgrade page keeps its Material buttons below the features.
-  const primary = offer || plan.featured;
   const buttonClass = site
-    ? `cal-price-cta${current ? " is-current" : primary ? " is-primary" : ""}`
-    : `m3-btn h-11 w-full text-sm ${current ? "m3-btn-outlined cursor-default" : primary ? "m3-btn-filled" : "m3-btn-outlined"}`;
+    ? `cal-price-cta${current ? " is-current" : ""}`
+    : `m3-btn h-11 w-full text-sm ${current ? "m3-btn-outlined cursor-default" : "m3-btn-filled"}`;
   const button = current ? (
     <span className={buttonClass}>{t("Your current plan")}</span>
   ) : (
@@ -129,7 +130,7 @@ function PricingCard({
   );
 
   return (
-    <article id={planKey === "solo" ? "pro" : undefined} className={`cal-price${offer ? " cal-offer-card" : ""}${site ? "" : " cal-price-app"}`}>
+    <article id={planKey === "solo" ? "pro" : undefined} className={`cal-price${site ? "" : " cal-price-app"}`}>
       <div className="cal-price-top">
         <div className="cal-price-heading">
           <h2>{t(plan.name)}</h2>
@@ -191,9 +192,8 @@ export default function PricingCards({
   return (
     <div className={className}>
       <div className="cal-price-grid">
-        {/* A new key per price, so the button never fades out of the offer's gold. */}
         {plans.map((plan) => (
-          <PricingCard key={`${plan.name}${offer}`} plan={plan} offer={offer} currentPlan={currentPlan} subscribeCta={subscribeCta} site={site} />
+          <PricingCard key={plan.name} plan={plan} offer={offer} currentPlan={currentPlan} subscribeCta={subscribeCta} site={site} />
         ))}
       </div>
       {/* Billing terms people should see before they subscribe. Keep it true to

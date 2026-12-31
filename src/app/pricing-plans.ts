@@ -14,7 +14,6 @@ export type PricingPlan = {
   intro?: { price: string };
   cta: string;
   href: string;
-  featured: boolean;
   includes: string;
   features: string[];
 };
@@ -43,7 +42,6 @@ export const pricingPlans: PricingPlan[] = [
     intro: { price: "2 months for $49" },
     cta: "Get Pro",
     href: "/checkout?plan=solo",
-    featured: true,
     includes: "For solo founders",
     features: planFeatures,
   },
@@ -52,7 +50,6 @@ export const pricingPlans: PricingPlan[] = [
     price: "Custom pricing",
     cta: "Book a call",
     href: "/demo",
-    featured: false,
     includes: "Everything in Pro, plus",
     features: enterpriseFeatures,
   },

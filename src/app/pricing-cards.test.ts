@@ -122,6 +122,29 @@ describe("upgrade page plan cards", () => {
     }
   });
 
+  // A subscriber's pricing page once went flat grey beside the gold one a
+  // visitor saw, which made paying look like a downgrade. Who is looking, and
+  // whether an offer is on, may change the price line and never the card.
+  test("every viewer gets the same card and the same buy button, during the offer and after it", () => {
+    const classOf = (tag: string) => tag.match(/class="([^"]*)"/)![1];
+    const cards = (html: string) => (html.match(/<article [^>]*>/g) ?? []).map(classOf);
+    const buyButtons = (html: string) => (html.match(/<a [^>]*href="\/(?:checkout|demo)[^>]*>/g) ?? []).map(classOf);
+    const viewers = [{}, { currentPlan: "solo" }, { currentPlan: "lifetime" }, { currentPlan: "enterprise" }, { regular: true }] as const;
+    for (const site of [true, false]) {
+      const visitor = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true }));
+      expect(cards(visitor)).toHaveLength(2);
+      const [buyButton] = buyButtons(visitor);
+      for (const offerLiveAtBuild of [true, false]) {
+        for (const viewer of viewers) {
+          const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild, ...viewer }));
+          expect(cards(html)).toEqual(cards(visitor));
+          expect(buyButtons(html).length).toBeGreaterThan(0);
+          for (const button of buyButtons(html)) expect(button).toBe(buyButton);
+        }
+      }
+    }
+  });
+
   test("one month free means two months cost exactly one regular month", () => {
     const pro = pricingPlans.find((plan) => plan.name === "Pro")!;
     expect(pro.intro?.price).toBe(`2 months for ${pro.price.replace("/month", "")}`);
