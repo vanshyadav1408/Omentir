@@ -70,8 +70,11 @@ Install Git and either Docker with Docker Compose, or Bun 1.3. Then clone and co
 ```bash
 git clone https://github.com/vanshyadav1408/Omentir.git
 cd Omentir
+git checkout v1.1
 cp .env.example .env
 ```
+
+`v1.1` is the latest release. `main` changes daily, so run a tag unless you mean to follow it.
 
 Open `.env` and fill in every uncommented blank value. Complete the provider setup below before starting the server.
 
@@ -220,7 +223,7 @@ Omentir talks to LinkedIn through its own client in `src/lib/server/linkedin-own
 
 **What it covers.** Profile, company, and post discovery, connection requests and withdrawals, inbox reads, messages, and file attachments. Requests for one account run one at a time with jittered gaps. Replies and accepted invitations are found by polling from the automation tick. Reply sync reads active conversation histories even when messages are already marked read. An incomplete history check stops a send instead of assuming no earlier outreach exists.
 
-**Upgrading from a Unipile-based release.** Earlier releases reached LinkedIn through Unipile. That integration is removed. `UNIPILE_DSN`, `UNIPILE_API_KEY`, and `UNIPILE_WEBHOOK_SECRET` are no longer read and can be deleted from `.env`. The Unipile webhook route and the connect callback route no longer exist, so any webhook still registered in a Unipile dashboard can be deleted too. Accounts that were connected through Unipile show as disconnected and cannot send. To keep an account's campaigns, reconnect it and pick the old account in the form's replace field. Omentir cannot read the old account anymore, so the choice is limited to accounts in your own workspaces. Replacing keeps the account record ID, campaign references, and stored conversations. It stops if outreach is sending at that moment. Automated messages sent before the switch are recognized by their text and send time, so the owner-message guard does not mistake them for messages you wrote by hand.
+**Upgrading from a Unipile-based release.** Earlier releases reached LinkedIn through Unipile. That integration is removed. `UNIPILE_DSN`, `UNIPILE_API_KEY`, and `UNIPILE_WEBHOOK_SECRET` are no longer read and can be deleted from `.env`. The Unipile webhook route and the connect callback route no longer exist, so any webhook still registered in a Unipile dashboard can be deleted too. Accounts that were connected through Unipile show as disconnected and cannot send. Connect each one again at `/connect/linkedin`. Every connect adds a new account record. A campaign that still points at the old record sends from the new one when both are the same LinkedIn person, which Omentir tells by the profile name. If the name changed in between, edit the agent and pick the new account under **LinkedIn account**. Automated messages sent before the switch are recognized by their text and send time, so the owner-message guard does not mistake them for messages you wrote by hand.
 
 **Verification status.** On 2026-11-16 the client was run against a live LinkedIn session from a development machine, without a proxy. The read probe passed (profiles, search, posts, comments, reactions, companies, invitations, connections, inbox, messages). So did a write test: one message, and one connection request that was then withdrawn. Since then omentir.com has run on this client behind per-account proxies, and its scheduler sends connection requests and messages through it. Attachment upload has not been exercised live yet. LinkedIn changes these internal calls without notice; `src/lib/server/linkedin-own/endpoints.ts` is the one place to update. Local tests use invented fixtures and cannot prove current compatibility, so validate with a test account before you rely on it. Proxy traffic and maintenance still have costs.
 
@@ -254,15 +257,19 @@ Firestore will also receive operational documents under collections such as `rat
 
 ### Upgrade and rollback
 
-`main` is the branch omentir.com runs, and fixes land there first. Release tags are rare. The newest one, `v1.0`, is from July 2026 and still uses Unipile, so it does not match this README. Until a newer tag exists, pin a commit of `main`:
+Install a release tag, not a moving branch:
 
 ```bash
-git fetch origin
-git checkout <commit>
+git fetch --tags
+git checkout v1.1
 docker compose up --build -d
 ```
 
-Write down the commit you run. Roll back by checking out the previous one and rebuilding. Read the commits in between for schema or operational changes.
+Read the [release notes](https://github.com/vanshyadav1408/Omentir/releases) first for settings or data changes. Roll back by checking out the tag you ran before and rebuilding.
+
+`v1.0` reached LinkedIn through Unipile. Moving from it to `v1.1` needs new settings, new Firestore indexes, and a fresh connect of every LinkedIn account. The release notes list the steps.
+
+Security fixes land on `main`, the branch omentir.com runs, and reach self-hosters in the next tag. Older tags get no fixes.
 
 ---
 
