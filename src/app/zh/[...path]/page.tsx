@@ -43,6 +43,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 export default async function ZhPage({ params, searchParams }: Props) {
   const { englishPath, route, page } = await resolve((await params).path);
+  // The proxy has already sent away every /zh address the site knows has no
+  // Chinese page. This is the rest: one that looks like a public page and is
+  // not. Do not move those here; see the note in src/proxy.ts.
   if (!route) redirect(englishPath);
   const Page = page.default;
   return <Page params={Promise.resolve(route.params)} searchParams={searchParams} />;

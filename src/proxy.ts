@@ -10,7 +10,7 @@ import { captureAiPageFetch } from "./lib/ai-page-fetch";
 import { isPublishedBotIp } from "./lib/published-bot-ip";
 import { signedBotState } from "./lib/web-bot-auth";
 import { isPublicMarketingPath, markdownRewritePath } from "./lib/public-marketing-path";
-import { SITE_LANGUAGE_COOKIE, chinesePathFor } from "./app/site-locale";
+import { SITE_LANGUAGE_COOKIE, chinesePathFor, englishPathOf, hasZh } from "./app/site-locale";
 import {
   HUMAN_CHECK_PATH,
   HUMAN_PASS_COOKIE,
@@ -272,6 +272,17 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
     });
   }
   if (isPublicMarketingPath(request.nextUrl.pathname)) {
+    // The app, sign-in and files have no Chinese page, so their /zh address
+    // goes to the English one. Answered here, not by the /zh page: Next builds
+    // that page on its first visit and keeps it, and a redirect thrown during
+    // such a build leaves Bun with the address twice in one Location header
+    // ("/login, /login"), which the first visitor gets as "Page not found".
+    const english = englishPathOf(request.nextUrl.pathname);
+    if (english !== null && !hasZh(english)) {
+      const destination = request.nextUrl.clone();
+      destination.pathname = english;
+      return NextResponse.redirect(destination, 307);
+    }
     // A visitor in mainland China or Taiwan gets the Chinese page, unless
     // they picked English with the language link. The country comes from
     // Cloudflare, so a request that did not pass through it is left alone.
