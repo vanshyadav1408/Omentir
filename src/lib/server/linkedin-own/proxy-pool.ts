@@ -11,7 +11,7 @@ import { proxyIdentityOf, type ProxyIdentity } from "./transport";
 // residential IPs change at least daily, so once a pool exists no new
 // account goes on one: a person in a country with no free IP gets one from
 // the nearest country that has. Bought IPs come from proxy-restock.ts;
-// scripts/linkedin-proxy-pool.ts adds others by hand.
+// others are added by hand.
 export const PROXY_POOL_COLLECTION = "linkedinProxyPool";
 
 export type ProxyPoolEntry = {

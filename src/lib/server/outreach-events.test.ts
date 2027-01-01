@@ -1,5 +1,5 @@
 import { expect, mock, setSystemTime, spyOn, test } from "bun:test";
-import type { Agent, Campaign, CampaignEnrollment, Conversation, ConversationMessage, Lead } from "./types";
+import type { Agent, Campaign, CampaignEnrollment, ConversationMessage, Lead } from "./types";
 import type { OutreachInput } from "./outreach-events";
 
 mock.module("server-only", () => ({}));
@@ -15,7 +15,6 @@ mock.module("./firebase", () => ({ getDb: () => ({
 }) }));
 const { buildOutreachEvent, recordOutreach } = await import("./outreach-events");
 const { summarizeOutreach } = await import("./stats/backfeed");
-const { historicalOutreach } = await import("../../../scripts/backfill-outreach-events");
 
 const day = 86400000;
 const start = Date.parse("2026-10-01T04:00:00.000Z");
@@ -136,28 +135,6 @@ test("only mature windows enter rates, and acceptances must belong to the same e
   expect(stages.find((s) => s.label === "Message to reply")).toMatchObject({ total: 2, eligible: 1, converted: 0 });
   expect(activity.sent).toBe(2);
   expect(activity.contacted).toBe(1);
-});
-
-test("backfill preserves known turns, excludes invented acceptance dates and never relabels earlier replies", () => {
-  const conversation: Conversation = {
-    id: "thread", userId: "owner", status: "open", createdAt: at(1), updatedAt: at(3.1),
-    ...base, messages: [send("first", 1), { ...send("answer", 2), direction: "inbound" },
-      { ...send("second", 3), direction: "inbound" }],
-    replyIntent: "negative", replyIntentAt: at(3.1),
-  };
-  const history = historicalOutreach(lead, [{ ...enrollment, connectionSentAt: at(0) }], conversation);
-  expect(history.filter(({ event }) => event.kind === "classified")).toHaveLength(1);
-  expect(history.find(({ event }) => event.kind === "classified")?.event.messageKey)
-    .toBe(event("inbound", 3, { messageId: "second" }).messageKey);
-  expect(history.every(({ event }) => event.historical)).toBe(true);
-  expect(history.find(({ event }) => event.kind === "outbound")!.id).toBe(buildOutreachEvent({
-    ...base, kind: "outbound", messageId: "first", at: at(1), source: "sequence_ai",
-  }).id);
-  expect(historicalOutreach(lead, [], { ...conversation, replyIntentAt: at(2.5) })
-    .some(({ event }) => event.kind === "classified")).toBe(false);
-  const summary = summarizeOutreach(history.map((item) => item.event), { from: date(-2), to: date(4) }, date(40).getTime());
-  expect(summary.activity).toMatchObject({ classified: 1, replies: 2, accepted: 0, invites: 1 });
-  expect(summary.stages.find((s) => s.label === "Invite accepted")?.eligible).toBe(0);
 });
 
 test("analytics write failures are visible but cannot retry a successful provider send", async () => {

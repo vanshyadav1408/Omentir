@@ -28,11 +28,7 @@ If it ships to the site, humanize it.
 
 ## Workflow
 
-1. **Read** the humanizer pattern list. Path depends on your agent:
-   - Cursor: [humanizer/SKILL.md](../humanizer/SKILL.md)
-   - Grok Build: `.grok/skills/humanizer/SKILL.md`
-   - Claude Code: `.claude/skills/humanizer/SKILL.md`
-   - Codex / Copilot: `.cursor/skills/humanizer/SKILL.md` or root `AGENTS.md`
+1. **Read** the humanizer pattern list: [humanizer/SKILL.md](../humanizer/SKILL.md) (`.claude/skills/humanizer/SKILL.md`).
 2. **Draft** the copy.
 3. **Humanizer pass**: scan for AI tells, rewrite, preserve every fact. Do not invent claims.
 4. **Voice check** (Omentir):

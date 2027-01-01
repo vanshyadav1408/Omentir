@@ -47,7 +47,10 @@ next-env.d.ts
 /.clerk/
 
 # local agent/editor settings
-/.claude/
+/.claude/*
+# The copy-writing skills AGENTS.md makes every agent read. They must reach
+# GitHub and every worktree, so this one folder is not ignored.
+!/.claude/skills/
 /.vscode/
 
 .vercel
@@ -58,6 +61,13 @@ next-env.d.ts
 
 # local content pipeline (not published)
 scripts/content-pipeline/
+
+# Scripts stay on this machine. Only the ones GitHub itself runs are published:
+# the CMS download (CI and every deploy) and the copy lint (CI).
+/scripts/*
+!/scripts/export-cms.ts
+!/scripts/lint-marketing-copy.ts
+!/scripts/lint-marketing-copy.test.ts
 
 # CMS content lives in Sanity. scripts/export-cms.ts downloads it before a build.
 /content/cms/

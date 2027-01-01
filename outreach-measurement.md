@@ -87,7 +87,7 @@ Deleting an agent deletes its leads, invites, conversations and events. What Bac
 
 ## Historical reconstruction
 
-The optional [backfill](scripts/backfill-outreach-events.ts) reads stored workspace records. Use only with authorization for the target database. A preview reads the database and prints candidate counts. It makes no writes.
+The optional backfill script (`scripts/backfill-outreach-events.ts`, kept out of this repository) reads stored workspace records. Use only with authorization for the target database. A preview reads the database and prints candidate counts. It makes no writes.
 
 ```sh
 bun --conditions=react-server scripts/backfill-outreach-events.ts --workspace=WORKSPACE_ID

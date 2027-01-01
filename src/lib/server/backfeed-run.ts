@@ -147,8 +147,7 @@ function skipReason(workspace: Workspace, state: Partial<BackfeedState>, day: st
 }
 
 // One workspace, one day. state is what the record held before this run. With
-// write false nothing is changed: that is the preview
-// (scripts/backfeed-preview.ts).
+// write false nothing is changed: that is the preview.
 export async function runBackfeedForWorkspace(
   workspace: Workspace,
   options: {
