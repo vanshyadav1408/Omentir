@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 // The December 2026 outage: one Sanity request per page used up the monthly
 // quota, then every failed read became a missing page. These tests hold the two
@@ -10,7 +13,6 @@ let requests: string[] = [];
 let versions: Record<string, Version> = {};
 let failWith: Error | null = null;
 
-mock.module("./sanity-live", () => ({ SANITY_LIVE: true }));
 mock.module("@/sanity/env", () => ({ isSanityConfigured: () => true }));
 // Next's 5 minute cache is not running here, so each load is a fresh check.
 mock.module("next/cache", () => ({ unstable_cache: (load: () => Promise<unknown>) => load }));
@@ -70,6 +72,23 @@ describe("CMS snapshot", () => {
     const before = await loadCmsRows("blogs");
     versions = Object.fromEntries(FILES.map((file) => [file, { count: 0, updatedAt: null }]));
     expect(await loadCmsRows("blogs")).toEqual(before);
+  });
+
+  // The content is in Sanity, not in the repo. A fresh checkout, or a
+  // self-hosted copy with no Sanity project, has no download and must still run.
+  test("a machine with no downloaded copy starts with no pages, then fills from Sanity", async () => {
+    const store = (globalThis as unknown as { omentirCms: { held: Map<string, unknown> } }).omentirCms;
+    const home = process.cwd();
+    store.held.clear();
+    failWith = new Error("Sanity unreachable");
+    process.chdir(mkdtempSync(join(tmpdir(), "no-cms-download-")));
+    try {
+      expect(await loadCmsRows("blogs")).toEqual([]);
+    } finally {
+      process.chdir(home);
+    }
+    failWith = null;
+    expect(await loadCmsRows("blogs")).toEqual([{ slug: "blogs@t1" }]);
   });
 
   test("a build makes no request at all: it reads the files", async () => {

@@ -58,3 +58,7 @@ next-env.d.ts
 
 # local content pipeline (not published)
 scripts/content-pipeline/
+
+# CMS content lives in Sanity. scripts/export-cms.ts downloads it before a build.
+/content/cms/
+/public/cms-images/

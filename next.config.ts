@@ -79,9 +79,10 @@ const privateIndexingRoutes = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  // Page content is read from disk at runtime (src/lib/cms/snapshot.ts), and
-  // playwright-core reads its own browsers.json when it loads. The file tracer
-  // cannot see either, so ship them in the standalone output.
+  // Page content is read from disk at runtime (src/lib/cms/snapshot.ts; the
+  // build downloads it from Sanity first), and playwright-core reads its own
+  // browsers.json when it loads. The file tracer cannot see either, so ship
+  // them in the standalone output.
   outputFileTracingIncludes: {
     "/*": ["./content/cms/**/*.json", "./node_modules/playwright-core/browsers.json"],
   },
@@ -140,8 +141,8 @@ const nextConfig: NextConfig = {
         { source: "/.well-known/oauth-protected-resource/:path*", destination: "/api/oauth/metadata/protected-resource" },
         { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/metadata/authorization-server" },
         { source: "/.well-known/oauth-authorization-server/:path*", destination: "/api/oauth/metadata/authorization-server" },
-        // Files in public/ win over this. It only catches an image published
-        // in Sanity after the last scripts/export-cms.ts run.
+        // CMS images are in Sanity only. Pages link them as /cms-images/<file>
+        // (src/sanity/lib/image.ts) and this passes each one through.
         ...(projectId
           ? [{ source: "/cms-images/:file", destination: `https://cdn.sanity.io/images/${projectId}/${dataset}/:file` }]
           : []),

@@ -120,7 +120,7 @@ describe("CMS mappers", () => {
     expect(item?.bannerSrc).toBe("");
   });
 
-  test("serves Sanity images from our own copy so pages make no request to Sanity's CDN", async () => {
+  test("links Sanity images on our own host so a page address never names Sanity's CDN", async () => {
     const { isCmsImageUrl, sanityImageUrl } = await import("@/sanity/lib/image");
     const src = sanityImageUrl("https://cdn.sanity.io/images/xatqbx3d/production/banner.avif?w=1200");
     expect(src).toBe("/cms-images/banner.avif");
@@ -129,17 +129,13 @@ describe("CMS mappers", () => {
     expect(sanityImageUrl("/find-your-next-10-customers-banner.avif")).toBeUndefined();
   });
 
-  test("every image the exported content uses is on our server, or the page shows a broken image", async () => {
-    const { existsSync, readdirSync, readFileSync } = await import("node:fs");
-    const files = new Set<string>();
-    for (const name of readdirSync("content/cms")) {
-      const text = readFileSync(`content/cms/${name}`, "utf8");
-      for (const [url] of text.matchAll(/https:\/\/cdn\.sanity\.io\/images\/[^"?\s\\]+/g)) {
-        files.add(url.slice(url.lastIndexOf("/") + 1));
-      }
-    }
-    expect(files.size).toBeGreaterThan(0);
-    expect([...files].filter((file) => !existsSync(`public/cms-images/${file}`))).toEqual([]);
+  test("passes every /cms-images request through to Sanity, or each CMS image is broken", async () => {
+    // The image files are in Sanity only. Nothing in public/ answers these.
+    const { readFileSync } = await import("node:fs");
+    const config = readFileSync("next.config.ts", "utf8");
+    expect(config).toContain(
+      '{ source: "/cms-images/:file", destination: `https://cdn.sanity.io/images/${projectId}/${dataset}/:file` }'
+    );
   });
 });
 describe("guide visual blocks", () => {

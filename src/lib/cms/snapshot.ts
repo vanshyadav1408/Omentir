@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { unstable_cache } from "next/cache";
 import { isSanityConfigured } from "@/sanity/env";
-import { SANITY_LIVE } from "./sanity-live";
 import { fetchCmsFile, fetchCmsVersions, type CmsFile, type CmsVersion, type Row } from "./snapshot-source";
 
 export type { Row };
@@ -17,8 +16,10 @@ export type { Row };
 // running server asks one question every 5 minutes ("did anything change?") and
 // downloads a content type, in one request, only when it did.
 //
-// content/cms/*.json is the starting copy. It is what a build reads, and what
-// the site falls back to when Sanity does not answer.
+// Sanity is the only home of the content. content/cms/*.json is a download of
+// it that scripts/export-cms.ts makes before a build, not a file in the repo.
+// It is what a build reads, what a server starts with, and what the site keeps
+// showing when Sanity does not answer.
 
 type Held = { version: CmsVersion | null; rows: Row[] };
 type Store = { id: string; held: Map<CmsFile, Held>; syncing: Promise<void> | null };
@@ -29,8 +30,11 @@ const globals = globalThis as typeof globalThis & { omentirCms?: Store };
 const store: Store = (globals.omentirCms ??= { id: randomUUID(), held: new Map(), syncing: null });
 
 function fromDisk(file: CmsFile): Held {
-  const text = readFileSync(join(process.cwd(), "content", "cms", `${file}.json`), "utf8");
-  return { version: null, rows: JSON.parse(text) as Row[] };
+  const path = join(process.cwd(), "content", "cms", `${file}.json`);
+  // No download on this machine (a fresh checkout, or a self-hosted copy with
+  // no Sanity project): start empty, and the first check fills it from Sanity.
+  if (!existsSync(path)) return { version: null, rows: [] };
+  return { version: null, rows: JSON.parse(readFileSync(path, "utf8")) as Row[] };
 }
 
 function held(file: CmsFile): Held {
@@ -84,7 +88,7 @@ const checkSanity = unstable_cache(
 );
 
 export async function loadCmsRows(file: CmsFile): Promise<Row[]> {
-  if (SANITY_LIVE && isSanityConfigured()) {
+  if (isSanityConfigured()) {
     await checkSanity().catch((error) => console.error("CMS sync check failed", error));
   }
   return held(file).rows;

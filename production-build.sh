@@ -37,6 +37,20 @@ wait_for_app() {
   return 1
 }
 
+# Page content is in Sanity, not in the repo. CI downloaded it before the build
+# and the file tracer put a copy in standalone. `next start` reads content/cms
+# in this folder (src/lib/cms/snapshot.ts), so a server without this copy would
+# start with no pages and depend on Sanity answering its first check.
+install_cms_content() {
+  src="$1/standalone/content/cms"
+  if ! ls "$src"/*.json >/dev/null 2>&1; then
+    echo "The prebuilt .next has no CMS content. Keeping the live build." >&2
+    exit 1
+  fi
+  mkdir -p content/cms
+  cp "$src"/*.json content/cms/
+}
+
 swap_incoming_into_place() {
   rm -rf "$PREVIOUS"
   if [ -d .next ]; then
@@ -114,6 +128,7 @@ resolve_github_repo() {
 
 cutover_incoming() {
   copy_standalone_assets "$INCOMING"
+  install_cms_content "$INCOMING"
   pm2 stop omentir || true
   swap_incoming_into_place
   if restart_app && wait_for_app; then

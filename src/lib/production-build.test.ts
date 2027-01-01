@@ -51,6 +51,19 @@ describe("production VPS build", () => {
     expect(script).toContain("CI-prebuilt .next is required because this VPS cannot next build.");
   });
 
+  test("puts the page content CI downloaded where the live server reads it, before the old one stops", () => {
+    // The content is in Sanity, not in the repo, so the VPS checkout has none.
+    // Without this copy a restarted server starts with no pages and shows them
+    // only if Sanity answers its first check.
+    const cutover = script.split("cutover_incoming() {")[1] ?? "";
+    expect(cutover).toContain('install_cms_content "$INCOMING"');
+    expect(cutover.indexOf("install_cms_content")).toBeLessThan(cutover.indexOf("pm2 stop omentir"));
+    // The copy travels inside the prebuilt .next, and only exists if the
+    // deploy downloaded it. A failed download must stop the deploy.
+    expect(nextConfig).toContain("./content/cms/**/*.json");
+    expect(deployWorkflow).toContain("run: bun scripts/export-cms.ts || (sleep 30 && bun scripts/export-cms.ts)\n");
+  });
+
   test("keeps server action IDs the same across deploys so open tabs can still save and send", () => {
     // Without a fixed key Next salts the IDs with a random one per clean build,
     // and every tab opened before a deploy gets "Server Action was not found".

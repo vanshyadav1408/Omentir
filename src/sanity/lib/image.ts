@@ -7,9 +7,9 @@ export function isSanityCdnUrl(src: string) {
   return src.startsWith("https://cdn.sanity.io/") || src.startsWith("http://cdn.sanity.io/");
 }
 
-// Pages load every CMS image from our own copy in public/cms-images
-// (scripts/download-cms-images.ts), so readers do not use up Sanity's quota. An
-// image too new to be there is passed through from Sanity (next.config.ts).
+// Pages link every CMS image on our own host. The files are in Sanity only:
+// next.config.ts passes each /cms-images/<file> request through to Sanity's
+// CDN, and Cloudflare keeps the answer, so page addresses never name Sanity.
 const LOCAL_IMAGES = "/cms-images/";
 
 /** CMS images skip the Next optimizer, so it never has to decode AVIF. */

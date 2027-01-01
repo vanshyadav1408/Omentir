@@ -92,23 +92,12 @@ test("the contents of a file stay out, because both pages promise that", async (
   expect(JSON.stringify(sent)).not.toContain("PRIVATE");
 });
 
-test("the Security page and the privacy policy say that PostHog stores these copies, in English and Chinese", async () => {
+// The privacy policy says the same in section 6, in English and Chinese. It is
+// in Sanity, not in the repo, so no test here can read it: check it by hand
+// when this behavior changes.
+test("the Security page says that PostHog stores these copies", async () => {
   const file = (path: string) => Bun.file(new URL(`../../../../../../${path}`, import.meta.url));
   const security = (await file("src/app/security/page.tsx").text()).replace(/\s+/g, " ");
   expect(security).toContain("PostHog also stores a copy of each call");
   expect(security).toContain("leads, LinkedIn conversations, and messages");
-
-  type Page = { slug: string; sections: { title: string; body: string }[] };
-  const legal: Page[] = await file("content/cms/legal.json").json();
-  const recorded = legal
-    .find((page) => page.slug === "privacy-policy")!
-    .sections.find((section) => section.title.startsWith("6."))!;
-  expect(recorded.body).toContain("PostHog also stores a copy of each call");
-
-  type Translation = { slug: string; sourceType: string; body: string };
-  const translations: Translation[] = await file("content/cms/translations.json").json();
-  const chinese = JSON.parse(
-    translations.find((item) => item.slug === "privacy-policy" && item.sourceType === "legalPage")!.body,
-  );
-  expect(chinese[recorded.body]).toContain("PostHog 还会保存每次调用的副本");
 });
