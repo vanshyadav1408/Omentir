@@ -4,17 +4,39 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Omentir is an open-source alternative to LinkedIn outreach and automation tools like [HeyReach](https://heyreach.io) and [Gojiberry](https://gojiberry.ai).
+Omentir is an open-source LinkedIn automation tool and AI SDR. It is a self-hosted alternative to [HeyReach](https://heyreach.io), [Expandi](https://expandi.io) and [Gojiberry](https://gojiberry.ai), and it ships with an MCP server so Claude, ChatGPT or Cursor can run it.
 
-It's an AI sales workspace for finding qualified LinkedIn prospects, drafting contextual outreach, running human-paced campaigns, and handling replies — but you own the code and run it on your own infrastructure.
+It's an AI sales workspace for finding qualified LinkedIn prospects, drafting contextual outreach, running human-paced campaigns, and handling replies. You own the code and run it on your own infrastructure.
 
-Use the managed product at [omentir.com](https://omentir.com), or self-host the same application code with your own Firebase, Gemini, and Typesafe accounts and, in production, a proxy for LinkedIn traffic.
+Use the managed product at [omentir.com](https://omentir.com), or self-host the same application code with your own Firebase, Anthropic, Gemini, and Typesafe accounts and, in production, a proxy for LinkedIn traffic.
 
 Omentir reaches LinkedIn through its own client, which ships in this repo. Earlier releases used Unipile for that; it is no longer needed. See [LinkedIn client](#linkedin-client).
 
 **One codebase:** hosted cloud and self-host share this repo. `RUN_LOCALLY=TRUE` switches auth, billing, marketing, and hosted-only mail off. Public brand contacts for omentir.com stay in source on purpose (see `src/lib/hosted-identity.ts`); they are not used for self-hosted operation.
 
-### Connect from other AI apps (Claude, ChatGPT, Grok, Grok Bot, Cursor, …)
+## What it does
+
+You create agents. Each agent finds people, contacts them, or both.
+
+| Agent | What it does |
+|---|---|
+| Leads + outreach | Finds people who match your filters, scores them, then invites and messages them. |
+| Only Lead | Finds and scores people. You contact them yourself. |
+| Outreach Only | Messages people from a CSV you upload. |
+| Steal Customers (alpha) | Messages people who comment on competitor posts. |
+| Intent Signals (alpha) | Messages people whose company just raised money or is hiring. |
+
+Around the agents:
+
+- **Workspace.** A product brief, filled in from your website, that every score and message reads.
+- **Lead sources.** Filters, a plain-language prompt, a CSV, or a LinkedIn people search link.
+- **Sequences.** AI-written messages or your own steps, with A/B tests and send windows in the lead's time zone.
+- **Inbox.** One inbox for every connected LinkedIn account, with AI reply drafts.
+- **Several senders.** One campaign can send from several LinkedIn accounts. Each lead keeps the same sender for the whole sequence.
+- **Limits.** Daily invite and message quotas, gaps between sends, an account health view, and Restrictions that block people, companies, or countries.
+- **Backfeed.** On by default. Invites go first to people who comment or post, and new AI drafts follow what got better answers. You can switch it off in Settings.
+
+## Use it from Claude, ChatGPT, Cursor and other AI apps
 
 People use Omentir from chat and coding agents without sharing LinkedIn passwords:
 
@@ -27,15 +49,19 @@ People use Omentir from chat and coding agents without sharing LinkedIn password
    `Authorization: Bearer <token>` to the MCP endpoint or REST `/api/agent/v1/*`.
 5. Ask the assistant to create a classic lead finder or a **Steal Customers** agent (`mode: steal_customers` + competitor company URLs). If you have more than one company, ask it to list workspaces and switch.
 
+A connected app can also import people from a CSV or a LinkedIn search link, read the inbox and reply, rewrite a queued message before it sends, and turn all outreach off. It never sees your LinkedIn password. It cannot connect or disconnect LinkedIn, create API keys, or touch billing.
+
+Self-hosted installs serve the same API at their own `APP_BASE_URL`. The sidebar has no Plugin link in self-host mode, so open `/plugin/keys` directly, create a key, and send it as a Bearer token.
+
 Docs: [MCP integration](https://omentir.com/integrations/mcp), [Agent API](https://omentir.com/features/agent-api-and-mcp), [agents.md](https://omentir.com/agents.md) (machine guide), [OpenAPI](https://omentir.com/api/agent/v1/openapi.json).
 
 ---
 
 ## Self-hosting
 
-Omentir is self-hostable with external managed services. It is not offline or dependency-free. You provide Firebase/Firestore, a sticky residential proxy for LinkedIn traffic in production, either a Gemini API key or a Google Cloud Vertex AI project, and a Typesafe API key for lead scoring. You do not need a LinkedIn API vendor.
+Omentir is self-hostable with external managed services. It is not offline or dependency-free. You provide Firebase/Firestore, a sticky residential proxy for LinkedIn traffic in production, an Anthropic API key, either a Gemini API key or a Google Cloud Vertex AI project, and a Typesafe API key for lead scoring. Intent Signals agents also need an Exa API key. You do not need a LinkedIn API vendor.
 
-Self-hosting removes the Omentir subscription, but Firebase, Google AI, Typesafe, and the proxy can still cost money.
+Self-hosting removes the Omentir subscription, but Firebase, Anthropic, Google AI, Typesafe, and the proxy can still cost money.
 
 ### Quick start on localhost
 
@@ -58,7 +84,7 @@ openssl rand -base64 48
 Use that (or a password manager) for at least:
 
 - `LOCAL_SESSION_SECRET` (required)
-- `LOCAL_APP_PASSWORD` (required unless you explicitly allow open access — see [Access control](#access-control-local-login))
+- `LOCAL_APP_PASSWORD` (required unless you explicitly allow open access, see [Access control](#access-control-local-login))
 - `CRON_SECRET` (required unless automation is fully disabled)
 - `LINKEDIN_SESSION_KEY` (required; exactly 32 bytes, so generate it with `openssl rand -base64 32`)
 
@@ -132,10 +158,11 @@ Additional login hardening that matters for operators:
 
 1. Create a dedicated Firebase project. Enable Firestore and create a service account. Never reuse the hosted Omentir project.
 2. Deploy the required indexes with `firebase deploy --only firestore:indexes`, or create the indexes from Firestore error links. The source is `firestore.indexes.json`.
-   - Also deploy `firebase deploy --only firestore:rules`. Omentir reaches Firestore only through the server-side Admin SDK, so the shipped `firestore.rules` denies all direct browser/client access. Keep it deployed — it stops anyone from reading or writing your data with a leaked project ID or web API key.
+   - Also deploy `firebase deploy --only firestore:rules`. Omentir reaches Firestore only through the server-side Admin SDK, so the shipped `firestore.rules` denies all direct browser/client access. Keep it deployed. It stops anyone from reading or writing your data with a leaked project ID or web API key.
 3. For production, get a sticky residential proxy that accepts a per-session username (`LINKEDIN_PROXY_URL`). `bun run dev` on your own machine works without one. There is no LinkedIn API vendor to sign up for. LinkedIn can restrict automated accounts.
 4. Create an Anthropic API key at `platform.claude.com` and set `CLAUDE_MODEL` (for example `claude-haiku-5-5`). Claude writes messages, scores, and classifies. Web search runs on Gemini: create a Gemini API key, or for Vertex set `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`, and `GOOGLE_APPLICATION_CREDENTIALS_JSON`, enable Vertex AI, and grant the service account Vertex AI User. Set `GEMINI_MODEL` either way. Neither model has a default in code.
 5. Create a Typesafe API key at `console.typesafe.ai/keys`. Typesafe's Jev model decides whether a discovered lead qualifies. Without the key every discovered lead is skipped.
+6. Optional: create an Exa API key at `exa.ai` and set `EXA_API_KEY`. Intent Signals agents search the web through Exa and cannot run without it. Competitor suggestions for Steal Customers use it too. Without it you add the competitor pages yourself.
 
 ### 2. Configure
 
@@ -164,11 +191,13 @@ Copy `.env.example` to `.env`. Required local settings are validated at server s
 | `GEMINI_API_KEY` | local/simple | yes | Gemini Developer API path, for web search |
 | Vertex variables | shared/advanced | yes | Alternative to `GEMINI_API_KEY` |
 | `GEMINI_MODEL` | shared | no | Required for web search. The search model comes only from this setting |
+| `GEMINI_SEARCH_MODEL` | shared | no | Optional. A different model for web search only; defaults to `GEMINI_MODEL` |
 | `TYPESAFE_API_KEY` | shared | yes | Lead scoring. Without it every discovered lead is skipped |
+| `EXA_API_KEY` | optional | yes | Web search for Intent Signals agents and competitor suggestions. Without it Intent Signals agents cannot run |
 | `CRON_SECRET` | shared | yes | Required unless automation is disabled; used by the built-in scheduler and job routes |
 | `ENABLE_LIVE_AUTOMATION` | local | no | Scheduled lead searches and outreach stay off unless set to `true` |
 | `AUTOMATION_DISABLED` | shared | no | Emergency stop; skips scheduler and job execution |
-| `POSTHOG_PROJECT_SECRET_API_KEY` / `EMAIL_FROM` | optional | yes/mixed | Transactional notifications only in local mode, sent through PostHog |
+| `POSTHOG_PROJECT_SECRET_API_KEY` / `EMAIL_FROM` | optional | yes/mixed | Transactional notifications only in local mode, sent through PostHog. EU Cloud projects also set `POSTHOG_API_HOST` |
 | `ALLOWED_DEV_ORIGINS` | dev only | no | Extra hostnames for Next.js HMR when using tunnels/proxies |
 
 \* Treat `LOCAL_APP_PASSWORD` as a secret even though it is typed by a human.
@@ -193,7 +222,7 @@ Omentir talks to LinkedIn through its own client in `src/lib/server/linkedin-own
 
 **Upgrading from a Unipile-based release.** Earlier releases reached LinkedIn through Unipile. That integration is removed. `UNIPILE_DSN`, `UNIPILE_API_KEY`, and `UNIPILE_WEBHOOK_SECRET` are no longer read and can be deleted from `.env`. The Unipile webhook route and the connect callback route no longer exist, so any webhook still registered in a Unipile dashboard can be deleted too. Accounts that were connected through Unipile show as disconnected and cannot send. To keep an account's campaigns, reconnect it and pick the old account in the form's replace field. Omentir cannot read the old account anymore, so the choice is limited to accounts in your own workspaces. Replacing keeps the account record ID, campaign references, and stored conversations. It stops if outreach is sending at that moment. Automated messages sent before the switch are recognized by their text and send time, so the owner-message guard does not mistake them for messages you wrote by hand.
 
-**Verification status.** On 2026-11-16 the client was run against a live LinkedIn session from a development machine, without a proxy. The read probe passed (profiles, search, posts, comments, reactions, companies, invitations, connections, inbox, messages). So did a write test: one message, and one connection request that was then withdrawn. Attachment upload, a production deployment behind a proxy, and a full scheduler-driven campaign have not been exercised live yet. LinkedIn changes these internal calls without notice; `src/lib/server/linkedin-own/endpoints.ts` is the one place to update. Local tests use invented fixtures and cannot prove current compatibility, so validate with a test account before you rely on it. Proxy traffic and maintenance still have costs.
+**Verification status.** On 2026-11-16 the client was run against a live LinkedIn session from a development machine, without a proxy. The read probe passed (profiles, search, posts, comments, reactions, companies, invitations, connections, inbox, messages). So did a write test: one message, and one connection request that was then withdrawn. Since then omentir.com has run on this client behind per-account proxies, and its scheduler sends connection requests and messages through it. Attachment upload has not been exercised live yet. LinkedIn changes these internal calls without notice; `src/lib/server/linkedin-own/endpoints.ts` is the one place to update. Local tests use invented fixtures and cannot prove current compatibility, so validate with a test account before you rely on it. Proxy traffic and maintenance still have costs.
 
 ### 3. HTTPS
 
@@ -225,15 +254,15 @@ Firestore will also receive operational documents under collections such as `rat
 
 ### Upgrade and rollback
 
-Install immutable release tags only:
+`main` is the branch omentir.com runs, and fixes land there first. Release tags are rare. The newest one, `v1.0`, is from July 2026 and still uses Unipile, so it does not match this README. Until a newer tag exists, pin a commit of `main`:
 
 ```bash
-git fetch --tags
-git checkout v0.x.y
+git fetch origin
+git checkout <commit>
 docker compose up --build -d
 ```
 
-Rollback by checking out the previous known-good tag and rebuilding. Read each release note for schema or operational changes. At launch, only the latest release tag receives security fixes.
+Write down the commit you run. Roll back by checking out the previous one and rebuilding. Read the commits in between for schema or operational changes.
 
 ---
 
@@ -250,7 +279,7 @@ This section documents protections that matter when you run Omentir yourself. Ho
 | Local password | Required by default; open access needs an explicit `LOCAL_ALLOW_OPEN_ACCESS=true`. |
 | LinkedIn sessions | Session cookies are encrypted with AES-256-GCM before they are stored. LinkedIn passwords are never stored or logged, and cookies are never returned to the browser. |
 | Docker port | Bound to loopback (`127.0.0.1:3000`) by default. |
-| Website analysis / preview APIs | Require a signed-in session. Unauthenticated callers cannot burn Gemini or use the server as an open website fetcher. |
+| Website analysis / preview APIs | Require a signed-in session. Unauthenticated callers cannot spend your AI credits or use the server as an open website fetcher. |
 | Lead preview API | Signed-in only, with rate limits and a bounded JSON body. |
 | Agent API & MCP | Bearer agent tokens (hashed at rest). Per-token and global rate limits. Mutation bodies capped (~256 KB). |
 | Shared rate limits | Process-local counters plus expiring Firestore-backed ceilings (`rateLimits`) so multiple containers cannot multiply quotas. |
@@ -260,7 +289,7 @@ This section documents protections that matter when you run Omentir yourself. Ho
 
 ### Cost and abuse controls you should expect
 
-Even as the only user on a self-hosted box, the app still enforces ceilings so a leaked agent token, a buggy integration, or a compromised browser session cannot unlimitedly call Gemini or LinkedIn:
+Even as the only user on a self-hosted box, the app still enforces ceilings so a leaked agent token, a buggy integration, or a compromised browser session cannot call Claude, Gemini or LinkedIn without limit:
 
 - **Website analysis** (`POST /api/website-analysis`): auth required; shared hourly rate limit.
 - **Website preview** (`POST /api/website-preview`): auth required; shared hourly rate limit.
@@ -282,8 +311,9 @@ If you run more than one Node process or replica against the same Firestore proj
 ### What self-host does *not* include
 
 - Multi-user SaaS auth (Clerk), billing (Whop), or Omentir marketing email.
-- Automatic public exposure of the app — you must deliberately put a reverse proxy in front and open firewall ports.
-- Offline / air-gapped operation: Firebase, LinkedIn, Gemini/Vertex, and Typesafe remain required for full functionality.
+- Automatic public exposure of the app. You must deliberately put a reverse proxy in front and open firewall ports.
+- Offline / air-gapped operation: Firebase, LinkedIn, Claude, Gemini/Vertex, and Typesafe remain required for full functionality.
+- The text of omentir.com's public pages (blog, guides, help center, comparisons). It lives in a Sanity project, not in this repo.
 
 ---
 
@@ -310,13 +340,19 @@ Use `bun run test`, not a bare `bun test`. The script runs each test file in iso
 
 Runtime configuration is validated when the server starts, so builds and contributor CI do not need secrets.
 
+A clone builds, tests, and runs without the Sanity content. The public marketing pages that read it return 404. To serve them from your own Sanity project, see the Sanity block in `.env.example`.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Every commit needs a `Signed-off-by` line (`git commit -s`).
+
 ---
 
 ## Support
 
 Use GitHub issues for reproducible defects in Omentir and feature proposals. Include the release tag, deployment method, sanitized logs, and reproduction steps.
 
-Provider setup, billing, quotas, outages, and account restrictions belong to Firebase/Google Cloud, your proxy provider, LinkedIn, Gemini, Typesafe, or PostHog support. The community may help, but the project cannot operate or debug third-party accounts for self-hosters.
+Report a suspected vulnerability privately, as [SECURITY.md](SECURITY.md) describes, not in a public issue.
+
+Provider setup, billing, quotas, outages, and account restrictions belong to Firebase/Google Cloud, your proxy provider, LinkedIn, Anthropic, Gemini, Typesafe, Exa, or PostHog support. The community may help, but the project cannot operate or debug third-party accounts for self-hosters.
 
 Do not post secrets, customer data, access tokens, LinkedIn session cookies, service-account JSON, or private LinkedIn messages.
 
@@ -324,6 +360,6 @@ Do not post secrets, customer data, access tokens, LinkedIn session cookies, ser
 
 ## License and trademark
 
-MIT — see [LICENSE](LICENSE). The Omentir name and logo are not granted by the software license; forks should rebrand rather than present themselves as Omentir or omentir.com.
+MIT. See [LICENSE](LICENSE). The Omentir name and logo are not granted by the software license; forks should rebrand rather than present themselves as Omentir or omentir.com.
 
-**Third-party notices:** production dependencies are predominantly MIT, Apache-2.0, BSD, or ISC. Notable non-MIT production licenses: Apache-2.0 (Google GenAI, Firebase Admin and related Google libraries, and `playwright-core`), LGPL-3.0-or-later (`@img/sharp-libvips-*`, dynamically linked platform binary), MPL-2.0 OR Apache-2.0 (`dompurify`, dual-licensed), and CC-BY-4.0 (`caniuse-lite`, transitive data attribution). `"private": true` in `package.json` only means "do not publish this package to the npm registry," not that the source is closed. Blog and marketing images under `public/` are project assets; forks that redistribute them should not imply affiliation with Omentir or omentir.com.
+**Third-party notices:** production dependencies are predominantly MIT, Apache-2.0, BSD, or ISC. Notable non-MIT production licenses: Apache-2.0 (Google GenAI, Firebase Admin and related Google libraries, and `playwright-core`), LGPL-3.0-or-later (`@img/sharp-libvips-*`, dynamically linked platform binary), MPL-2.0 OR Apache-2.0 (`dompurify`, dual-licensed), and CC-BY-4.0 (`caniuse-lite`, transitive data attribution). `"private": true` in `package.json` only means "do not publish this package to the npm registry," not that the source is closed. Images under `public/` are project assets; forks that redistribute them should not imply affiliation with Omentir or omentir.com.
