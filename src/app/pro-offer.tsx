@@ -55,7 +55,7 @@ function closeBanner() {
 
 // Cached HTML always holds the offer. Before paint, this drops it for a visitor
 // who closed the bar, is past local midnight, or is known to pay the regular
-// price. Their cards wait for React to fill in the regular price.
+// price. Their cards wait for React to mark their own plan.
 const prepareOffer = String.raw`(function(bar){
   try {
     if (${SIGNED_IN_COOKIE}.test(document.cookie) && localStorage.getItem("${SAVED_VIEWER_KEY}")) {

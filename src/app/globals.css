@@ -11795,7 +11795,7 @@ html.dark:has(.dashboard-shell) :is(input:not([type="checkbox"]):not([type="radi
 }
 
 /* Set before paint for a known customer (prepareOffer in pro-offer.tsx): the
-   cached page holds the offer price, so the cards wait for the regular one. */
+   cached page holds a visitor's cards, so they wait for this customer's own. */
 [data-regular-price] :is(.cal-price-grid, .cal-price-grid + p) {
   visibility: hidden;
 }

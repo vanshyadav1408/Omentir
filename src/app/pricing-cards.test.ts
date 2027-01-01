@@ -98,13 +98,33 @@ describe("upgrade page plan cards", () => {
     expect(enterprise.features).toContain("Managed campaigns");
   });
 
-  test("buyers who pay the regular price never see the banner or the two-month saving, including after expiry", () => {
+  // Subscribers used to get a regular-price page of their own. The site is
+  // meant to look the same to everyone, so they see the New Year price too. It
+  // costs them nothing: checkout sells no second plan to a Pro, lifetime or
+  // Enterprise account (src/app/checkout/route.ts).
+  test("subscribers see the same New Year price as a visitor while the offer runs", () => {
+    for (const site of [true, false]) {
+      for (const currentPlan of ["solo", "lifetime", "enterprise"] as const) {
+        const html = renderToStaticMarkup(createElement(PricingCards, { site, offerLiveAtBuild: true, currentPlan, regular: true }));
+        const pro = html.split("</article>")[0];
+        expect(pro).toContain("2 months for $49");
+        expect(html).toContain("You pay $49 for the first 2 months, then $49 a month.");
+        // Their own plan is never offered back to them as a purchase.
+        if (currentPlan !== "enterprise") expect(html).not.toContain("/checkout");
+      }
+    }
+  });
+
+  // Get Pro starts the regular $49 checkout for a subscriber on a plan with no
+  // card (chooseCheckoutOffer), so two months for $49 would be a price they
+  // could not get.
+  test("a buyer whom checkout charges the regular price never sees the two-month saving, and nobody does after expiry", () => {
     const regularCases = [
       { regular: true },
-      { currentPlan: "solo" },
-      { currentPlan: "lifetime" },
-      { currentPlan: "enterprise" },
       { offerLiveAtBuild: false },
+      { offerLiveAtBuild: false, currentPlan: "solo", regular: true },
+      { offerLiveAtBuild: false, currentPlan: "lifetime", regular: true },
+      { offerLiveAtBuild: false, currentPlan: "enterprise", regular: true },
     ] as const;
     for (const site of [true, false]) {
       for (const props of regularCases) {

@@ -105,18 +105,18 @@ function PricingCard({
   const monthly = plan.price.match(/^(\$\d+)\/month$/);
   // The cutoff is midnight on the first day back at the regular price.
   const lastOfferDay = intro ? new Date(proOfferEndsHere().getTime() - 1) : null;
-  const note = lastOfferDay ? (
+  const note = covered ? (
+    t("Your lifetime plan includes everything in Pro.")
+  ) : lastOfferDay ? (
     <span className="@max-xs:tracking-tight">
       {t(`Then ${plan.price}`)} ·{" "}
       <span className="whitespace-nowrap">
         {t("Offer ends")} {lastOfferDay.toLocaleDateString(locale, { dateStyle: "medium" })}
       </span>
     </span>
-  ) : covered
-    ? t("Your lifetime plan includes everything in Pro.")
-    : planKey === "enterprise"
-      ? t("For teams of any size")
-      : null;
+  ) : planKey === "enterprise"
+    ? t("For teams of any size")
+    : null;
 
   // The signed-in upgrade page keeps its Material buttons below the features.
   const buttonClass = site
@@ -188,8 +188,9 @@ export default function PricingCards({
 }: {
   className?: string;
   currentPlan?: CurrentPlan;
-  /** A subscriber. Checkout charges them the regular price
-   *  (chooseCheckoutOffer), so the cards must not show the offer. */
+  /** A subscriber. They see the offer like everyone else, unless their plan
+   *  has no card here: Get Pro then starts the regular checkout
+   *  (chooseCheckoutOffer), so the card must show the price they would pay. */
   regular?: boolean;
   subscribeCta?: string;
   site?: boolean;
@@ -199,8 +200,7 @@ export default function PricingCards({
 }) {
   const { t } = useSiteLocale();
   const offerLive = useProOfferLive(offerLiveAtBuild);
-  // Subscribers already pay the regular price, so they see it too.
-  const offer = !regular && !currentPlan && offerLive;
+  const offer = offerLive && !(regular && !currentPlan);
   return (
     <div className={className}>
       <div className="cal-price-grid">

@@ -19,7 +19,7 @@ export default function PlanAwarePricingCards({
   offerLive?: boolean;
 }) {
   const { plan, regular } = usePricingPlan();
-  // The cards hold the right price now, so show them (prepareOffer hid them).
+  // The cards are this viewer's own now, so show them (prepareOffer hid them).
   useEffect(() => {
     delete document.documentElement.dataset.regularPrice;
   }, []);
